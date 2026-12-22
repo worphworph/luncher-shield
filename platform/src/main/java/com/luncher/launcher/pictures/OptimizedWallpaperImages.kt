@@ -19,7 +19,28 @@ class OptimizedWallpaperImages(context: Context) : PictureImages<Bitmap>, Wallpa
 
     override fun cached(picture: PictureId, width: Int, height: Int, style: PictureStyle): Bitmap? = null
 
+    private fun cacheFile(picture: PictureId, width: Int, height: Int): File? =
+        if (picture.value.matches(Regex("[a-zA-Z0-9_-]+"))) File(directory, "${picture.value}-${width}x${height}.png") else null
+
+    override fun copyInfo(picture: PictureId, width: Int, height: Int): com.luncher.domain.pictures.WallpaperCopy? {
+        val file = cacheFile(picture, width, height) ?: return null
+        if (!file.isFile) return null
+        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, options)
+        if (options.outWidth != width || options.outHeight != height) return null
+        return com.luncher.domain.pictures.WallpaperCopy(options.outWidth, options.outHeight, file.length())
+    }
+
+    override fun clearCopies(picture: PictureId?) {
+        if (picture != null && !picture.value.matches(Regex("[a-zA-Z0-9_-]+"))) return
+        directory.listFiles().orEmpty().filter { file ->
+            file.name.endsWith(".png") && (picture == null || file.name.matches(Regex(Regex.escape(picture.value) + "-[0-9]+x[0-9]+\\.png")))
+        }.forEach { it.delete() }
+    }
+
     override fun prepare(picture: PictureId, width: Int, height: Int, stopped: () -> Boolean): Boolean {
+        if (stopped()) return false
+        if (copyInfo(picture, width, height) != null) return true
         val bitmap = render(picture, width, height, PictureStyle(), stopped) ?: return false
         bitmap.recycle()
         return !stopped() && File(directory, "${picture.value}-${width}x${height}.png").isFile

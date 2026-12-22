@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_weather">Weather</string>
+    <string name="settings_weather_location">Location: %1$s\nWeather data: Open-Meteo.com</string>
+    <string name="settings_weather_off">Off</string>
+    <string name="settings_weather_city">Choose city</string>
+    <string name="settings_weather_disable">Turn off</string>
+    <string name="settings_weather_city_hint">City or postcode (e.g. Glasgow)</string>
+    <string name="settings_weather_search">Search</string>
+    <string name="settings_weather_searching">Searching locations…</string>
+    <string name="settings_weather_unavailable">Could not connect to the weather service. Try again later.</string>
+    <string name="settings_weather_no_results">No matching locations found. Try a nearby city.</string>
+    <string name="settings_weather_choose_location">Choose your location</string>
+</resources>

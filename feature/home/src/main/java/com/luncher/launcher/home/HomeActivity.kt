@@ -63,6 +63,8 @@ class HomeActivity : Activity() {
     private val clock by lazy { graph.clock }
     private val appearanceSettings by lazy { graph.appearanceSettings }
     private lateinit var topBar: TopBarView
+    private val logoLoader by lazy { graph.focusJobs?.let { com.luncher.domain.jobs.LatestRequest(it, com.luncher.domain.jobs.JobPriority.PICTURE_SCREENS) { action -> runOnUiThread { action() } } } }
+    private var logoKey: Triple<com.luncher.domain.pictures.PictureId, Int, Int>? = null
     private lateinit var tiles: AppTilesView
     private lateinit var clockView: ClockView
     private lateinit var settingsEntry: View
@@ -155,7 +157,7 @@ class HomeActivity : Activity() {
         working = HomeWorking(this, graph.wallpaper, tileImages)
         move = MoveMode(
             tiles,
-            normalBar = listOf(clockView, settingsEntry, vpnEntry),
+            normalBar = listOf(clockView, settingsEntry, vpnEntry, findViewById<View>(R.id.home_logo)),
             title = findViewById(R.id.home_move_title),
             hint = findViewById(R.id.home_move_hint),
             arrangements,
@@ -214,6 +216,9 @@ class HomeActivity : Activity() {
         graph.vpnStatus.stop()
         graph.vpnShortcut.removeListener(vpnChanged)
         clockView.stop()
+        logoLoader?.stop()
+        logoKey = null
+        topBar.showLogo(null)
         window.decorView.viewTreeObserver.removeOnGlobalFocusChangeListener(focusChange)
         wallpaper.stop()
         working.stop()
@@ -265,10 +270,35 @@ class HomeActivity : Activity() {
         for (i in 0 until tiles.childCount) (tiles.getChildAt(i) as AppTileView).followPreparing()
     }
 
+    private fun showLogo(bar: com.luncher.domain.appearance.TopBarAppearance) {
+        val picture = graph.focusPictures?.read()?.firstOrNull { it.id == bar.logoPicture }
+        val images = graph.logoImages
+        val loader = logoLoader
+        if (picture == null || images == null || loader == null) {
+            logoLoader?.stop()
+            logoKey = null
+            topBar.showLogo(null)
+            return
+        }
+        val density = resources.displayMetrics.density
+        val maxWidth = minOf((bar.logoWidthDp * density).toInt(), resources.displayMetrics.widthPixels / 3)
+        val maxHeight = minOf((160 * density).toInt(), resources.displayMetrics.heightPixels / 4)
+        val (w,h) = com.luncher.domain.appearance.headerLogoSize(picture.width, picture.height, maxWidth, maxHeight)
+        val key = Triple(picture.id,w,h)
+        if (logoKey == key) return
+        logoKey = key
+        loader.load({ stopped -> images.render(picture.id, w, h, com.luncher.domain.pictures.PictureStyle(), stopped) },
+            { bitmap -> bitmap?.recycle() }) { bitmap ->
+            topBar.showLogo(bitmap, w, h)
+            if (move.active) findViewById<View>(R.id.home_logo).visibility = View.GONE
+        }
+    }
+
     private fun show(appearance: Appearance) {
         tiles.tileGeometry = appearance.tileGeometry
         tiles.tileStyle = appearance.tileStyle
         topBar.appearance = appearance.topBar
+        showLogo(appearance.topBar)
         wallpaper.show(appearance.background, appearance.wallpaperQuality)
         showTheme(appearance.theme)
         // Another tile size: the pictures prepared for it.
@@ -386,6 +416,7 @@ class HomeActivity : Activity() {
 
     /** Moving an app ended: the tiles show [arranged] already, unless apps changed meanwhile. */
     private fun movingEnded(arranged: ArrangedApps) {
+        topBar.restoreLogo()
         this.arranged = arranged
         shown = arranged.shown
         if (appsChangedWhileMoving) {

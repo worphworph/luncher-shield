@@ -296,6 +296,15 @@ class TileBannerActivity : Activity() {
         options.show()
         preview.show(app, draft.value)
         name.text = app.name
+        val resolution = findViewById<TextView>(R.id.settings_tile_banner_resolution)
+        val picture = library.pictures.firstOrNull { it.id == draft.value.picture }
+        resolution.visibility = if (picture == null) View.GONE else View.VISIBLE
+        if (picture != null) {
+            val size = homeTileSize(settings.read().tileGeometry, app.customization.placement)
+            val drawing = com.luncher.domain.apps.TileDrawing(picture.id, draft.value.framing, draft.value.look.focus, size)
+            val ready = graph.preparedTiles.whyPrepare(app.launchable, drawing) == null
+            resolution.text = getString(if (ready) R.string.settings_banner_pixels_ready else R.string.settings_banner_pixels_pending, picture.width, picture.height, size.width, size.height)
+        }
         list.markChosen(draft.value.picture)
         val any = library.pictures.isNotEmpty()
         deleteAll.alpha = if (any) 1f else DIMMED

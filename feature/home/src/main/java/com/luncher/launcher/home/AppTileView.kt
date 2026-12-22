@@ -275,7 +275,7 @@ internal class AppTileView(
 
     /** How far the focus has come, 0 to 1, as [focusFade] has it while it runs. */
     private fun focus(): Float = when {
-        focusFade.isRunning -> focusFade.animatedFraction
+        focusFade.isRunning -> focusFade.animatedValue as Float
         isFocused -> 1f
         else -> 0f
     }
@@ -302,7 +302,11 @@ internal class AppTileView(
         if (!gainFocus) okHold.cancel()
         if (paints.names == AppName.WHEN_FOCUSED || parts?.followsFocus == true || (paints.framed && paints.painter.fadeFrame)) {
             // Back the way it came if it's still fading, else in from nothing or out from whole.
-            if (focusFade.isRunning || !gainFocus) focusFade.reverse() else focusFade.start()
+            val from = if (focusFade.isRunning) focusFade.animatedValue as Float else if (gainFocus) 0f else 1f
+            focusFade.cancel()
+            focusFade.duration = if (paints.painter.fadeFrame) 350L else resources.getInteger(android.R.integer.config_shortAnimTime).toLong()
+            focusFade.setFloatValues(from, if (gainFocus) 1f else 0f)
+            focusFade.start()
         }
         invalidate()
     }

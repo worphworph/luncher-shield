@@ -17,6 +17,9 @@ data class TopBarAppearance(
     val dateScale: Int = 100,
     val iconScale: Int = 100,
     val datePlacement: DatePlacement = DatePlacement.INLINE,
+    val logoPicture: com.luncher.domain.pictures.PictureId? = null,
+    val logoWidthDp: Int = 160,
+    val logoSide: Side = Side.LEFT,
 )
 
 /** Date relative to time; INLINE retains its separately selected horizontal order. */

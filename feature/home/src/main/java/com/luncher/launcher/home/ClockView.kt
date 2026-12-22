@@ -12,6 +12,9 @@ import android.widget.TextView
 import com.luncher.domain.clock.Clock
 import com.luncher.domain.clock.ClockReading
 import com.luncher.domain.layout.TopBarItem
+import com.luncher.domain.weather.WeatherKind
+import com.luncher.launcher.settings.WeatherForecast
+import com.luncher.launcher.settings.WeatherLocation
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -37,6 +40,9 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
 
     private lateinit var time: TextView
     private lateinit var date: TextView
+    private lateinit var weather: TextView
+    private val weatherController by lazy { HomeWeather(context, ::showWeather) }
+    private var weatherWidth = 0
 
     /** Between the time and the date. */
     private val gap = resources.getDimensionPixelSize(R.dimen.home_clock_gap)
@@ -67,6 +73,15 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         date = findViewById(R.id.home_date)
         baseTimeSize = time.textSize
         baseDateSize = date.textSize
+        weather = OutlinedTextView(context, null).apply {
+            includeFontPadding = false
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, baseDateSize)
+            setTextColor(time.currentTextColor)
+            setSingleLine(true)
+            isFocusable = false
+            visibility = View.GONE
+        }
+        addView(weather, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
     }
 
     /**
@@ -96,18 +111,37 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         val limited = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED
         fun upTo(width: Int) =
             if (limited) MeasureSpec.makeMeasureSpec(width.coerceAtLeast(0), MeasureSpec.AT_MOST) else unspecified
-        time.measure(upTo(room), unspecified)
-        date.measure(upTo(if (stacked) room else room - timeWidth()), unspecified)
-        val height = paddingTop + (if (stacked) time.measuredHeight + date.measuredHeight + gap / 2 else aboveBaseline() + belowBaseline()) + paddingBottom
-        val width = paddingLeft + contentWidth() + paddingRight
+        weatherWidth = 0
+        if (weather.visibility == View.VISIBLE) {
+            weather.measure(unspecified, unspecified)
+            weatherWidth = if (!limited || room / 3 >= weather.measuredWidth) weather.measuredWidth else 0
+        }
+        val weatherRoom = weatherSpace()
+        val clockRoom = room - weatherRoom
+        time.measure(upTo(clockRoom), unspecified)
+        date.measure(upTo(if (stacked) clockRoom else clockRoom - timeWidth()), unspecified)
+        val clockHeight = if (stacked) time.measuredHeight + date.measuredHeight + gap / 2 else aboveBaseline() + belowBaseline()
+        val height = paddingTop + maxOf(clockHeight, if (weatherWidth > 0) weather.measuredHeight else 0) + paddingBottom
+        val width = paddingLeft + contentWidth() + weatherRoom + paddingRight
         setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+        val minLeft = paddingLeft + weatherSpace()
+        val maxLeft = (width - paddingRight - contentWidth()).coerceAtLeast(minLeft)
+        // When the clock is centered, position the weather immediately left of it without
+        // moving the time unless the left-hand logo and narrow available room require it.
         val left = when {
-            centered -> ((width - contentWidth()) / 2 + centerOffset).coerceIn(paddingLeft, (width - paddingRight - contentWidth()).coerceAtLeast(paddingLeft))
-            atRight -> width - paddingRight - contentWidth()
-            else -> paddingLeft
+            centered -> ((width - contentWidth()) / 2 + centerOffset).coerceIn(minLeft, maxLeft)
+            atRight -> maxLeft
+            else -> minLeft
+        }
+        if (weatherWidth > 0) {
+            val x = left - weatherSpace()
+            val y = paddingTop + (height - paddingTop - paddingBottom - weather.measuredHeight) / 2
+            weather.layout(x, y, x + weatherWidth, y + weather.measuredHeight)
+        } else {
+            weather.layout(0, 0, 0, 0)
         }
         val first = if (timeFirst) time else date
         val second = if (timeFirst) date else time
@@ -122,6 +156,25 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
             place(first, left)
             place(second, if (first.visibility == View.VISIBLE) left + first.measuredWidth + gap else left)
         }
+    }
+
+    private fun weatherSpace(): Int = if (weatherWidth == 0) 0 else weatherWidth + if (showTime || showDate) gap else 0
+
+    private fun showWeather(location: WeatherLocation?, forecast: WeatherForecast?) {
+        if (location == null) {
+            weather.visibility = View.GONE
+            return
+        }
+        weather.visibility = View.VISIBLE
+        weather.text = forecast?.let { "${it.temperature}°C" } ?: "–°C"
+        val size = (baseDateSize * 1.35f).toInt().coerceAtLeast(1)
+        val icon = WeatherIcon(forecast?.kind ?: WeatherKind.UNKNOWN, time.currentTextColor).apply {
+            setBounds(0, 0, size, size)
+        }
+        weather.setCompoundDrawables(icon, null, null, null)
+        weather.compoundDrawablePadding = gap / 3
+        weather.contentDescription = "${location.label}: ${weather.text} · Open-Meteo"
+        requestLayout()
     }
 
     private fun place(view: View, left: Int) {
@@ -151,11 +204,13 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         this.clock = clock
         clock.addListener(update)
         update()
+        weatherController.start()
     }
 
     fun stop() {
         clock?.removeListener(update)
         clock = null
+        weatherController.stop()
     }
 
     private fun show(reading: ClockReading) {

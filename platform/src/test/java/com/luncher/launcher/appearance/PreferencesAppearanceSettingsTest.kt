@@ -117,6 +117,15 @@ class PreferencesAppearanceSettingsTest {
     }
 
     @Test
+    fun `logo choice dimensions and position survive restart`() {
+        val withLogo = changed.copy(topBar = changed.topBar.copy(logoPicture = PictureId("logo"), logoWidthDp = 320, logoSide = Side.RIGHT))
+        PreferencesAppearanceSettings(context).write(withLogo)
+        assertEquals(withLogo, PreferencesAppearanceSettings(context).read())
+        PreferencesAppearanceSettings(context).write(changed)
+        assertEquals(changed, PreferencesAppearanceSettings(context).read())
+    }
+
+    @Test
     fun `writes in the stored format`() {
         PreferencesAppearanceSettings(context).write(changed)
 

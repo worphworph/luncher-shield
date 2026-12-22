@@ -87,6 +87,14 @@
                     android:textAlignment="center"
                     android:textSize="@dimen/text_entry" />
 
+                <com.luncher.launcher.ui.ThemedText
+                    android:id="@+id/settings_tile_banner_resolution"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textSize="12sp"
+                    android:visibility="gone" />
+
                 <!-- The options. -->
                 <include layout="@layout/settings_picture_editor_controls" />
             </LinearLayout>

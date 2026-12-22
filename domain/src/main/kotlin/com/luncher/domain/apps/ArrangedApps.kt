@@ -107,13 +107,14 @@ class ArrangedApps internal constructor(
             else customization
         }
 
-    /** Copy only tile width and height to every tile in the selected explicit row. */
+    /** Copy tile dimensions and side gaps to every tile in the selected explicit row. */
     fun withUniformRowTileSize(app: HomeApp): Map<LaunchableApp, AppCustomization> {
         val placement = app.customization.placement ?: return customizations
         return customizations.mapValues { (_, customization) ->
             val current = customization.placement
             if (current?.row == placement.row) customization.copy(placement = current.copy(
-                widthDp = placement.widthDp, heightDp = placement.heightDp))
+                widthDp = placement.widthDp, heightDp = placement.heightDp,
+                beforeDp = placement.beforeDp, afterDp = placement.afterDp))
             else customization
         }
     }

@@ -37,6 +37,11 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         val picture = (stored[PICTURE] as? String)?.let(::PictureId)
         return appearanceOptions().all.fold(Appearance(background = Background(picture = picture), wallpaperQuality = WallpaperQuality.entries.firstOrNull { it.name == stored[QUALITY] } ?: WallpaperQuality.FULL_HD)) { appearance, option -> readInto(appearance, option, stored) }
             .let { appearance -> appearance.copy(theme = appearance.theme.copy(customAccent = (stored[CUSTOM_ACCENT] as? String)?.toIntOrNull())) }
+            .let { a -> a.copy(topBar = a.topBar.copy(
+                logoPicture = (stored[LOGO] as? String)?.let(::PictureId),
+                logoWidthDp = (stored[LOGO_WIDTH] as? String)?.toIntOrNull()?.coerceIn(32, 480) ?: 160,
+                logoSide = com.luncher.domain.appearance.Side.entries.firstOrNull { it.name == stored[LOGO_SIDE] } ?: com.luncher.domain.appearance.Side.LEFT,
+            )) }
             .also { current = it }
     }
 
@@ -48,6 +53,10 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         if (custom == null) editor.remove(CUSTOM_ACCENT) else editor.putString(CUSTOM_ACCENT, custom.toString())
         val picture = appearance.background.picture
         if (picture == null) editor.remove(PICTURE) else editor.putString(PICTURE, picture.value)
+        val bar = appearance.topBar
+        bar.logoPicture?.let { editor.putString(LOGO, it.value) } ?: editor.remove(LOGO)
+        if (bar.logoWidthDp == 160) editor.remove(LOGO_WIDTH) else editor.putString(LOGO_WIDTH, bar.logoWidthDp.toString())
+        if (bar.logoSide == com.luncher.domain.appearance.Side.LEFT) editor.remove(LOGO_SIDE) else editor.putString(LOGO_SIDE, bar.logoSide.name)
         editor.apply()
         listeners.toList().forEach { it() }
     }
@@ -105,5 +114,8 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         const val PICTURE = "background_picture"
         const val QUALITY = "wallpaper_quality"
         const val CUSTOM_ACCENT = "custom_accent"
+        const val LOGO = "header_logo_picture"
+        const val LOGO_WIDTH = "header_logo_width"
+        const val LOGO_SIDE = "header_logo_side"
     }
 }

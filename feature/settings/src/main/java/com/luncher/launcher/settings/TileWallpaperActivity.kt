@@ -49,6 +49,7 @@ class TileWallpaperActivity : Activity() {
     private val rows = Rows()
     private lateinit var list: ListView
     private lateinit var launchable: LaunchableApp
+    private val logoMode get() = intent.getBooleanExtra(EXTRA_LOGO, false)
     private lateinit var status: TextView
     private var entries: List<Entry> = listOf(Entry.Default)
     private var selected: PictureId? = null
@@ -62,16 +63,18 @@ class TileWallpaperActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val pkg = intent.getStringExtra(EXTRA_PACKAGE) ?: return finish()
-        val component = intent.getStringExtra(EXTRA_ACTIVITY) ?: return finish()
-        launchable = LaunchableApp(pkg, component)
+        if (!logoMode) {
+            val pkg = intent.getStringExtra(EXTRA_PACKAGE) ?: return finish()
+            val component = intent.getStringExtra(EXTRA_ACTIVITY) ?: return finish()
+            launchable = LaunchableApp(pkg, component)
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             val padding = resources.getDimensionPixelSize(R.dimen.settings_pictures_margin_horizontal)
             setPadding(padding, padding / 2, padding, padding / 2)
         }
         val title = TextView(this).apply {
-            setText(R.string.settings_tile_wallpaper_title)
+            setText(if (logoMode) R.string.settings_header_logo_choose else R.string.settings_tile_wallpaper_title)
             textSize = 24f
             setTextColor(theme.roles.onSurface)
         }
@@ -103,9 +106,10 @@ class TileWallpaperActivity : Activity() {
         active = true
         theme.start()
         val request = ++generation
-        val arrangements = arranged()
-        selected = (arrangements.shown + arrangements.hidden).firstOrNull { it.launchable == launchable }
-            ?.customization?.focusWallpaper
+        selected = if (logoMode) graph.appearanceSettings.read().topBar.logoPicture else {
+            val arrangements = arranged()
+            (arrangements.shown + arrangements.hidden).firstOrNull { it.launchable == launchable }?.customization?.focusWallpaper
+        }
         graph.folderPictures.list { found ->
             if (!active || request != generation) return@list
             val library = graph.pictures.read()
@@ -146,6 +150,12 @@ class TileWallpaperActivity : Activity() {
         graph.appArrangements.read(), graph.appCustomizations.read(), Locale.getDefault())
 
     private fun save(id: PictureId?) {
+        if (logoMode) {
+            val settings = graph.appearanceSettings
+            val appearance = settings.read()
+            settings.write(appearance.copy(topBar = appearance.topBar.copy(logoPicture = id)))
+            return finish()
+        }
         val latest = arranged()
         val app = (latest.shown + latest.hidden).firstOrNull { it.launchable == launchable } ?: return finish()
         graph.appCustomizations.save(latest.withFocusWallpaper(app, id))
@@ -205,7 +215,7 @@ class TileWallpaperActivity : Activity() {
             detail.visibility = View.VISIBLE
             val chosen = when (entry) {
                 Entry.Default -> {
-                    label.setText(R.string.settings_tile_wallpaper_default)
+                    label.setText(if (logoMode) R.string.settings_header_logo_none else R.string.settings_tile_wallpaper_default)
                     detail.visibility = View.GONE
                     selected == null
                 }
@@ -244,6 +254,8 @@ class TileWallpaperActivity : Activity() {
     }
 
     companion object {
+        private const val EXTRA_LOGO = "header.logo"
+        fun logoIntent(context: Context) = Intent(context, TileWallpaperActivity::class.java).putExtra(EXTRA_LOGO, true)
         private const val EXTRA_PACKAGE = "wallpaper.package"
         private const val EXTRA_ACTIVITY = "wallpaper.activity"
 

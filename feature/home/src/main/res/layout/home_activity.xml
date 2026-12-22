@@ -28,6 +28,16 @@
             android:paddingTop="@dimen/home_padding_vertical"
             android:paddingRight="@dimen/screen_padding_horizontal">
 
+            <ImageView
+                android:id="@+id/home_logo"
+                android:layout_gravity="top"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:scaleType="fitCenter"
+                android:importantForAccessibility="no"
+                android:focusable="false"
+                android:visibility="gone" />
+
             <!-- Time and date share a baseline, side by side in the order the appearance gives. -->
             <com.luncher.launcher.home.ClockView
                 android:id="@+id/home_clock"

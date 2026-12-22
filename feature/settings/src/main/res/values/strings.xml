@@ -439,4 +439,23 @@
     <string name="settings_accent_saturation">Saturation</string>
     <string name="settings_accent_brightness">Brightness</string>
     <string name="settings_accent_preset">Use preset</string>
+    <string name="settings_banner_pixels_ready">Original: %1$d × %2$d px · Optimized: %3$d × %4$d px</string>
+    <string name="settings_banner_pixels_pending">Original: %1$d × %2$d px · Target: %3$d × %4$d px (after Save)</string>
+    <string name="settings_header_logo">Header logo</string>
+    <string name="settings_header_logo_choose">Choose logo</string>
+    <string name="settings_header_logo_none">No logo</string>
+    <string name="settings_header_logo_size">Logo width: %1$d dp</string>
+    <string name="settings_header_logo_width_title">Logo width</string>
+    <string name="settings_header_logo_position">Logo position: %1$s</string>
+    <string name="settings_optimize_reading">Checking cached image dimensions…</string>
+    <string name="settings_optimize_quality">Display quality: %1$s</string>
+    <string name="settings_optimize_all_used">Optimize all assigned wallpapers (%1$d)</string>
+    <string name="settings_optimize_clear_all">Clear all optimized wallpaper copies</string>
+    <string name="settings_optimize_clear_one">Clear optimized copies</string>
+    <string name="settings_optimize_prepare_one">Prepare optimized copy</string>
+    <string name="settings_optimize_clear_confirm">Only optimized cache copies will be removed. Originals and assignments stay unchanged; copies are recreated when needed.</string>
+    <string name="settings_optimize_in_use">Wallpaper in use</string>
+    <string name="settings_optimize_not_cached">Not cached for this quality</string>
+    <string name="settings_optimize_original">Original: %1$s</string>
+    <string name="settings_optimize_copy">Copy: %1$s</string>
 </resources>

@@ -27,6 +27,7 @@ import com.luncher.domain.jobs.Jobs
 interface HomeGraph {
     val focusPictures: Pictures? get() = null
     val focusImages: PictureImages<Bitmap>? get() = null
+    val logoImages: PictureImages<Bitmap>? get() = null
     val focusJobs: Jobs? get() = null
     val focusFrost: WallpaperFrost<Bitmap>? get() = null
     val vpnStatus: VpnStatus get() = NoVpnStatus

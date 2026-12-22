@@ -163,6 +163,8 @@ internal class PictureActions(
     private fun delete(ids: Set<PictureId>) {
         arranged().withoutPictures(ids)?.let(customizations::save)
         wallpaper.forget(ids)
+        val appearance = settings.read()
+        if (appearance.topBar.logoPicture in ids) settings.write(appearance.copy(topBar = appearance.topBar.copy(logoPicture = null)))
         pictures.delete(ids)
         deleted(ids)
     }

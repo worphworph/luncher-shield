@@ -38,6 +38,10 @@ internal class HomeWallpaper(
     private val onFrost: (TileFrost?) -> Unit,
 ) {
     private data class FocusFrame(val image: Bitmap, val frost: Bitmap?)
+    private data class FocusKey(val picture: PictureId, val width: Int, val height: Int)
+    // Reuse the two most recent distinct pictures, independent of how many tiles name them.
+    private val recent = com.luncher.domain.pictures.RecentImages<FocusKey, FocusFrame>(2)
+    private var baseBackground: Background? = null
     private val plain = ColorDrawable(activity.color(UiR.color.background))
     private val handler = Handler(Looper.getMainLooper())
     private val loader = focusJobs?.let { LatestRequest(it, JobPriority.PICTURE_SCREENS) { action -> handler.post(action) } }
@@ -67,23 +71,27 @@ internal class HomeWallpaper(
         cancelPending()
         focused = null
         foreground = null
+        recent.clear()
         display(baseImage, baseFrost, animate = false)
     }
 
     fun show(background: Background, quality: WallpaperQuality = WallpaperQuality.FULL_HD) {
         val changed = this.quality != quality
+        val backgroundChanged = baseBackground != background
+        baseBackground = background
         this.quality = quality
+        if (changed) recent.clear()
         val screen = activity.screenSize()
         val (w, h) = quality.size(screen.width, screen.height)
         wallpaper.show(background, w, h)
-        if (changed && focused != null) {
+        if ((changed || backgroundChanged) && focused != null) {
             val picture = focused
             focused = null
             focus(picture)
         }
     }
 
-    /** Debounce rapid D-pad moves, decode only the latest result, and never accumulate a bitmap cache. */
+    /** Debounce rapid moves; share the bounded recent cache across tiles by picture identity. */
     fun focus(picture: PictureId?) {
         if (!visible || focused == picture) return
         focused = picture
@@ -93,18 +101,43 @@ internal class HomeWallpaper(
             display(baseImage, baseFrost, animate = true)
             return
         }
+        val base = baseBackground
+        if (base != null && base.picture == picture && base.style == PictureStyle() && baseImage != null) {
+            foreground = null
+            display(baseImage, baseFrost, animate = true)
+            return
+        }
+        val screen = activity.screenSize()
+        val (width,height) = quality.size(screen.width, screen.height)
+        val key = FocusKey(picture, width, height)
+        recent[key]?.let {
+            foreground = it
+            display(it.image, it.frost, animate = true)
+            return
+        }
         pending = Runnable {
-            val screen = activity.screenSize()
-            val (width,height) = quality.size(screen.width, screen.height)
             loader.load({ stopped ->
                 val image = focusImages.render(picture, width, height, PictureStyle(), stopped)
-                if (image == null || stopped()) null else FocusFrame(image, focusFrost?.frost(image))
-            }) { result ->
-                if (!visible || focused != picture) return@load
+                if (image == null) null else if (stopped()) { image.recycle(); null } else {
+                    val result = FocusFrame(image, focusFrost?.frost(image))
+                    if (stopped()) { discard(result); null } else result
+                }
+            }, { result -> discard(result) }) { result ->
+                if (!visible || focused != picture) { discard(result); return@load }
+                if (result != null) {
+                    recent[key] = result
+                }
                 foreground = result
                 display(result?.image ?: baseImage, if (result == null) baseFrost else result.frost, animate = true)
             }
         }.also { handler.postDelayed(it, 150) }
+    }
+
+    // Only frames that were never displayed may be recycled explicitly.
+    private fun discard(frame: FocusFrame?) {
+        frame ?: return
+        if (frame.frost !== frame.image) frame.frost?.recycle()
+        frame.image.recycle()
     }
 
     private fun cancelPending() {
@@ -117,7 +150,12 @@ internal class HomeWallpaper(
         val ready = state as? Wallpaper.State.Ready
         baseImage = ready?.image
         baseFrost = ready?.frost
-        if (foreground == null) display(baseImage, baseFrost, animate = false)
+        val base = baseBackground
+        if (ready != null && focused != null && base != null && base.picture == focused && base.style == PictureStyle()) {
+            cancelPending()
+            foreground = null
+            display(baseImage, baseFrost, animate = false)
+        } else if (foreground == null) display(baseImage, baseFrost, animate = false)
     }
 
     private fun display(image: Bitmap?, frost: Bitmap?, animate: Boolean) {

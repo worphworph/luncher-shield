@@ -79,6 +79,22 @@ class AppearanceActivity : Activity() {
             }
             this.rows += rows
             val groupViews = rows.map { it.view }.toMutableList()
+            if (group.topic == AppearanceTopic.TOP_BAR) {
+                val logo = layoutInflater.inflate(R.layout.settings_appearance_group, options, false)
+                logo.findViewById<TextView>(R.id.settings_group_title).setText(R.string.settings_header_logo)
+                logo.findViewById<ImageView>(R.id.settings_group_icon).setImageResource(UiR.drawable.icon_palette)
+                logo.findViewById<ImageView>(R.id.settings_group_arrow).setImageResource(UiR.drawable.icon_chevron)
+                logo.setOnClickListener { editLogo() }
+                options.addView(logo)
+                groupViews += logo
+                val weather = layoutInflater.inflate(R.layout.settings_appearance_group, options, false)
+                weather.findViewById<TextView>(R.id.settings_group_title).setText(R.string.settings_weather)
+                weather.findViewById<ImageView>(R.id.settings_group_icon).setImageResource(UiR.drawable.icon_palette)
+                weather.findViewById<ImageView>(R.id.settings_group_arrow).setImageResource(UiR.drawable.icon_chevron)
+                weather.setOnClickListener { chooseWeather() }
+                options.addView(weather)
+                groupViews += weather
+            }
             if (group.topic == AppearanceTopic.THEME) {
                 val custom = layoutInflater.inflate(R.layout.settings_appearance_group, options, false)
                 custom.findViewById<TextView>(R.id.settings_group_title).setText(R.string.settings_custom_accent)
@@ -160,6 +176,35 @@ class AppearanceActivity : Activity() {
             ),
             Badge.Kind.DANGER to UiR.drawable.icon_reset,
         ).apply { show() }
+    }
+
+    private fun editLogo() {
+        val bar = settings.read().topBar
+        val options = arrayOf(getString(R.string.settings_header_logo_choose),
+            getString(R.string.settings_header_logo_size, bar.logoWidthDp),
+            getString(R.string.settings_header_logo_position, bar.logoSide.name.lowercase().replaceFirstChar { it.uppercase() }))
+        dialog?.dismiss()
+        dialog = AlertDialog.Builder(this).setTitle(R.string.settings_header_logo).setItems(options) { _, index ->
+            when (index) {
+                0 -> startActivity(TileWallpaperActivity.logoIntent(this))
+                1 -> {
+                    val sizes = (32..480 step 16).toList()
+                    dialog = AlertDialog.Builder(this).setTitle(R.string.settings_header_logo_width_title)
+                        .setSingleChoiceItems(sizes.map { "$it dp" }.toTypedArray(), sizes.indexOf(bar.logoWidthDp)) { d, which ->
+                            change(settings.read().let { it.copy(topBar = it.topBar.copy(logoWidthDp = sizes[which])) })
+                            d.dismiss()
+                        }.setNegativeButton(android.R.string.cancel, null).show()
+                }
+                2 -> {
+                    val positions = com.luncher.domain.appearance.Side.entries
+                    dialog = AlertDialog.Builder(this).setTitle(R.string.settings_header_logo)
+                        .setSingleChoiceItems(arrayOf("Left", "Center", "Right"), positions.indexOf(bar.logoSide)) { d, which ->
+                            change(settings.read().let { it.copy(topBar = it.topBar.copy(logoSide = positions[which])) })
+                            d.dismiss()
+                        }.setNegativeButton(android.R.string.cancel, null).show()
+                }
+            }
+        }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
     /** Three D-pad adjustable ranges cover all HSV colors; the swatch changes as they move. */

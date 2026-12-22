@@ -92,6 +92,16 @@ class FilePictureImagesTest {
     }
 
     @Test
+    fun `logo decoder preserves PNG transparency at its display dimensions`() {
+        val logo = stored(TestPictureFiles.png(TestPictureFiles.halves(200, 100, Color.TRANSPARENT, Color.RED)))
+        val image = FilePictureImages(context, folder, transparent = true).render(logo, 40, 20, PictureStyle())!!
+        assertEquals(40, image.width)
+        assertEquals(20, image.height)
+        assertEquals(0, Color.alpha(image.getPixel(2, 10)))
+        assertTrue(image.isRed(37, 10))
+    }
+
+    @Test
     fun `dims by the share asked, toward black`() {
         val plain = images.render(redBlue, 50, 50, framed(Framing(Fit.STRETCH)))!!.getPixel(5, 25)
         val dimmed = images.render(redBlue, 50, 50, PictureStyle(Framing(Fit.STRETCH), dim = 40))!!.getPixel(5, 25)

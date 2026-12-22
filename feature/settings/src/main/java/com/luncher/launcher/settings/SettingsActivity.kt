@@ -111,31 +111,91 @@ class SettingsActivity : Activity() {
         SettingsEntry.SystemSettings -> openSystemSettings()
     }
 
-    /** Choose a full-color display resolution and prebuild each imported image one at a time.
-     * New pictures are optimized automatically when first used as a tile wallpaper. */
+    /** Manage disk copies separately from original library images and tile banners. */
     private fun optimizeWallpapers() {
-        val options = WallpaperQuality.entries
-        val labels = options.map { getString(when (it) {
-            WallpaperQuality.FULL_HD -> R.string.settings_optimize_full_hd
-            WallpaperQuality.HD -> R.string.settings_optimize_hd
-            WallpaperQuality.NATIVE -> R.string.settings_optimize_native
-        }) }
+        val images = graph.wallpaperOptimizer ?: return
         val appearance = graph.appearanceSettings.read()
-        AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
-            .setSingleChoiceItems(labels.toTypedArray(), options.indexOf(appearance.wallpaperQuality)) { dialog, which ->
-                dialog.dismiss()
-                val quality = options[which]
-                val current = graph.appearanceSettings.read()
-                graph.appearanceSettings.write(current.copy(wallpaperQuality = quality))
-                prepareWallpapers(quality)
-            }.setNegativeButton(android.R.string.cancel, null).show()
+        val quality = appearance.wallpaperQuality
+        val screen = screenSize()
+        val (width, height) = quality.size(screen.width, screen.height)
+        val used = graph.appCustomizations.read().values.mapNotNull { it.focusWallpaper }.toSet() +
+            listOfNotNull(appearance.background.picture)
+        val pictures = graph.pictures.read().sortedWith(compareByDescending<com.luncher.domain.pictures.Picture> { it.id in used }.thenBy { it.name.lowercase() })
+        optimizeDialog?.dismiss()
+        val waiting = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
+            .setMessage(R.string.settings_optimize_reading).setNegativeButton(android.R.string.cancel) { _, _ -> optimizing.stop(); optimizeDialog = null }.show()
+        optimizeDialog = waiting
+        optimizing.load({ stopped ->
+            pictures.map { picture -> if (stopped()) null else images.copyInfo(picture.id, width, height) }
+        }) { copies ->
+            if (optimizeDialog !== waiting) return@load
+            waiting.dismiss()
+            fun mib(bytes: Long) = String.format(java.util.Locale.ROOT, "%.1f MiB", bytes / (1024.0 * 1024))
+            val entries = listOf(
+                getString(R.string.settings_optimize_quality, qualityLabel(quality)),
+                getString(R.string.settings_optimize_all_used, used.size),
+                getString(R.string.settings_optimize_clear_all)
+            ) + pictures.zip(copies).map { (picture, copy) ->
+                val original = "${picture.width} × ${picture.height} px, ${mib(picture.bytes)}"
+                val prepared = if (copy == null) getString(R.string.settings_optimize_not_cached)
+                    else "${copy.width} × ${copy.height} px, ${mib(copy.bytes)} · ${mib(copy.width.toLong() * copy.height * 4)} decoded"
+                "${picture.name}${if (picture.id in used) " · " + getString(R.string.settings_optimize_in_use) else ""}\n" +
+                    getString(R.string.settings_optimize_original, original) + "\n" + getString(R.string.settings_optimize_copy, prepared)
+            }
+            optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
+                .setItems(entries.toTypedArray()) { _, index ->
+                    optimizeDialog = null
+                    when (index) {
+                        0 -> chooseWallpaperQuality()
+                        1 -> prepareWallpapers(quality, pictures.filter { it.id in used })
+                        2 -> clearWallpaperCopies(null)
+                        else -> {
+                            val picture = pictures[index - 3]
+                            optimizeDialog = AlertDialog.Builder(this).setTitle(picture.name)
+                                .setItems(arrayOf(getString(R.string.settings_optimize_prepare_one), getString(R.string.settings_optimize_clear_one))) { _, action ->
+                                    optimizeDialog = null
+                                    if (action == 0) prepareWallpapers(quality, listOf(picture)) else clearWallpaperCopies(picture.id)
+                                }.setNegativeButton(android.R.string.cancel) { _, _ -> optimizeWallpapers() }.show()
+                        }
+                    }
+                }.setNegativeButton(android.R.string.cancel, null).show()
+        }
     }
 
-    private fun prepareWallpapers(quality: WallpaperQuality) {
+    private fun qualityLabel(quality: WallpaperQuality): String = getString(when (quality) {
+        WallpaperQuality.FULL_HD -> R.string.settings_optimize_full_hd
+        WallpaperQuality.HD -> R.string.settings_optimize_hd
+        WallpaperQuality.NATIVE -> R.string.settings_optimize_native
+    })
+
+    private fun chooseWallpaperQuality() {
+        val options = WallpaperQuality.entries
+        val current = graph.appearanceSettings.read().wallpaperQuality
+        optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
+            .setSingleChoiceItems(options.map(::qualityLabel).toTypedArray(), options.indexOf(current)) { dialog, index ->
+                dialog.dismiss()
+                graph.appearanceSettings.write(graph.appearanceSettings.read().copy(wallpaperQuality = options[index]))
+                val appearance = graph.appearanceSettings.read()
+                val used = graph.appCustomizations.read().values.mapNotNull { it.focusWallpaper }.toSet() + listOfNotNull(appearance.background.picture)
+                prepareWallpapers(options[index], graph.pictures.read().filter { it.id in used })
+            }.setNegativeButton(android.R.string.cancel) { _, _ -> optimizeWallpapers() }.show()
+    }
+
+    private fun clearWallpaperCopies(picture: com.luncher.domain.pictures.PictureId?) {
         val images = graph.wallpaperOptimizer ?: return
-        val pictures = graph.pictures.read()
+        optimizeDialog = AlertDialog.Builder(this).setTitle(if (picture == null) R.string.settings_optimize_clear_all else R.string.settings_optimize_clear_one)
+            .setMessage(R.string.settings_optimize_clear_confirm)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> optimizeWallpapers() }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                optimizing.load({ if (!it()) images.clearCopies(picture) }) { optimizeWallpapers() }
+            }.show()
+    }
+
+    private fun prepareWallpapers(quality: WallpaperQuality, pictures: List<com.luncher.domain.pictures.Picture>) {
+        val images = graph.wallpaperOptimizer ?: return
         if (pictures.isEmpty()) {
             Toast.makeText(this, R.string.settings_optimize_empty, Toast.LENGTH_SHORT).show()
+            optimizeWallpapers()
             return
         }
         val screen = screenSize()
@@ -145,7 +205,7 @@ class SettingsActivity : Activity() {
         val dialog = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
             .setMessage(getString(R.string.settings_optimize_progress, 1, pictures.size))
             .setCancelable(false)
-            .setNegativeButton(android.R.string.cancel) { _, _ -> optimizing.stop(); optimizeDialog = null }.show()
+            .setNegativeButton(android.R.string.cancel) { _, _ -> optimizing.stop(); optimizeDialog = null; optimizeWallpapers() }.show()
         optimizeDialog = dialog
         fun next() {
             if (optimizeDialog !== dialog) return
@@ -153,13 +213,12 @@ class SettingsActivity : Activity() {
                 optimizeDialog = null
                 dialog.dismiss()
                 Toast.makeText(this, getString(R.string.settings_optimize_done, succeeded, pictures.size), Toast.LENGTH_LONG).show()
+                optimizeWallpapers()
                 return
             }
             dialog.setMessage(getString(R.string.settings_optimize_progress, index + 1, pictures.size))
             val picture = pictures[index]
-            optimizing.load({ stopped ->
-                images.prepare(picture.id, width, height, stopped)
-            }) { ok ->
+            optimizing.load({ stopped -> images.prepare(picture.id, width, height, stopped) }) { ok ->
                 if (ok) succeeded++
                 index++
                 next()

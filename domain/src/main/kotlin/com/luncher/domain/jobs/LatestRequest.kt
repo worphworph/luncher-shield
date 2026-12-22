@@ -30,7 +30,11 @@ class LatestRequest(private val jobs: Jobs, private val priority: Int, private v
      * or [stop] came first. [work] is given `stopped`, which says, from the job's thread, whether
      * that happened meanwhile: then its result is ignored, and it may give up.
      */
-    fun <T> load(work: (stopped: () -> Boolean) -> T, done: (T) -> Unit) {
+    fun <T> load(work: (stopped: () -> Boolean) -> T, done: (T) -> Unit) =
+        load(work, {}, done)
+
+    /** Releases a completed but superseded result that was never handed to the screen. */
+    fun <T> load(work: (stopped: () -> Boolean) -> T, discard: (T) -> Unit, done: (T) -> Unit) {
         stop()
         val request = latest
         val dropped = Dropped().also { this.dropped = it }
@@ -40,7 +44,7 @@ class LatestRequest(private val jobs: Jobs, private val priority: Int, private v
                 if (request == latest) {
                     queued = null
                     done(result)
-                }
+                } else discard(result)
             }
         }
     }

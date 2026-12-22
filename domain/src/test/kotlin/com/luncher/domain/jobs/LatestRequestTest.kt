@@ -56,6 +56,18 @@ class LatestRequestTest {
     }
 
     @Test
+    fun `disposes completed results superseded before display`() {
+        val discarded = mutableListOf<String>()
+        request.load({ "first" }, { discarded += it }) { shown += it }
+        jobs.runAll()
+        request.load({ "second" }, { discarded += it }) { shown += it }
+        jobs.runAll()
+        runMain()
+        assertEquals(listOf("first"), discarded)
+        assertEquals(listOf("second"), shown)
+    }
+
+    @Test
     fun `stop drops everything`() {
         request.load({ "queued" }) { shown += it }
         request.stop()
