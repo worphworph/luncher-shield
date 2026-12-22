@@ -16,7 +16,7 @@ import com.luncher.launcher.ui.R as UiR
  * the style says ([PictureFiles.styled]). What's stored for good is drawn this way: the wallpaper.
  * The screens draw from working copies instead ([WorkingCopyImages]). Keeps nothing.
  */
-class FilePictureImages(context: Context, private val folder: File = File(context.filesDir, "pictures"), transparent: Boolean = false) : PictureImages<Bitmap> {
+class FilePictureImages(context: Context, private val folder: File = File(context.filesDir, "pictures"), transparent: Boolean = false, private val externalSources: ExternalOriginalSources? = null) : PictureImages<Bitmap> {
 
     private val background = if (transparent) android.graphics.Color.TRANSPARENT else context.color(UiR.color.background)
 
@@ -24,7 +24,10 @@ class FilePictureImages(context: Context, private val folder: File = File(contex
 
     override fun render(picture: PictureId, width: Int, height: Int, style: PictureStyle, stopped: () -> Boolean): Bitmap? {
         val file = File(folder, picture.value)
-        return PictureFiles.styled(width, height, style) { w, h -> PictureFiles.draw(file, w, h, style.framing, background, stopped) }
+        fun renderOriginal(original: File) =
+            PictureFiles.styled(width, height, style) { w, h -> PictureFiles.draw(original, w, h, style.framing, background, stopped) }
+        return if (externalSources == null) renderOriginal(file)
+        else externalSources.readOriginal(picture, file, stopped, ::renderOriginal)
     }
 
     internal companion object {

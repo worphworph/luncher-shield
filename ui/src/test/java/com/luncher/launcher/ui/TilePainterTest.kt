@@ -202,6 +202,23 @@ class TilePainterTest {
         }
     }
 
+    @Test
+    fun `breathing changes opacity not the chosen frame thickness`() {
+        painter.frameThicknessDp = 6
+        painter.frameOpacity = 50
+        painter.fadeFrame = true
+        val width = 6 * context.resources.displayMetrics.density
+        val originalAlpha = painter.focusFrame.alpha
+        val parts = painter.parts(logo)
+        for (pulse in listOf(0.6f, 0.8f, 1f)) {
+            val bitmap = Bitmap.createBitmap(300, 170, Bitmap.Config.ARGB_8888)
+            painter.draw(Canvas(bitmap), parts, 16f, 1f, focused = true, framed = true, held = false, pulse = pulse)
+            assertEquals(width, painter.focusFrame.strokeWidth, 0.01f)
+            assertEquals(originalAlpha, painter.focusFrame.alpha)
+            bitmap.recycle()
+        }
+    }
+
     private fun passes(parts: TileParts, radius: Float, focus: Float): Int {
         val canvas = CountingCanvas(Bitmap.createBitmap(300, 170, Bitmap.Config.ARGB_8888))
         painter.draw(canvas, parts, radius, focus, focused = focus > 0f, framed = true, held = false)

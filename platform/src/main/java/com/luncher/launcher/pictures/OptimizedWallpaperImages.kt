@@ -13,8 +13,8 @@ import java.io.IOException
 /** A disk-only cache of display-size, lossless wallpapers. Decode one final bitmap, rather
  * than rereading and scaling a working copy for each focus event. Original pictures remain in
  * the library; the bounded cache may be removed without losing any assignment. */
-class OptimizedWallpaperImages(context: Context) : PictureImages<Bitmap>, WallpaperPreparation {
-    private val originals = FilePictureImages(context)
+class OptimizedWallpaperImages(context: Context, externalSources: ExternalOriginalSources? = null) : PictureImages<Bitmap>, WallpaperPreparation {
+    private val originals = FilePictureImages(context, externalSources = externalSources)
     private val directory = File(context.cacheDir, "optimized-wallpapers-v1")
 
     override fun cached(picture: PictureId, width: Int, height: Int, style: PictureStyle): Bitmap? = null

@@ -101,6 +101,7 @@ internal class AppTileView(
      * name fades with it, and a see-through picture's look follows it; run only for those. Made
      * once, so a key press only starts it.
      */
+    private var focusedSince = android.os.SystemClock.uptimeMillis()
     private val focusFade = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = resources.getInteger(android.R.integer.config_shortAnimTime).toLong()
         addUpdateListener { invalidate() }
@@ -263,14 +264,19 @@ internal class AppTileView(
 
     override fun onDraw(canvas: Canvas) {
         val parts = parts
+        val pulse = if (parts != null && isFocused && !held && paints.framed && paints.painter.fadeFrame &&
+            paints.painter.frameOpacity > 0 && isShown && hasWindowFocus()) {
+            postInvalidateDelayed(33L)
+            com.luncher.domain.appearance.focusPulseOpacity(android.os.SystemClock.uptimeMillis() - focusedSince)
+        } else 1f
         if (parts != null && parts.frosted) {
             // Where it is in the window, before its zoom: the frost covers the window.
             val origin = (parent as AppTilesView).origin
             val x = (origin[0] + left).toFloat()
             val y = (origin[1] + top).toFloat()
-            paints.painter.draw(canvas, parts, paints.cornerRadius(height), focus(), isFocused, paints.framed, held, x, y, scaleX)
+            paints.painter.draw(canvas, parts, paints.cornerRadius(height), focus(), isFocused, paints.framed, held, x, y, scaleX, pulse)
         } else if (parts != null) {
-            paints.painter.draw(canvas, parts, paints.cornerRadius(height), focus(), isFocused, paints.framed, held)
+            paints.painter.draw(canvas, parts, paints.cornerRadius(height), focus(), isFocused, paints.framed, held, pulse = pulse)
         }
         if (showsNames) drawName(canvas)
     }
@@ -301,12 +307,12 @@ internal class AppTileView(
 
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
-        if (!gainFocus) okHold.cancel()
+        if (gainFocus) focusedSince = android.os.SystemClock.uptimeMillis() else okHold.cancel()
         if (names == AppName.WHEN_FOCUSED || parts?.followsFocus == true || (paints.framed && paints.painter.fadeFrame)) {
             // Back the way it came if it's still fading, else in from nothing or out from whole.
             val from = if (focusFade.isRunning) focusFade.animatedValue as Float else if (gainFocus) 0f else 1f
             focusFade.cancel()
-            focusFade.duration = if (paints.painter.fadeFrame) 550L else resources.getInteger(android.R.integer.config_shortAnimTime).toLong()
+            focusFade.duration = resources.getInteger(android.R.integer.config_shortAnimTime).toLong()
             focusFade.setFloatValues(from, if (gainFocus) 1f else 0f)
             focusFade.start()
         }

@@ -1,17 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="settings_originals_backup">Back up original graphics</string>
-    <string name="settings_originals_backup_explainer">Keep exact copies of imported pictures in an ordinary local folder, such as Pictures/Luncher. These copies survive uninstalling Luncher. Originals and existing files are never replaced or deleted. App settings and layout are not included.</string>
-    <string name="settings_originals_backup_off">Automatic backup: off</string>
-    <string name="settings_originals_backup_folder">Automatic backup folder: %1$s</string>
+    <string name="settings_originals_backup">Original graphics folder</string>
+    <string name="settings_originals_backup_explainer">Choose an ordinary local folder, such as Pictures/Luncher. Add from folder shows its pictures. Luncher reads these originals without changing them and stores only prepared copies and references. Previously imported graphics remain in the library. The external originals survive uninstalling Luncher; select the folder again after reinstalling.</string>
+    <string name="settings_originals_backup_off">No external source folder selected</string>
+    <string name="settings_originals_backup_folder">Original graphics folder: %1$s</string>
     <string name="settings_originals_backup_choose">Choose folder</string>
-    <string name="settings_originals_backup_run">Back up now</string>
-    <string name="settings_originals_backup_options">Options</string>
-    <string name="settings_originals_backup_disable">Turn off</string>
-    <string name="settings_originals_backup_disable_confirm">Stop making copies automatically? The copies already in the folder will remain.</string>
-    <string name="settings_originals_backup_picker_missing">This device has no system folder picker. Backup needs access to a normal local storage folder.</string>
-    <string name="settings_originals_backup_invalid">Backup folder not available. Select a writable subfolder in local storage (outside Android), and grant access.</string>
-    <string name="settings_originals_backup_working">Copying and verifying the original picture files…</string>
-    <string name="settings_originals_backup_background">Continue in background</string>
-    <string name="settings_originals_backup_report">New copies: %1$d\nExisting copies verified: %2$d\nFailed: %3$d\nA failed copy is not a verified backup. Keep the app installed until backup succeeds.</string>
+    <string name="settings_originals_backup_disable">Stop using folder</string>
+    <string name="settings_originals_backup_disable_confirm">Stop listing this folder? Existing assignments and all external originals will remain unchanged.</string>
+    <string name="settings_originals_backup_picker_missing">This device has no system folder picker. Select a normal local folder when a picker is available.</string>
+    <string name="settings_originals_backup_invalid">Source folder not available. Select a readable local subfolder outside Android.</string>
 </resources>

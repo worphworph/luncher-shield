@@ -46,6 +46,7 @@ class FilePreparedTiles(
     context: Context,
     private val folder: File = File(context.filesDir, FOLDER),
     copies: File = File(context.filesDir, WorkingCopies.FOLDER),
+    private val externalSources: com.luncher.launcher.pictures.ExternalOriginalSources? = null,
     private val screen: () -> ScreenSize = { context.applicationContext.screenSize() },
 ) : PreparedTiles<Bitmap> {
 
@@ -163,8 +164,11 @@ class FilePreparedTiles(
         if (drawing.quality != com.luncher.domain.appearance.BannerQuality.FULL || size.width > (display.width + 1) / 2 || size.height > (display.height + 1) / 2) {
             val clear = workingCopies.seeThrough(picture)
             if (clear != null) {
-                val image = PictureFiles.draw(File(originals, picture), size.width, size.height, drawing.framing,
+                fun drawOriginal(file: File) = PictureFiles.draw(file, size.width, size.height, drawing.framing,
                     if (clear) Color.TRANSPARENT else background)
+                val legacy = File(originals, picture)
+                val image = if (externalSources == null) drawOriginal(legacy)
+                    else externalSources.readOriginal(drawing.picture, legacy, { false }, ::drawOriginal)
                 if (image != null) {
                     val shape = if (drawing.withShape(clear)) shapes.make(image) else null
                     return Drawn.Tile(PreparedTile(image, clear, shape))

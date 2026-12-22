@@ -42,6 +42,7 @@ class MediaFolderPictures(
     private val jobs: Jobs,
     private val folders: () -> List<File> = { dropFolders(context.applicationContext) },
     private val previews: File = File(context.cacheDir, PREVIEWS),
+    private val externalSources: ExternalOriginalSources? = null,
 ) : FolderPictures<Uri, Bitmap> {
 
     private val main = Handler(Looper.getMainLooper())
@@ -58,17 +59,19 @@ class MediaFolderPictures(
 
     override fun list(done: (List<FolderPicture<Uri>>) -> Unit) {
         jobs.run(JobPriority.PICTURE_SCREENS) {
-            val pictures = folders().flatMap(::picturesIn)
+            val pictures = externalSources?.pictures() ?: folders().flatMap(::picturesIn)
             main.post { done(pictures) }
         }
     }
 
     override fun preview(picture: FolderPicture<Uri>, width: Int, height: Int, framing: Framing, stopped: () -> Boolean): Bitmap? {
-        val file = File(picture.source.path ?: return null)
-        // Cut short or damaged, it isn't drawn: adding it would refuse it.
-        if (!PictureFiles.whole(file, stopped)) return null
-        val image = PictureFiles.draw(file, width, height, framing, background, stopped) ?: return null
-        if (stopped()) return null
+        fun drawPreview(file: File): Bitmap? {
+            if (!PictureFiles.whole(file, stopped)) return null
+            return PictureFiles.draw(file, width, height, framing, background, stopped)
+        }
+        val image = (if (picture.source.scheme == "content") externalSources?.withSource(picture.source, null, stopped, ::drawPreview)
+            else drawPreview(File(picture.source.path ?: return null))) ?: return null
+        if (stopped()) { image.recycle(); return null }
         val drawing = Drawing(picture, width, height, framing)
         // Only for writing: the reading buffers stay the main thread's.
         PixelFiles(MAGIC, FORMAT).write(fileOf(picture), image) { output ->

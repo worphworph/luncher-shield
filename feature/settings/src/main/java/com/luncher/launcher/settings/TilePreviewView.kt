@@ -168,6 +168,8 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
         this.appearance = appearance
         val roles = colorRoles(appearance.theme)
         painter.accent = roles.homeAccent
+        painter.frameThicknessDp = appearance.tileStyle.frameThicknessDp
+        painter.frameOpacity = appearance.tileStyle.frameOpacity
         edgePaint.color = roles.outlineVariant
         framed = appearance.tileStyle.focusFrame
         updateTileSize(appearance)

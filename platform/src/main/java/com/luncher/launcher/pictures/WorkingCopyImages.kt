@@ -35,6 +35,7 @@ class WorkingCopyImages(
     private val originals: File = File(context.filesDir, "pictures"),
     copies: File = File(context.filesDir, WorkingCopies.FOLDER),
     private val onMade: (picture: PictureId, seeThrough: Boolean) -> Unit = { _, _ -> },
+    private val externalSources: ExternalOriginalSources? = null,
     screen: () -> ScreenSize = { context.applicationContext.screenSize() },
 ) : PictureImages<Bitmap>, PreparedPictures {
 
@@ -47,8 +48,12 @@ class WorkingCopyImages(
     override fun prepare(picture: PictureId, stopped: () -> Boolean): Boolean {
         if (workingCopies.made(picture.value)) return true
         val original = File(originals, picture.value)
-        val shape = PictureFiles.shape(original) ?: return false
-        val made = workingCopies.make(original, shape, workingCopies.fileOf(picture.value), stopped) as? WorkingCopies.Made.Written ?: return false
+        fun prepareOriginal(file: File): WorkingCopies.Made.Written? {
+            val shape = PictureFiles.shape(file) ?: return null
+            return workingCopies.make(file, shape, workingCopies.fileOf(picture.value), stopped) as? WorkingCopies.Made.Written
+        }
+        val made = (if (externalSources == null) prepareOriginal(original)
+            else externalSources.readOriginal(picture, original, stopped, ::prepareOriginal)) ?: return false
         main.post { onMade(picture, made.seeThrough) }
         return true
     }
@@ -78,7 +83,10 @@ class WorkingCopyImages(
         if (copy == null) {
             if (stopped()) return null
             val original = File(originals, picture.value)
-            return PictureFiles.styled(width, height, style) { w, h -> PictureFiles.draw(original, w, h, style.framing, background, stopped) }
+            fun drawOriginal(file: File) =
+                PictureFiles.styled(width, height, style) { w, h -> PictureFiles.draw(file, w, h, style.framing, background, stopped) }
+            return if (externalSources == null) drawOriginal(original)
+            else externalSources.readOriginal(picture, original, stopped, ::drawOriginal)
         }
         val clear = keepClear && copy.hasAlpha() && style.dim == 0 && style.blur == Blur.OFF
         try {

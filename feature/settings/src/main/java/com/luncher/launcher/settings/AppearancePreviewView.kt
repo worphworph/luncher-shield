@@ -9,6 +9,7 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.graphics.Outline
 import android.view.View
@@ -17,6 +18,7 @@ import com.luncher.domain.appearance.AppName
 import com.luncher.domain.appearance.Appearance
 import com.luncher.domain.appearance.Background
 import com.luncher.domain.appearance.colorRoles
+import com.luncher.domain.appearance.focusPulseOpacity
 import com.luncher.domain.jobs.JobPriority
 import com.luncher.domain.jobs.Jobs
 import com.luncher.domain.jobs.LatestRequest
@@ -89,6 +91,7 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
             if (value.topBar != old.topBar) { placeBar(); placeTiles(); styleTiles() }
             if (value.background != old.background) loadWallpaper()
             // The accent's, as the home screen frames its focused tile; the mode isn't the home screen's.
+            if (value.tileStyle.frameFade != old.tileStyle.frameFade) pulseStarted = SystemClock.uptimeMillis()
             if (value.theme != old.theme || value.tileStyle != old.tileStyle) {
                 focusPaint.color = colorRoles(value.theme).homeAccent
                 focusPaint.alpha = 255 * value.tileStyle.frameOpacity / 100
@@ -215,6 +218,7 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
     private val tileFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.color(R.color.settings_preview_tile) }
     private val tilePaint = stroke(context.color(UiR.color.text_secondary))
     private val focusPaint = stroke(colorRoles(appearance.theme).homeAccent)
+    private var pulseStarted = SystemClock.uptimeMillis()
     /** The plain background's edge, in the theme's: on the screen's dark, nothing else shows where it ends. */
     private val edgePaint = stroke(colorRoles(appearance.theme).outlineVariant).apply {
         strokeWidth = resources.getDimension(UiR.dimen.outline)
@@ -265,7 +269,7 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
         edge.inset(edgePaint.strokeWidth / 2, edgePaint.strokeWidth / 2)
         invalidateOutline()
         tilePaint.strokeWidth = maxOf(1f, OUTLINE * scale)
-        focusPaint.strokeWidth = maxOf(2f, FRAME * scale)
+        focusPaint.strokeWidth = maxOf(1f, appearance.tileStyle.frameThicknessDp * scale)
         val edge = maxOf(1f, outline.widthDp * scale)
         blockOutlinePaint.strokeWidth = 2 * edge
         tileOutlinePaint.strokeWidth = tilePaint.strokeWidth + 2 * edge
@@ -306,10 +310,23 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
             drawTile(canvas, focused)
         } else {
             canvas.drawRoundRect(focused, tileRadius, tileRadius, tileFillPaint)
+            val style = appearance.tileStyle
+            val alpha = Color.alpha(colorRoles(appearance.theme).homeAccent) * style.frameOpacity / 100
+            val animate = style.frameFade && alpha > 0 && isShown && hasWindowFocus()
+            focusPaint.alpha = if (animate) (alpha * focusPulseOpacity(SystemClock.uptimeMillis() - pulseStarted)).roundToInt() else alpha
             canvas.drawRoundRect(frame, frameRadius, frameRadius, focusPaint)
+            if (animate) postInvalidateDelayed(33L)
         }
         drawBlock(canvas, names[FOCUSED], primaryPaint)
         canvas.restore()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (hasWindowFocus) {
+            pulseStarted = SystemClock.uptimeMillis()
+            invalidate()
+        }
     }
 
     /** A tile as every one but a framed focused tile is drawn: filled, with its outline, and the edge over a picture. */
@@ -353,6 +370,7 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
 
     private fun styleTiles() {
         val style = appearance.tileStyle
+        focusPaint.strokeWidth = maxOf(1f, style.frameThicknessDp * scale)
         tileRadius = style.corners.pixels(tileHeight, scale)
         lifted = !style.focusFrame
         val focused = tiles[FOCUSED]
@@ -488,7 +506,6 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
         const val NAME_HEIGHT = 12
         /** The tiles' outline, and the focused one's frame. */
         const val OUTLINE = 2
-        const val FRAME = 3
         /** Where the time's and the date's blocks end, below the bar's top: their shared baseline. */
         const val BASELINE = 32
         const val TIME_WIDTH = 80

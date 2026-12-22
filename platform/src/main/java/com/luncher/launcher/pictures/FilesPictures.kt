@@ -82,6 +82,7 @@ class FilesPictures(
     private val now: () -> Long = System::currentTimeMillis,
     private val dropFolders: () -> List<File> = { dropFolders(context.applicationContext) },
     copies: File = File(context.filesDir, WorkingCopies.FOLDER),
+    private val externalSources: ExternalOriginalSources? = null,
     screen: () -> ScreenSize = { context.applicationContext.screenSize() },
 ) : Pictures, PictureImport<Uri> {
 
@@ -100,6 +101,7 @@ class FilesPictures(
             val width: Int,
             val height: Int,
             val seeThrough: Boolean,
+            val source: Uri,
         ) : Copied {
             /** Deletes what was made, for a picture that isn't added. */
             fun delete() {
@@ -130,6 +132,7 @@ class FilesPictures(
         val entries = index.values.toList()
         jobs.run(JobPriority.PICTURE_LIBRARY) {
             for (id in ids) {
+                externalSources?.forget(id)
                 File(folder, id.value).delete()
                 workingCopies.fileOf(id.value).delete()
                 File(images, id.value).deleteRecursively()
@@ -278,7 +281,12 @@ class FilesPictures(
             val target = File(folder, copied.id.value)
             // There already: a file a killed process left, or the same picture added meanwhile, which stays.
             val there = target.exists()
-            val moved = if (there) {
+            // Only a verified, persisted read-only source can replace keeping an original locally.
+            val external = externalSources?.bind(copied.id, copied.source) == true
+            val moved = if (external) {
+                copied.file.delete()
+                true
+            } else if (there) {
                 copied.file.delete()
                 true
             } else {
@@ -288,7 +296,8 @@ class FilesPictures(
             val placed = moved && copied.copy.renameTo(workingCopies.fileOf(copied.id.value))
             if (!placed) {
                 copied.delete()
-                if (moved && !there) target.delete()
+                if (external) externalSources?.forget(copied.id)
+                if (!external && moved && !there) target.delete()
             }
             main.post { placed(copied, placed, import) }
         }
@@ -326,7 +335,8 @@ class FilesPictures(
         val described = describe(source, reader) ?: return Copied.Failed(ImportResult.Unreadable)
         if (described.bytes != null && !PictureLimits.allowsBytes(described.bytes)) return Copied.Failed(ImportResult.TooLarge(SizeLimit.BYTES))
         // Its size unknown (a provider may not say), the same name is judged once it's copied.
-        if (described.bytes != null) nameClash(described.name, described.bytes, library)?.let { return Copied.Failed(it) }
+        val fromSelectedFolder = externalSources?.isSelected(source) == true
+        if (!fromSelectedFolder && described.bytes != null) nameClash(described.name, described.bytes, library)?.let { return Copied.Failed(it) }
         copying()
         folder.mkdirs()
         val file = try {
@@ -366,7 +376,7 @@ class FilesPictures(
             file.delete()
             return Copied.Failed(failed)
         }
-        if (described.bytes == null) {
+        if (!fromSelectedFolder && described.bytes == null) {
             nameClash(described.name, bytes, library)?.let {
                 file.delete()
                 return Copied.Failed(it)
@@ -375,8 +385,14 @@ class FilesPictures(
         val id = PictureId(digest.digest().joinToString("") { "%02x".format(it) }.take(ID_LENGTH))
         // The same content in the library already (named otherwise, or renamed since): not decoded again.
         library.firstOrNull { it.id == id }?.let {
+            // Same bytes, even with a different filename; reselecting can repair a moved source.
+            externalSources?.bind(id, source)
             file.delete()
             return Copied.Failed(ImportResult.AlreadyThere(it))
+        }
+        if (fromSelectedFolder) nameClash(described.name, bytes, library)?.let {
+            file.delete()
+            return Copied.Failed(it)
         }
         val shape = PictureFiles.shape(file)
         val copy = File(workingCopies.folder, file.name + WORKING_COPY)
@@ -386,7 +402,7 @@ class FilesPictures(
             // Stopped, it's whole here, and the decode below stops at once.
             !PictureFiles.whole(file) { stop.isStopped } -> ImportResult.NotAPicture
             else -> when (val made = workingCopies.make(file, shape, copy) { stop.isStopped }) {
-                is WorkingCopies.Made.Written -> return Copied.Copy(file, copy, id, described.name, bytes, shape.width, shape.height, made.seeThrough)
+                is WorkingCopies.Made.Written -> return Copied.Copy(file, copy, id, described.name, bytes, shape.width, shape.height, made.seeThrough, source)
                 WorkingCopies.Made.NotWritten -> ImportResult.NoSpace
                 WorkingCopies.Made.NotDecoded -> if (stop.isStopped) ImportResult.Unreadable else unsupportedOrNot(file)
             }

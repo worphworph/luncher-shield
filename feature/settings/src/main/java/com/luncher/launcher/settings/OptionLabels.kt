@@ -68,6 +68,7 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.FullBottomRow -> R.string.settings_appearance_full_bottom_row
         AppearanceOption.CornerRadius -> R.string.settings_appearance_corner_radius
         AppearanceOption.FocusFrame -> R.string.settings_appearance_focus_frame
+        AppearanceOption.FrameThickness -> R.string.settings_appearance_frame_thickness
         AppearanceOption.FrameOpacity -> R.string.settings_appearance_frame_opacity
         AppearanceOption.FrameFade -> R.string.settings_appearance_frame_fade
         AppearanceOption.AppName -> R.string.settings_appearance_app_name
@@ -96,6 +97,7 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
             Corners.Pill -> context.getString(R.string.settings_appearance_pill)
         }
         AppearanceOption.FocusFrame -> context.getString(onOff(AppearanceOption.FocusFrame.get(model)))
+        AppearanceOption.FrameThickness -> context.getString(R.string.settings_appearance_radius_dp, AppearanceOption.FrameThickness.get(model))
         AppearanceOption.FrameOpacity -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.FrameOpacity.get(model))
         AppearanceOption.FrameFade -> context.getString(onOff(AppearanceOption.FrameFade.get(model)))
         AppearanceOption.AppName -> context.getString(appName(AppearanceOption.AppName.get(model)))

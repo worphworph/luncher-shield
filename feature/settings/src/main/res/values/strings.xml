@@ -432,8 +432,9 @@
     <string name="settings_optimize_empty">No imported pictures. New pictures are optimized when used.</string>
     <string name="settings_optimize_progress">Preparing picture %1$d of %2$d…</string>
     <string name="settings_optimize_done">Prepared %1$d of %2$d pictures. Originals unchanged.</string>
+    <string name="settings_appearance_frame_thickness">Frame thickness</string>
     <string name="settings_appearance_frame_opacity">Frame opacity</string>
-    <string name="settings_appearance_frame_fade">Frame fade animation</string>
+    <string name="settings_appearance_frame_fade">Focus breathing animation</string>
     <string name="settings_custom_accent">Custom accent color</string>
     <string name="settings_accent_hue">Hue</string>
     <string name="settings_accent_saturation">Saturation</string>

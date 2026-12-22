@@ -60,6 +60,7 @@ class PreferencesAppearanceSettingsTest {
         "tile_full_bottom_row" to "false",
         "tile_corner_radius" to "16",
         "tile_focus_frame" to "false",
+        "tile_frame_thickness_dp" to "3",
         "tile_frame_opacity" to "100",
         "tile_frame_fade" to "false",
         "tile_app_name" to "WHEN_FOCUSED",

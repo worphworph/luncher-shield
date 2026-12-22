@@ -74,6 +74,13 @@ sealed interface AppearanceOption<T> : Option<Appearance, AppearanceContext, T> 
             model.copy(tileStyle = model.tileStyle.copy(focusFrame = value))
     }
 
+    data object FrameThickness : AppearanceOption<Int> {
+        override val values = (1..10).toList()
+        override fun get(model: Appearance) = model.tileStyle.frameThicknessDp
+        override fun set(model: Appearance, value: Int) = model.copy(tileStyle = model.tileStyle.copy(frameThicknessDp = value))
+        override fun appliesTo(model: Appearance, context: AppearanceContext) = model.tileStyle.focusFrame
+    }
+
     data object FrameOpacity : AppearanceOption<Int> {
         override val values = (0..100 step 10).toList()
         override fun get(model: Appearance) = model.tileStyle.frameOpacity

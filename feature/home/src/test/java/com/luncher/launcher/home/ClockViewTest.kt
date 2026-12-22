@@ -104,4 +104,70 @@ class ClockViewTest {
 
         assertEquals(0, clock.listenerCount)
     }
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun `weather hugs the clock ink regardless of date above or below and clock size`() {
+        val controller = start()
+        val home = controller.get()
+        val view = home.findViewById<ClockView>(R.id.home_clock)
+        val time = home.findViewById<TextView>(R.id.home_time)
+        val date = home.findViewById<TextView>(R.id.home_date)
+        val weather = view.getChildAt(2)
+        view.showWeather(com.luncher.launcher.settings.WeatherLocation("Glasgow", 55.86, -4.25),
+            com.luncher.launcher.settings.WeatherForecast(7, com.luncher.domain.weather.WeatherKind.CLOUD))
+        for (scale in listOf(80, 150, 200)) {
+            for (placement in listOf(com.luncher.domain.appearance.DatePlacement.ABOVE,
+                com.luncher.domain.appearance.DatePlacement.BELOW)) {
+                val items = if (placement == com.luncher.domain.appearance.DatePlacement.ABOVE)
+                    listOf(com.luncher.domain.layout.TopBarItem.DATE, com.luncher.domain.layout.TopBarItem.TIME)
+                    else listOf(com.luncher.domain.layout.TopBarItem.TIME, com.luncher.domain.layout.TopBarItem.DATE)
+                view.arrange(items,
+                    atRight = false, centered = true,
+                    appearance = com.luncher.domain.appearance.TopBarAppearance(timeScale = scale, datePlacement = placement))
+                date.text = "A deliberately much wider date below or above the clock"
+                view.measure(android.view.View.MeasureSpec.makeMeasureSpec(1600, android.view.View.MeasureSpec.EXACTLY),
+                    android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+                view.layout(0, 0, 1600, view.measuredHeight)
+                val bounds = android.graphics.Rect()
+                time.paint.getTextBounds(time.text.toString(), 0, time.text.length, bounds)
+                assertTrue(bounds.height() > 0)
+                assertEquals(bounds.height(), weather.height)
+                assertEquals(time.top + time.baseline + bounds.top, weather.top)
+                val lineLeft = kotlin.math.round(checkNotNull(time.layout).getLineLeft(0)).toInt()
+                val right = time.left + time.compoundPaddingLeft + lineLeft + bounds.right
+                assertTrue(weather.left - right in 1..(bounds.height() / 2).coerceAtLeast(2))
+                assertTrue(weather.right <= view.width)
+            }
+        }
+    }
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun `side logo and controls use the visible digits even with stacked date`() {
+        val home = start().get()
+        val bar = home.findViewById<TopBarView>(R.id.home_top_bar)
+        val clock = home.findViewById<ClockView>(R.id.home_clock)
+        val time = home.findViewById<TextView>(R.id.home_time)
+        val logo = home.findViewById<android.widget.ImageView>(R.id.home_logo)
+        val actions = home.findViewById<android.view.View>(R.id.home_actions)
+        val bitmap = android.graphics.Bitmap.createBitmap(400, 200, android.graphics.Bitmap.Config.ARGB_8888)
+        bar.showLogo(bitmap, 400, 200)
+        for (placement in listOf(com.luncher.domain.appearance.DatePlacement.ABOVE,
+            com.luncher.domain.appearance.DatePlacement.BELOW)) {
+            bar.appearance = com.luncher.domain.appearance.TopBarAppearance(
+                clockSide = com.luncher.domain.appearance.Side.CENTER,
+                timeScale = 160, iconScale = 110, datePlacement = placement)
+            bar.measure(android.view.View.MeasureSpec.makeMeasureSpec(1600, android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
+            bar.layout(0, 0, 1600, bar.measuredHeight)
+            val bounds = android.graphics.Rect()
+            time.paint.getTextBounds(time.text.toString(), 0, time.text.length, bounds)
+            val digitMid = clock.top + time.top + time.baseline + bounds.top + bounds.height() / 2
+            assertTrue(bounds.height() > 0)
+            assertEquals(digitMid, actions.top + actions.height / 2)
+            assertEquals(digitMid, logo.top + logo.height / 2)
+            assertTrue(logo.height <= bounds.height())
+            assertTrue(logo.top >= bar.paddingTop && actions.top >= bar.paddingTop)
+            assertTrue(logo.bottom <= bar.height && actions.bottom <= bar.height)
+        }
+    }
 }

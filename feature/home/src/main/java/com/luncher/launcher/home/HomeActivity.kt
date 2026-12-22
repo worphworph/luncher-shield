@@ -7,8 +7,6 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
@@ -306,6 +304,7 @@ class HomeActivity : Activity() {
         showLogo(appearance.topBar)
         wallpaper.show(appearance.background, appearance.wallpaperQuality)
         showTheme(appearance.theme)
+        showIconFocus(appearance)
         // Another tile size: the pictures prepared for it.
         prepareTiles()
     }
@@ -320,14 +319,22 @@ class HomeActivity : Activity() {
         shownTheme = theme
         val roles = colorRoles(theme)
         tiles.accent = roles.homeAccent
-        for (entry in listOf(settingsEntry, vpnEntry)) entry.background = StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(roles.homeAccent)
-            })
-        }
         menu?.style(roles, tiles.tileStyle.corners)
         working.roles = roles
+    }
+
+    private var iconFocusStyle: Triple<Int, Int, Boolean>? = null
+
+    private fun showIconFocus(appearance: Appearance) {
+        val color = colorRoles(appearance.theme).homeAccent
+        val opacity = appearance.tileStyle.frameOpacity
+        val animated = appearance.tileStyle.frameFade
+        val key = Triple(color, opacity, animated)
+        if (key == iconFocusStyle) return
+        iconFocusStyle = key
+        for (entry in listOf(settingsEntry, vpnEntry)) {
+            entry.background = IconFocusPulse(color, opacity, animated)
+        }
     }
 
     /**

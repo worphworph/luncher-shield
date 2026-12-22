@@ -14,4 +14,5 @@ data class TileStyle(
     val focusFrame: Boolean = true,
     val frameOpacity: Int = 100,
     val frameFade: Boolean = false,
+    val frameThicknessDp: Int = 3,
 )

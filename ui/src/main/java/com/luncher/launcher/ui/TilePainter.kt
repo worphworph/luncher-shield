@@ -73,6 +73,12 @@ class TilePainter(context: Context) {
         }
 
     /** User-adjustable opacity and optional focus fade for the accent frame. */
+    private val pixelsPerDp = context.resources.displayMetrics.density
+    var frameThicknessDp: Int = 3
+        set(value) {
+            field = value.coerceIn(1, 10)
+            focusFrame.strokeWidth = field * pixelsPerDp
+        }
     var frameOpacity: Int = 100
     var fadeFrame: Boolean = false
 
@@ -174,6 +180,7 @@ class TilePainter(context: Context) {
         x: Float = 0f,
         y: Float = 0f,
         zoom: Float = 1f,
+        pulse: Float = 1f,
     ) {
         val image = parts.image
         bounds.set(0f, 0f, parts.displayWidth.toFloat(), parts.displayHeight.toFloat())
@@ -198,7 +205,7 @@ class TilePainter(context: Context) {
         }
         if (band != null && framed && !held && focus > 0f) {
             maskPaint.color = accent
-            maskPaint.alpha = (focus * OPAQUE * frameOpacity / 100f).toInt()
+            maskPaint.alpha = (focus * OPAQUE * frameOpacity / 100f * if (focused) pulse else 1f).toInt().coerceIn(0,255)
             // The band is a blur's soft edge: laid on a few times, it's as clear as a frame.
             repeat(BAND_COATS) { canvas.drawBitmap(band.image, band.matrix, maskPaint) }
         }
@@ -215,19 +222,13 @@ class TilePainter(context: Context) {
         }
         if (frame != null) {
             // The line's middle runs half its width inside the edge, its corners as much tighter.
-            val previousWidth = frame.strokeWidth
-            if (!held && fadeFrame) {
-                val glow = kotlin.math.sin(Math.PI * focus.coerceIn(0f, 1f)).toFloat()
-                frame.strokeWidth = previousWidth * (1f + 0.65f * glow)
-            }
             val inset = frame.strokeWidth / 2
             frameBounds.set(inset, inset, bounds.right - inset, bounds.bottom - inset)
             val frameRadius = (radius - inset).coerceAtLeast(0f)
             val previousAlpha = frame.alpha
-            if (!held) frame.alpha = (previousAlpha * frameOpacity / 100f * if (fadeFrame) focus else 1f).toInt().coerceIn(0,255)
+            if (!held) frame.alpha = (previousAlpha * frameOpacity / 100f * (if (fadeFrame) { if (focused) pulse else focus } else 1f)).toInt().coerceIn(0,255)
             canvas.drawRoundRect(frameBounds, frameRadius, frameRadius, frame)
             frame.alpha = previousAlpha
-            frame.strokeWidth = previousWidth
         }
     }
 

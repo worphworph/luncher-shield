@@ -35,6 +35,7 @@ fun appearanceOptions(): AppearanceOptions =
                     AppearanceOption.FullBottomRow,
                     AppearanceOption.CornerRadius,
                     AppearanceOption.FocusFrame,
+                    AppearanceOption.FrameThickness,
                     AppearanceOption.FrameOpacity,
                     AppearanceOption.FrameFade,
                     AppearanceOption.AppName,

@@ -63,10 +63,13 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
 
     protected val appContext: Context = context.applicationContext
 
+    private val externalSources by lazy { com.luncher.launcher.pictures.ExternalOriginalSources(appContext, jobs, outsideCalls) }
+    override val originalGraphicsFolder: com.luncher.domain.pictures.OriginalGraphicsFolder<Uri> get() = externalSources
+
     override val focusPictures: Pictures get() = pictures
-    private val optimizedWallpapers by lazy { com.luncher.launcher.pictures.OptimizedWallpaperImages(appContext) }
+    private val optimizedWallpapers by lazy { com.luncher.launcher.pictures.OptimizedWallpaperImages(appContext, externalSources) }
     override val focusImages: PictureImages<Bitmap> get() = optimizedWallpapers
-    override val logoImages: PictureImages<Bitmap> by lazy { com.luncher.launcher.pictures.FilePictureImages(appContext, transparent = true) }
+    override val logoImages: PictureImages<Bitmap> by lazy { com.luncher.launcher.pictures.FilePictureImages(appContext, transparent = true, externalSources = externalSources) }
     override val wallpaperOptimizer: com.luncher.domain.pictures.WallpaperPreparation get() = optimizedWallpapers
     override val focusJobs: Jobs get() = jobs
     override val focusFrost: WallpaperFrost<Bitmap> by lazy { BlurredWallpaperFrost() }
@@ -99,7 +102,7 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
     }
 
     /** The prepared tiles' files, which [preparedTileImages] keeps, and the tile banner picker's preview makes a draft's tile through. */
-    override val preparedTiles: PreparedTiles<Bitmap> by lazy { FilePreparedTiles(appContext) }
+    override val preparedTiles: PreparedTiles<Bitmap> by lazy { FilePreparedTiles(appContext, externalSources = externalSources) }
 
     /** The background thread, for the adapters' and screens' jobs; open so a test can run them when it says. */
     override val jobs: Jobs by lazy { BackgroundThreadJobs() }
@@ -116,34 +119,22 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
     override val appearanceSettings: AppearanceSettings by lazy { PreferencesAppearanceSettings(appContext) }
 
     /** The picture library: both ports on the same files and index. */
-    private val library by lazy { FilesPictures(appContext, jobs, outsideCalls) }
+    private val library by lazy { FilesPictures(appContext, jobs, outsideCalls, externalSources = externalSources) }
 
     override val pictures: Pictures by lazy { library }
 
-    override val originalsBackup: com.luncher.domain.pictures.OriginalsBackup<Uri> by lazy {
-        com.luncher.launcher.pictures.ExternalOriginalsBackup(appContext, jobs, outsideCalls, { pictures.read() })
-    }
-
-    override val pictureImport: PictureImport<Uri> by lazy {
-        object : PictureImport<Uri> {
-            override fun add(source: Uri, copying: () -> Unit, done: (com.luncher.domain.pictures.ImportResult) -> Unit): com.luncher.domain.jobs.Cancellable =
-                library.add(source, copying) { result ->
-                    if (result is com.luncher.domain.pictures.ImportResult.Added) originalsBackup.imported(result.picture)
-                    done(result)
-                }
-        }
-    }
+    override val pictureImport: PictureImport<Uri> get() = library
 
     /** The shared pictures being added, through [pictureImport]: one for the process, which every window after a share shows. */
     override val receivedPictures: ReceivedPictures<Uri> by lazy { ReceivedPictures(pictureImport) }
 
-    override val folderPictures: FolderPictures<Uri, Bitmap> by lazy { MediaFolderPictures(appContext, jobs) }
+    override val folderPictures: FolderPictures<Uri, Bitmap> by lazy { MediaFolderPictures(appContext, jobs, externalSources = externalSources) }
 
     /**
      * The working copies, on the library's files: what the screens draw pictures from. Each one made
      * tells the library whether its picture is see-through, which it keeps.
      */
-    private val workingCopies by lazy { WorkingCopyImages(appContext, onMade = { picture, seeThrough -> library.made(picture, seeThrough) }) }
+    private val workingCopies by lazy { WorkingCopyImages(appContext, onMade = { picture, seeThrough -> library.made(picture, seeThrough) }, externalSources = externalSources) }
 
     override val pictureImages: PictureImages<Bitmap> by lazy { workingCopies }
 
@@ -158,7 +149,7 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
      * frosted copy, for the Frosted tiles, is kept in the same file.
      */
     override val wallpaper: Wallpaper<Bitmap> by lazy {
-        Wallpaper(FileStoredWallpaper(appContext), FilePictureImages(appContext), BlurredWallpaperFrost(), appearanceSettings, jobs) {
+        Wallpaper(FileStoredWallpaper(appContext), FilePictureImages(appContext, externalSources = externalSources), BlurredWallpaperFrost(), appearanceSettings, jobs) {
             Handler(Looper.getMainLooper()).post(it)
         }
     }
