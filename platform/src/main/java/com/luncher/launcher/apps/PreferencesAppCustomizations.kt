@@ -44,7 +44,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
         current ?: decode(preferences.all).also { current = it }
 
     override fun save(customizations: Map<LaunchableApp, AppCustomization>) {
-        val kept = customizations.filterValues { it != AppCustomization.NONE }
+        val kept = customizations.filter { (id, value) -> id.isFolder || value != AppCustomization.NONE }
         current = kept
         val editor = preferences.edit().clear()
         for ((app, customization) in kept) editor.putString("${app.packageName}/${app.activityName}", encode(customization))
@@ -95,7 +95,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
         for ((key, value) in stored) {
             val app = app(key) ?: continue
             val customization = (value as? String)?.let(::customization) ?: continue
-            if (customization != AppCustomization.NONE) customizations[app] = customization
+            if (app.isFolder || customization != AppCustomization.NONE) customizations[app] = customization
         }
         return customizations
     }

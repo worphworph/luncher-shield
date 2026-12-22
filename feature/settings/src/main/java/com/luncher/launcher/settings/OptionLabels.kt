@@ -12,6 +12,7 @@ import com.luncher.domain.appearance.Side
 import com.luncher.domain.appearance.DatePlacement
 import com.luncher.domain.appearance.ClockFont
 import com.luncher.domain.appearance.ClockWeight
+import com.luncher.domain.appearance.SectionTransition
 import com.luncher.domain.appearance.ThemeMode
 import com.luncher.domain.appearance.VerticalAlignment
 import com.luncher.domain.appearance.colorRoles
@@ -73,6 +74,7 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.FrameThickness -> R.string.settings_appearance_frame_thickness
         AppearanceOption.FrameOpacity -> R.string.settings_appearance_frame_opacity
         AppearanceOption.FrameFade -> R.string.settings_appearance_frame_fade
+        AppearanceOption.SectionAnimation -> R.string.settings_section_animation
         AppearanceOption.AppName -> R.string.settings_appearance_app_name
         AppearanceOption.ShowTime -> R.string.settings_appearance_time
         AppearanceOption.ShowDate -> R.string.settings_appearance_date
@@ -82,6 +84,8 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.ClockTypeface -> R.string.settings_clock_font
         AppearanceOption.ClockThickness -> R.string.settings_clock_weight
         AppearanceOption.DateScale -> R.string.settings_appearance_date_scale
+        AppearanceOption.DateTypeface -> R.string.settings_date_font
+        AppearanceOption.DateThickness -> R.string.settings_date_weight
         AppearanceOption.DatePosition -> R.string.settings_appearance_date_position
         AppearanceOption.IconScale -> R.string.settings_appearance_icon_scale
         AppearanceOption.AccentColor -> R.string.settings_appearance_accent
@@ -104,19 +108,25 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.FrameThickness -> context.getString(R.string.settings_appearance_radius_dp, AppearanceOption.FrameThickness.get(model))
         AppearanceOption.FrameOpacity -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.FrameOpacity.get(model))
         AppearanceOption.FrameFade -> context.getString(onOff(AppearanceOption.FrameFade.get(model)))
+        AppearanceOption.SectionAnimation -> context.getString(when (model.tileStyle.sectionTransition) {
+            SectionTransition.OFF -> R.string.settings_section_animation_off
+            SectionTransition.SLIDE -> R.string.settings_section_animation_slide
+            SectionTransition.SLIDE_FADE -> R.string.settings_section_animation_slide_fade
+            SectionTransition.FADE -> R.string.settings_section_animation_fade
+        })
         AppearanceOption.AppName -> context.getString(appName(AppearanceOption.AppName.get(model)))
         AppearanceOption.ShowTime -> context.getString(shown(AppearanceOption.ShowTime.get(model)))
         AppearanceOption.ShowDate -> context.getString(shown(AppearanceOption.ShowDate.get(model)))
         AppearanceOption.ClockSide -> context.getString(side(AppearanceOption.ClockSide.get(model)))
         AppearanceOption.TimeSide -> context.getString(order(AppearanceOption.TimeSide.get(model)))
         AppearanceOption.TimeScale -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.TimeScale.get(model))
-        AppearanceOption.ClockTypeface -> context.getString(when (model.topBar.clockFont) {
+        AppearanceOption.ClockTypeface, AppearanceOption.DateTypeface -> context.getString(when (if (option == AppearanceOption.ClockTypeface) model.topBar.clockFont else model.topBar.dateFont) {
             ClockFont.SANS -> R.string.settings_clock_font_sans
             ClockFont.CONDENSED -> R.string.settings_clock_font_condensed
             ClockFont.SERIF -> R.string.settings_clock_font_serif
             ClockFont.MONOSPACE -> R.string.settings_clock_font_monospace
         })
-        AppearanceOption.ClockThickness -> context.getString(when (model.topBar.clockWeight) {
+        AppearanceOption.ClockThickness, AppearanceOption.DateThickness -> context.getString(when (if (option == AppearanceOption.ClockThickness) model.topBar.clockWeight else model.topBar.dateWeight) {
             ClockWeight.LIGHT -> R.string.settings_clock_weight_light
             ClockWeight.REGULAR -> R.string.settings_clock_weight_regular
             ClockWeight.MEDIUM -> R.string.settings_clock_weight_medium

@@ -19,6 +19,8 @@ sealed interface SettingsEntry {
     /** Save, restore or import a home screen layout. */
     data object Layouts : SettingsEntry
 
+    data object Folders : SettingsEntry
+
     /** Prepare bounded, lossless wallpaper display copies. */
     data object OptimizeWallpapers : SettingsEntry
 

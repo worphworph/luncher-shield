@@ -74,6 +74,12 @@ sealed interface AppearanceOption<T> : Option<Appearance, AppearanceContext, T> 
             model.copy(tileStyle = model.tileStyle.copy(focusFrame = value))
     }
 
+    data object SectionAnimation : AppearanceOption<SectionTransition> {
+        override val values = SectionTransition.entries
+        override fun get(model: Appearance) = model.tileStyle.sectionTransition
+        override fun set(model: Appearance, value: SectionTransition) = model.copy(tileStyle = model.tileStyle.copy(sectionTransition = value))
+    }
+
     data object FrameThickness : AppearanceOption<Int> {
         override val values = (1..10).toList()
         override fun get(model: Appearance) = model.tileStyle.frameThicknessDp
@@ -158,6 +164,18 @@ sealed interface AppearanceOption<T> : Option<Appearance, AppearanceContext, T> 
         override val values = (50..200 step 25).toList()
         override fun get(model: Appearance) = model.topBar.dateScale
         override fun set(model: Appearance, value: Int) = model.copy(topBar = model.topBar.copy(dateScale = value))
+        override fun appliesTo(model: Appearance, context: AppearanceContext) = model.topBar.showDate
+    }
+    data object DateTypeface : AppearanceOption<ClockFont> {
+        override val values = ClockFont.entries
+        override fun get(model: Appearance) = model.topBar.dateFont
+        override fun set(model: Appearance, value: ClockFont) = model.copy(topBar = model.topBar.copy(dateFont = value))
+        override fun appliesTo(model: Appearance, context: AppearanceContext) = model.topBar.showDate
+    }
+    data object DateThickness : AppearanceOption<ClockWeight> {
+        override val values = ClockWeight.entries
+        override fun get(model: Appearance) = model.topBar.dateWeight
+        override fun set(model: Appearance, value: ClockWeight) = model.copy(topBar = model.topBar.copy(dateWeight = value))
         override fun appliesTo(model: Appearance, context: AppearanceContext) = model.topBar.showDate
     }
     data object IconScale : AppearanceOption<Int> {

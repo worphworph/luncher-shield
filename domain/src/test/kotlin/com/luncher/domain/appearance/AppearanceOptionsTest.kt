@@ -27,12 +27,13 @@ class AppearanceOptionsTest {
                 AppearanceOption.FrameThickness,
                 AppearanceOption.FrameOpacity,
                 AppearanceOption.FrameFade,
+                AppearanceOption.SectionAnimation,
                 AppearanceOption.AppName,
             ),
             catalog.groups[0].options,
         )
         assertEquals(
-            listOf(AppearanceOption.ShowTime, AppearanceOption.ShowDate, AppearanceOption.ClockSide, AppearanceOption.TimeSide, AppearanceOption.TimeScale, AppearanceOption.ClockTypeface, AppearanceOption.ClockThickness, AppearanceOption.DateScale, AppearanceOption.DatePosition, AppearanceOption.IconScale),
+            listOf(AppearanceOption.ShowTime, AppearanceOption.ShowDate, AppearanceOption.ClockSide, AppearanceOption.TimeSide, AppearanceOption.TimeScale, AppearanceOption.ClockTypeface, AppearanceOption.ClockThickness, AppearanceOption.DateScale, AppearanceOption.DateTypeface, AppearanceOption.DateThickness, AppearanceOption.DatePosition, AppearanceOption.IconScale),
             catalog.groups[1].options,
         )
     }

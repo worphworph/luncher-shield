@@ -358,7 +358,7 @@ class AppearanceOptionTest {
     fun `every option but the background's applies to the defaults, and the others always`() {
         val background = setOf(AppearanceOption.BackgroundFit, AppearanceOption.BackgroundPosition, AppearanceOption.BackgroundDim, AppearanceOption.BackgroundBlur)
         for (option in options - background) assertTrue("$option", option.appliesTo(Appearance(), AppearanceContext.UNKNOWN))
-        val conditional = setOf(AppearanceOption.FullBottomRow, AppearanceOption.ClockSide, AppearanceOption.TimeSide, AppearanceOption.TimeScale, AppearanceOption.DateScale, AppearanceOption.DatePosition) + background
+        val conditional = setOf(AppearanceOption.FullBottomRow, AppearanceOption.ClockSide, AppearanceOption.TimeSide, AppearanceOption.TimeScale, AppearanceOption.ClockTypeface, AppearanceOption.ClockThickness, AppearanceOption.DateScale, AppearanceOption.DateTypeface, AppearanceOption.DateThickness, AppearanceOption.DatePosition) + background
         val nothingShown = Appearance(
             TileGeometry(verticalAlignment = VerticalAlignment.TOP),
             topBar = TopBarAppearance(showTime = false, showDate = false),

@@ -30,6 +30,8 @@ sealed interface AppAction {
 
     /** Opens the app's page in the device's settings ([AppInfoScreen]). */
     data object Info : AppAction
+
+    data object DeleteFolder : AppAction
 }
 
 /**
@@ -55,6 +57,6 @@ fun appActions(arranged: ArrangedApps, app: HomeApp, hasAppInfo: Boolean): List<
         AppMenuEntry(AppAction.TileWallpaper),
         AppMenuEntry(AppAction.Placement),
         AppMenuEntry(AppAction.Group),
-        AppMenuEntry(AppAction.Info, available = hasAppInfo),
+        if (app.launchable.isFolder) AppMenuEntry(AppAction.DeleteFolder) else AppMenuEntry(AppAction.Info, available = hasAppInfo),
     )
 }

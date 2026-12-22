@@ -187,7 +187,7 @@ class TileBannerActivity : Activity() {
             graph.jobs,
             { theme.roles },
             listener,
-            LibraryList.Alternate(
+            if (app.launchable.isFolder) null else LibraryList.Alternate(
                 getString(R.string.settings_tile_banner_app_icon),
                 BitmapDrawable(resources, graph.appBanners.render(app, Banner.AppIcon, thumbnailWidth, thumbnailHeight)),
             ) { setDraft(TileImage(null, useAppIcon = true)) },

@@ -484,7 +484,7 @@
     <string name="settings_layout_folder_set">Layout folder: %1$s</string>
     <string name="settings_layout_saved_internal">Saved internally. Choose a Layout folder for copies that survive uninstall.</string>
     <string name="settings_layout_saved_external">Saved and verified in your Layout folder.</string>
-    <string name="settings_clock_font">Clock and date font</string>
+    <string name="settings_clock_font">Clock font</string>
     <string name="settings_clock_weight">Clock weight</string>
     <string name="settings_clock_font_sans">Roboto</string>
     <string name="settings_clock_font_condensed">Condensed</string>
@@ -494,4 +494,20 @@
     <string name="settings_clock_weight_regular">Regular</string>
     <string name="settings_clock_weight_medium">Medium</string>
     <string name="settings_clock_weight_bold">Bold</string>
+    <string name="settings_folders">Folders</string>
+    <string name="settings_create_folder">Create folder tile</string>
+    <string name="settings_folder_popup">App list appearance</string>
+    <string name="settings_folder_preview">App list preview</string>
+    <string name="settings_folder_opacity">Background opacity</string>
+    <string name="settings_default_folder">Folder</string>
+    <string name="settings_folder_created">Folder created. Hold OK and choose Apps in tile to add applications.</string>
+    <string name="settings_date_font">Date font</string>
+    <string name="settings_date_weight">Date weight</string>
+    <string name="settings_folder_font">App list font</string>
+    <string name="settings_folder_weight">App list font weight</string>
+    <string name="settings_section_animation">Section transition</string>
+    <string name="settings_section_animation_off">Off</string>
+    <string name="settings_section_animation_slide">Slide</string>
+    <string name="settings_section_animation_slide_fade">Slide &amp; fade</string>
+    <string name="settings_section_animation_fade">Fade</string>
 </resources>

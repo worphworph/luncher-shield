@@ -206,6 +206,7 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
         AppAction.Placement -> R.string.home_menu_placement
         AppAction.Group -> R.string.home_menu_group
         AppAction.Info -> R.string.home_menu_info
+        AppAction.DeleteFolder -> R.string.home_delete_folder
     }
 
     private fun icon(action: AppAction): Int = when (action) {
@@ -217,6 +218,7 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
         AppAction.Placement -> UiR.drawable.icon_move
         AppAction.Group -> UiR.drawable.icon_folder
         AppAction.Info -> UiR.drawable.icon_info
+        AppAction.DeleteFolder -> UiR.drawable.icon_folder
     }
 
     private val location = IntArray(2)

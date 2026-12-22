@@ -9,7 +9,6 @@ import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Rect
 import com.luncher.launcher.ui.clockTypeface
-import com.luncher.domain.appearance.ClockWeight
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -451,7 +450,7 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
         group(layout.right, SCREEN_WIDTH - paddingHorizontal - groupWidth(layout.right))
         group(layout.center, (SCREEN_WIDTH - groupWidth(layout.center)) / 2f)
         if (!date.isEmpty) {
-            datePreviewPaint.typeface = clockTypeface(clock.clockFont, ClockWeight.REGULAR)
+            datePreviewPaint.typeface = clockTypeface(clock.dateFont, clock.dateWeight)
             datePreviewPaint.textSize = date.height()
             val textWidth = datePreviewPaint.measureText("Tuesday, 22 December")
             if (textWidth > date.width()) datePreviewPaint.textSize *= date.width() / textWidth

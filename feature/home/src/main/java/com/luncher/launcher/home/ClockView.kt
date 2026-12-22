@@ -96,8 +96,8 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         this.centered = centered
         this.stacked = appearance.datePlacement != DatePlacement.INLINE && showTime && showDate
         time.typeface = clockTypeface(appearance.clockFont, appearance.clockWeight)
-        date.typeface = clockTypeface(appearance.clockFont, ClockWeight.REGULAR)
-        weather.setTypeface(clockTypeface(appearance.clockFont, ClockWeight.MEDIUM))
+        date.typeface = clockTypeface(appearance.dateFont, appearance.dateWeight)
+        weather.setTypeface(clockTypeface(appearance.dateFont, ClockWeight.MEDIUM))
         time.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseTimeSize * appearance.timeScale / 100f)
         date.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseDateSize * appearance.dateScale / 100f)
         this.timeFirst = timeFirst

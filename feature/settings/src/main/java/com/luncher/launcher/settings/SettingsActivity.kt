@@ -90,6 +90,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> R.string.settings_appearance
         SettingsEntry.Vpn -> R.string.settings_vpn
         SettingsEntry.Layouts -> R.string.settings_layouts
+        SettingsEntry.Folders -> R.string.settings_folders
         SettingsEntry.OptimizeWallpapers -> R.string.settings_graphics_optimization
         SettingsEntry.SystemSettings -> R.string.settings_system
     }
@@ -99,13 +100,14 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> UiR.drawable.icon_palette
         SettingsEntry.Vpn -> UiR.drawable.icon_tv
         SettingsEntry.Layouts -> UiR.drawable.icon_folder
+        SettingsEntry.Folders -> UiR.drawable.icon_folder
         SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_image
         SettingsEntry.SystemSettings -> UiR.drawable.icon_tv
     }
 
     /** At the entry's end: a screen of Luncher's, or another app. */
     private fun end(entry: SettingsEntry): Int = when (entry) {
-        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_chevron
+        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_chevron
         SettingsEntry.SystemSettings -> UiR.drawable.icon_open
     }
 
@@ -114,6 +116,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> openOwnPanel(Intent(this, AppearanceActivity::class.java))
         SettingsEntry.Vpn -> chooseVpn()
         SettingsEntry.Layouts -> showLayouts()
+        SettingsEntry.Folders -> showFolders()
         SettingsEntry.OptimizeWallpapers -> graphicsOptimization()
         SettingsEntry.SystemSettings -> openSystemSettings()
     }
@@ -357,6 +360,25 @@ class SettingsActivity : Activity() {
             }
         }
         if (clearAll) optimizing.load({ stopped -> if (!stopped()) images.clearCopies() }) { next() } else next()
+    }
+
+    private fun showFolders() {
+        AlertDialog.Builder(this).setTitle(R.string.settings_folders)
+            .setItems(arrayOf(getString(R.string.settings_create_folder), getString(R.string.settings_folder_popup))) { _, choice ->
+                if (choice == 0) createFolder() else FolderPopupStyle.edit(this)
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun createFolder() {
+        val name = EditText(this).apply { setSingleLine(true); setText(getString(R.string.settings_default_folder)) }
+        AlertDialog.Builder(this).setTitle(R.string.settings_create_folder).setView(name)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val id = com.luncher.domain.apps.LaunchableApp.folder(java.util.UUID.randomUUID().toString())
+                val label = name.text.toString().trim().take(100).ifBlank { getString(R.string.settings_default_folder) }
+                graph.appCustomizations.save(graph.appCustomizations.read() + (id to com.luncher.domain.apps.AppCustomization(name = label)))
+                Toast.makeText(this, R.string.settings_folder_created, Toast.LENGTH_SHORT).show()
+            }.show()
     }
 
     private fun chooseVpn() {

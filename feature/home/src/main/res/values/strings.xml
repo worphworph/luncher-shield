@@ -101,4 +101,7 @@
     <string name="home_move_size_title">Tile size when moving between rows</string>
     <string name="home_move_fit">Match destination row size and gaps</string>
     <string name="home_move_keep">Keep tile size and gaps</string>
+    <string name="home_delete_folder">Delete folder tile</string>
+    <string name="home_delete_folder_confirm">Delete this folder tile? The applications inside will stay installed.</string>
+    <string name="home_group_main_app">%1$s (main app)</string>
 </resources>

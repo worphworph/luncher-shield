@@ -197,6 +197,14 @@ class PreferencesAppCustomizationsTest {
     }
 
     @Test
+    fun `an empty standalone folder survives a restart`() {
+        val folder = LaunchableApp.folder("example")
+        val value = mapOf(folder to AppCustomization.NONE)
+        PreferencesAppCustomizations(context).save(value)
+        assertEquals(value, PreferencesAppCustomizations(context).read())
+    }
+
+    @Test
     fun `reads the storage once`() {
         val customizations = PreferencesAppCustomizations(context)
         customizations.read()

@@ -16,10 +16,10 @@ data class LayoutProfile(
 ) {
     /** Keep existing custom images when applying another layout. */
     fun applyTo(current: Map<LaunchableApp, AppCustomization>): Map<LaunchableApp, AppCustomization> =
-        (current.keys + tiles.keys).associateWith { app ->
+        (current.keys + tiles.keys).filter { !it.isFolder || it in tiles }.associateWith { app ->
             val tile = tiles[app]
             (current[app] ?: AppCustomization.NONE).copy(name = tile?.name, placement = tile?.placement, groupMembers = tile?.groupMembers.orEmpty(), focusWallpaper = tile?.focusWallpaper)
-        }.filterValues { it != AppCustomization.NONE }
+        }.filter { (id, value) -> id.isFolder || value != AppCustomization.NONE }
 }
 
 interface LayoutProfiles {

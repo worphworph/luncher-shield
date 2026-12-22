@@ -15,6 +15,14 @@ import android.view.ViewTreeObserver
 import android.widget.TextView
 import android.widget.ImageView
 import android.widget.Toast
+import android.widget.ArrayAdapter
+import android.widget.LinearLayout
+import android.view.ViewGroup
+import android.view.Gravity
+import android.content.ComponentName
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import com.luncher.launcher.settings.FolderPopupStyle
 import android.window.OnBackInvokedDispatcher
 import com.luncher.domain.appearance.Appearance
 import com.luncher.domain.appearance.AppName
@@ -379,6 +387,7 @@ class HomeActivity : Activity() {
             AppAction.Placement -> editPlacement(tile.app)
             AppAction.Group -> editGroup(tile.app)
             AppAction.Info -> Handover.toScreen { openAppInfo(tile.app) }
+            AppAction.DeleteFolder -> deleteFolder(tile.app)
         }
     }
 
@@ -643,25 +652,92 @@ class HomeActivity : Activity() {
         customizations.save(if (wholeRow && placement != null) latest.withRowHeight(current, placement) else latest.withPlacement(current, placement))
     }
 
-    /** Opening a group offers its members; an ordinary tile still launches directly. */
+    /** Opening a folder always opens its list; ordinary ungrouped apps launch directly. */
     private fun openTile(app: HomeApp) {
         val choices = arranged?.groupApps(app).orEmpty()
-        if (choices.size < 2) {
+        if (!app.launchable.isFolder && choices.size < 2) {
             open(app)
             return
         }
+        if (choices.isEmpty()) {
+            editGroup(app)
+            return
+        }
+        val style = FolderPopupStyle.read(this)
+        val density = resources.displayMetrics.density
+        fun dp(value: Int) = (value * density).toInt()
+        val adapter = object : ArrayAdapter<HomeApp>(this, android.R.layout.simple_list_item_1, choices) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = (convertView as? LinearLayout) ?: LinearLayout(this@HomeActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(20), dp(8), dp(20), dp(8))
+                    minimumHeight = dp(52)
+                    addView(ImageView(this@HomeActivity).apply { scaleType = ImageView.ScaleType.FIT_CENTER },
+                        LinearLayout.LayoutParams(dp(32), dp(32)))
+                    addView(TextView(this@HomeActivity).apply {
+                        textSize = 16f
+                        setPadding(dp(14), 0, 0, 0)
+                        setSingleLine(true)
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                }
+                val item = choices[position]
+                val drawable = runCatching { packageManager.getActivityIcon(ComponentName(item.launchable.packageName, item.launchable.activityName)) }
+                    .getOrNull() ?: packageManager.defaultActivityIcon
+                (row.getChildAt(0) as ImageView).setImageDrawable(drawable)
+                (row.getChildAt(1) as TextView).apply {
+                    text = if (!app.launchable.isFolder && item.launchable == app.launchable) getString(R.string.home_group_main_app, item.installed.label) else item.installed.label
+                    setTextColor(style.foreground)
+                    typeface = com.luncher.launcher.ui.clockTypeface(style.font, style.weight)
+                    setShadowLayer(density, 0f, density, if (style.foreground == Color.WHITE) Color.BLACK else Color.WHITE)
+                }
+                return row
+            }
+        }
+        val title = TextView(this).apply {
+            text = app.name
+            textSize = 20f
+            setTextColor(style.foreground)
+            typeface = com.luncher.launcher.ui.clockTypeface(style.font, style.weight)
+            setPadding(dp(22), dp(18), dp(22), dp(10))
+            setShadowLayer(density, 0f, density, if (style.foreground == Color.WHITE) Color.BLACK else Color.WHITE)
+        }
         groupDialog?.dismiss()
         groupDialog = AlertDialog.Builder(this)
-            .setTitle(app.name)
-            .setItems(choices.map { it.installed.label }.toTypedArray()) { _, which -> open(choices[which]) }
+            .setCustomTitle(title)
+            .setAdapter(adapter) { _, which -> open(choices[which]) }
             .setNegativeButton(R.string.home_rename_cancel, null)
-            .create().also { it.show() }
+            .create().also { dialog ->
+                dialog.show()
+                dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
+                    setColor(style.background)
+                    cornerRadius = dp(16).toFloat()
+                })
+                dialog.listView.setBackgroundColor(Color.TRANSPARENT)
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(style.foreground)
+            }
+    }
+
+    private fun deleteFolder(app: HomeApp) {
+        if (!app.launchable.isFolder) return
+        groupDialog?.dismiss()
+        groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_delete_folder)
+            .setMessage(R.string.home_delete_folder_confirm)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val id = app.launchable
+                customizations.save(customizations.read() - id)
+                val arrangement = arrangements.read()
+                arrangements.save(arrangement.copy(order = arrangement.order?.filterNot { it == id }, hidden = arrangement.hidden.filterNot { it == id }))
+                tileImages.forget(id)
+            }.show()
     }
 
     /** Choose additional apps; the tile's original app is always available. */
     private fun editGroup(app: HomeApp) {
         val current = arranged ?: return
-        val choices = current.byLabel().map { it.app }.filter { it.launchable != app.launchable }
+        val choices = current.byLabel().map { it.app }.filter { it.launchable != app.launchable && !it.launchable.isFolder }
         val available = choices.mapTo(HashSet()) { it.launchable }
         val members = app.customization.groupMembers
         val selected = BooleanArray(choices.size) { choices[it].launchable in members }
@@ -680,6 +756,7 @@ class HomeActivity : Activity() {
     }
 
     private fun open(app: HomeApp) {
+        if (app.launchable.isFolder) return
         val intent = Intent(Intent.ACTION_MAIN)
             .addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
             .setClassName(app.launchable.packageName, app.launchable.activityName)

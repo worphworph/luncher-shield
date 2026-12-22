@@ -157,13 +157,13 @@ class ArrangedApps internal constructor(
     /** A group's tile always includes its own app, and any other installed members, in stored order. */
     fun groupApps(app: HomeApp): List<HomeApp> {
         val installed = (shown + hidden).associateBy { it.launchable }
-        return listOf(app) + app.customization.groupMembers.distinct().filter { it != app.launchable }
+        return (if (app.launchable.isFolder) emptyList() else listOf(app)) + app.customization.groupMembers.distinct().filter { it != app.launchable && !it.isFolder }
             .mapNotNull(installed::get)
     }
 
     /** Set the apps offered by a tile without changing its image, name, or visibility. */
     fun withGroup(app: HomeApp, members: List<LaunchableApp>): Map<LaunchableApp, AppCustomization> =
-        changed(app) { it.copy(groupMembers = members.distinct().filter { member -> member != app.launchable }) }
+        changed(app) { it.copy(groupMembers = members.distinct().filter { member -> member != app.launchable && !member.isFolder }) }
 
     /**
      * What to store of what the user set for the apps once the pictures [deleted] are gone: every
@@ -175,7 +175,7 @@ class ArrangedApps internal constructor(
         if (customizations.values.none { it.image?.picture in deleted || it.focusWallpaper in deleted }) return null
         return customizations.mapValues { (_, customization) ->
             customization.copy(image = customization.image?.takeUnless { it.picture in deleted }, focusWallpaper = customization.focusWallpaper?.takeUnless { it in deleted })
-        }.filterValues { it != AppCustomization.NONE }
+        }.filter { (id, value) -> id.isFolder || value != AppCustomization.NONE }
     }
 
     /** What to store with [app]'s customization changed by [change]; an entry left with nothing set is dropped. */
@@ -184,7 +184,7 @@ class ArrangedApps internal constructor(
             "not installed: ${app.launchable}"
         }
         val customization = change(customizations[app.launchable] ?: AppCustomization.NONE)
-        return if (customization == AppCustomization.NONE) customizations - app.launchable else customizations + (app.launchable to customization)
+        return if (customization == AppCustomization.NONE && !app.launchable.isFolder) customizations - app.launchable else customizations + (app.launchable to customization)
     }
 
     /** What to store: this arrangement, plus the entries of apps that aren't installed right now, in place. */

@@ -63,6 +63,7 @@ class PreferencesAppearanceSettingsTest {
         "tile_frame_thickness_dp" to "3",
         "tile_frame_opacity" to "100",
         "tile_frame_fade" to "false",
+        "section_transition" to "SLIDE_FADE",
         "tile_app_name" to "WHEN_FOCUSED",
         "clock_side" to "RIGHT",
         "time_side" to "RIGHT",
@@ -72,6 +73,8 @@ class PreferencesAppearanceSettingsTest {
         "clock_font" to "SANS",
         "clock_weight" to "MEDIUM",
         "date_scale" to "75",
+        "date_font" to "SANS",
+        "date_weight" to "REGULAR",
         "top_bar_icon_scale" to "125",
         "date_position" to "BELOW",
         "wallpaper_quality" to "FULL_HD",
@@ -114,7 +117,9 @@ class PreferencesAppearanceSettingsTest {
     fun `clock family and weight survive storage`() {
         val customized = changed.copy(topBar = changed.topBar.copy(
             clockFont = com.luncher.domain.appearance.ClockFont.MONOSPACE,
-            clockWeight = com.luncher.domain.appearance.ClockWeight.BOLD))
+            clockWeight = com.luncher.domain.appearance.ClockWeight.BOLD,
+            dateFont = com.luncher.domain.appearance.ClockFont.SERIF,
+            dateWeight = com.luncher.domain.appearance.ClockWeight.LIGHT))
         PreferencesAppearanceSettings(context).write(customized)
         assertEquals(customized, PreferencesAppearanceSettings(context).read())
     }

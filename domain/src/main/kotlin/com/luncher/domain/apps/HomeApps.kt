@@ -28,7 +28,8 @@ fun homeApps(
     val collator = Collator.getInstance(locale)
     val byName = NameOrder(collator) { it.name }
     val byLabel = NameOrder(collator) { it.installed.label }
-    val tvApps = installed.filter { it.launchable.packageName != launcherPackage }
+    val tvApps = installed.filter { it.launchable.packageName != launcherPackage && !it.launchable.isFolder } +
+        customizations.keys.filter { it.isFolder }.map { InstalledApp(it, "Folder", false, 0L) }
     val ids = tvApps.mapTo(HashSet()) { it.launchable }
     val customized = matched(customizations, ids)
     val apps = tvApps.map { HomeApp(it, customized[it.launchable] ?: AppCustomization.NONE) }

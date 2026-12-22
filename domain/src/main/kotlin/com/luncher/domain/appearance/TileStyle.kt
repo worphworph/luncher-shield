@@ -15,4 +15,7 @@ data class TileStyle(
     val frameOpacity: Int = 100,
     val frameFade: Boolean = false,
     val frameThicknessDp: Int = 3,
+    val sectionTransition: SectionTransition = SectionTransition.SLIDE_FADE,
 )
+
+enum class SectionTransition { OFF, SLIDE, SLIDE_FADE, FADE }

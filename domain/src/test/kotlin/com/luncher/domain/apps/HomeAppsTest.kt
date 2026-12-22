@@ -55,6 +55,20 @@ class HomeAppsTest {
     }
 
     @Test
+    fun `a standalone folder has no launchable app and can be empty`() {
+        val folder = LaunchableApp.folder("test")
+        val installed = listOf(app("news"), app("movies"))
+        val arranged = homeApps(installed, launcher, AppArrangement.NONE, mapOf(folder to AppCustomization.NONE), Locale.ENGLISH)
+        val tile = arranged.shown.single { it.launchable == folder }
+        assertEquals(emptyList<HomeApp>(), arranged.groupApps(tile))
+        val updated = arranged.withGroup(tile, listOf(id("movies"), folder))
+        val next = homeApps(installed, launcher, AppArrangement.NONE, updated, Locale.ENGLISH)
+        assertEquals(listOf(id("movies")), next.groupApps(next.shown.single { it.launchable == folder }).map { it.launchable })
+        assertEquals(listOf(id("movies"), id("news")).toSet(), next.shown.filterNot { it.launchable.isFolder }.map { it.launchable }.toSet())
+        assertEquals(AppCustomization.NONE, arranged.withGroup(tile, emptyList()).getValue(folder))
+    }
+
+    @Test
     fun `explicit rows are first and changing their height preserves other settings`() {
         val installed = listOf(app("news"), app("movies"), app("music"))
         val first = AppCustomization(name = "Cinema", placement = TilePlacement(1, 120, 60))
