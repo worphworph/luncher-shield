@@ -10,6 +10,8 @@ import com.luncher.domain.appearance.Corners
 import com.luncher.domain.appearance.HorizontalAlignment
 import com.luncher.domain.appearance.Side
 import com.luncher.domain.appearance.DatePlacement
+import com.luncher.domain.appearance.ClockFont
+import com.luncher.domain.appearance.ClockWeight
 import com.luncher.domain.appearance.ThemeMode
 import com.luncher.domain.appearance.VerticalAlignment
 import com.luncher.domain.appearance.colorRoles
@@ -77,6 +79,8 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.ClockSide -> R.string.settings_appearance_clock_side
         AppearanceOption.TimeSide -> R.string.settings_appearance_time_side
         AppearanceOption.TimeScale -> R.string.settings_appearance_time_scale
+        AppearanceOption.ClockTypeface -> R.string.settings_clock_font
+        AppearanceOption.ClockThickness -> R.string.settings_clock_weight
         AppearanceOption.DateScale -> R.string.settings_appearance_date_scale
         AppearanceOption.DatePosition -> R.string.settings_appearance_date_position
         AppearanceOption.IconScale -> R.string.settings_appearance_icon_scale
@@ -106,6 +110,18 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.ClockSide -> context.getString(side(AppearanceOption.ClockSide.get(model)))
         AppearanceOption.TimeSide -> context.getString(order(AppearanceOption.TimeSide.get(model)))
         AppearanceOption.TimeScale -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.TimeScale.get(model))
+        AppearanceOption.ClockTypeface -> context.getString(when (model.topBar.clockFont) {
+            ClockFont.SANS -> R.string.settings_clock_font_sans
+            ClockFont.CONDENSED -> R.string.settings_clock_font_condensed
+            ClockFont.SERIF -> R.string.settings_clock_font_serif
+            ClockFont.MONOSPACE -> R.string.settings_clock_font_monospace
+        })
+        AppearanceOption.ClockThickness -> context.getString(when (model.topBar.clockWeight) {
+            ClockWeight.LIGHT -> R.string.settings_clock_weight_light
+            ClockWeight.REGULAR -> R.string.settings_clock_weight_regular
+            ClockWeight.MEDIUM -> R.string.settings_clock_weight_medium
+            ClockWeight.BOLD -> R.string.settings_clock_weight_bold
+        })
         AppearanceOption.DateScale -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.DateScale.get(model))
         AppearanceOption.IconScale -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.IconScale.get(model))
         AppearanceOption.DatePosition -> context.getString(when (AppearanceOption.DatePosition.get(model)) {

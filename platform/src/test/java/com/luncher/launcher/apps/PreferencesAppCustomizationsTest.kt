@@ -190,6 +190,13 @@ class PreferencesAppCustomizationsTest {
     }
 
     @Test
+    fun `explicit app icon survives storage without a picture`() {
+        val value = mapOf(movies to AppCustomization(image = TileImage(null, useAppIcon = true)))
+        PreferencesAppCustomizations(context).save(value)
+        assertEquals(value, PreferencesAppCustomizations(context).read())
+    }
+
+    @Test
     fun `reads the storage once`() {
         val customizations = PreferencesAppCustomizations(context)
         customizations.read()

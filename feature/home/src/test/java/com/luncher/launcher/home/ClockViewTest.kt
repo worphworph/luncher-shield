@@ -106,7 +106,7 @@ class ClockViewTest {
     }
     @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    fun `weather hugs the clock ink regardless of date above or below and clock size`() {
+    fun `weather is centered below time and date at different clock sizes`() {
         val controller = start()
         val home = controller.get()
         val view = home.findViewById<ClockView>(R.id.home_clock)
@@ -131,18 +131,19 @@ class ClockViewTest {
                 val bounds = android.graphics.Rect()
                 time.paint.getTextBounds(time.text.toString(), 0, time.text.length, bounds)
                 assertTrue(bounds.height() > 0)
-                assertEquals(bounds.height(), weather.height)
-                assertEquals(time.top + time.baseline + bounds.top, weather.top)
-                val lineLeft = kotlin.math.round(checkNotNull(time.layout).getLineLeft(0)).toInt()
-                val right = time.left + time.compoundPaddingLeft + lineLeft + bounds.right
-                assertTrue(weather.left - right in 1..(bounds.height() / 2).coerceAtLeast(2))
+                val upper = if (placement == com.luncher.domain.appearance.DatePlacement.ABOVE) date else time
+                val lower = if (upper == date) time else date
+                assertTrue(weather.width > weather.height)
+                assertEquals(lower.top - upper.bottom, weather.top - lower.bottom)
+                assertTrue(weather.top > lower.bottom)
+                assertTrue(kotlin.math.abs(weather.left + weather.width / 2 - (time.left + time.width / 2)) <= 1)
                 assertTrue(weather.right <= view.width)
             }
         }
     }
     @Test
     @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
-    fun `side logo and controls use the visible digits even with stacked date`() {
+    fun `side logo is top aligned without limiting size and controls center on digits`() {
         val home = start().get()
         val bar = home.findViewById<TopBarView>(R.id.home_top_bar)
         val clock = home.findViewById<ClockView>(R.id.home_clock)
@@ -150,12 +151,13 @@ class ClockViewTest {
         val logo = home.findViewById<android.widget.ImageView>(R.id.home_logo)
         val actions = home.findViewById<android.view.View>(R.id.home_actions)
         val bitmap = android.graphics.Bitmap.createBitmap(400, 200, android.graphics.Bitmap.Config.ARGB_8888)
-        bar.showLogo(bitmap, 400, 200)
         for (placement in listOf(com.luncher.domain.appearance.DatePlacement.ABOVE,
             com.luncher.domain.appearance.DatePlacement.BELOW)) {
             bar.appearance = com.luncher.domain.appearance.TopBarAppearance(
                 clockSide = com.luncher.domain.appearance.Side.CENTER,
                 timeScale = 160, iconScale = 110, datePlacement = placement)
+            for (size in listOf(100, 200)) {
+                bar.showLogo(bitmap, size * 2, size)
             bar.measure(android.view.View.MeasureSpec.makeMeasureSpec(1600, android.view.View.MeasureSpec.EXACTLY),
                 android.view.View.MeasureSpec.makeMeasureSpec(0, android.view.View.MeasureSpec.UNSPECIFIED))
             bar.layout(0, 0, 1600, bar.measuredHeight)
@@ -164,10 +166,12 @@ class ClockViewTest {
             val digitMid = clock.top + time.top + time.baseline + bounds.top + bounds.height() / 2
             assertTrue(bounds.height() > 0)
             assertEquals(digitMid, actions.top + actions.height / 2)
-            assertEquals(digitMid, logo.top + logo.height / 2)
-            assertTrue(logo.height <= bounds.height())
+            assertEquals(digitMid - bounds.height() / 2, logo.top)
+            assertEquals(size, logo.height)
+            assertEquals(size * 2, logo.width)
             assertTrue(logo.top >= bar.paddingTop && actions.top >= bar.paddingTop)
             assertTrue(logo.bottom <= bar.height && actions.bottom <= bar.height)
+            }
         }
     }
 }

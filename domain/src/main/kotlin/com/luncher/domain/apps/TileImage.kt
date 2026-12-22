@@ -17,6 +17,8 @@ data class TileImage(
     override val framing: Framing = Framing(),
     /** The tile's own, kept whichever picture is chosen; it changes only a see-through picture's tile ([lookApplies]). */
     val look: TileLook = TileLook(),
+    /** Explicitly show the app icon instead of its TV banner. */
+    val useAppIcon: Boolean = false,
 ) : PictureChoice<TileImage> {
 
     override fun framed(framing: Framing): TileImage = copy(framing = framing)

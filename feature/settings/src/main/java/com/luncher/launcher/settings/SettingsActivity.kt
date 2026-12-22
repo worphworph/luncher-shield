@@ -42,6 +42,7 @@ class SettingsActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val optimizing by lazy { LatestRequest(graph.jobs, JobPriority.PICTURE_LIBRARY) { main.post(it) } }
     private var optimizeDialog: AlertDialog? = null
+    private val layoutFolder by lazy { LayoutFolder(this) }
     private var bannerListener: (() -> Unit)? = null
     private lateinit var panel: View
     private lateinit var entries: LinearLayout
@@ -393,7 +394,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun showLayouts() {
-        val actions = intArrayOf(R.string.settings_layout_save,R.string.settings_layout_load,R.string.settings_layout_import_scl,R.string.settings_layout_export,R.string.settings_layout_import)
+        val actions = intArrayOf(R.string.settings_layout_save,R.string.settings_layout_load,R.string.settings_layout_import_scl,R.string.settings_layout_export,R.string.settings_layout_import,R.string.settings_layout_folder)
         AlertDialog.Builder(this).setTitle(R.string.settings_layouts)
             .setItems(actions.map { getString(it) }.toTypedArray()) { _, choice ->
                 when (choice) {
@@ -402,6 +403,7 @@ class SettingsActivity : Activity() {
                     2 -> openLayoutFile(IMPORT_SCL)
                     3 -> exportLayout()
                     4 -> openLayoutFile(IMPORT_PROFILE)
+                    5 -> chooseLayoutFolder()
                 }
             }.setNegativeButton(android.R.string.cancel, null).show()
     }
@@ -416,18 +418,67 @@ class SettingsActivity : Activity() {
                     if (value in graph.layoutProfiles.names()) {
                         AlertDialog.Builder(this).setMessage(R.string.settings_layout_overwrite)
                             .setNegativeButton(android.R.string.cancel, null)
-                            .setPositiveButton(android.R.string.ok) { _, _ -> graph.layoutProfiles.save(value, currentLayout()) }.show()
-                    } else graph.layoutProfiles.save(value, currentLayout())
+                            .setPositiveButton(android.R.string.ok) { _, _ -> saveNamedLayout(value) }.show()
+                    } else saveNamedLayout(value)
                 }
             }.show()
     }
 
+    private fun saveNamedLayout(name: String) {
+        val profile = currentLayout()
+        graph.layoutProfiles.save(name, profile)
+        if (layoutFolder.name() == null) {
+            Toast.makeText(this, R.string.settings_layout_saved_internal, Toast.LENGTH_LONG).show()
+            return
+        }
+        Thread {
+            val result = runCatching { layoutFolder.save(name, graph.layoutProfiles.encode(profile)) }
+            runOnUiThread { if (!isFinishing && !isDestroyed) result.onSuccess {
+                Toast.makeText(this, R.string.settings_layout_saved_external, Toast.LENGTH_SHORT).show()
+            }.onFailure { layoutError() } }
+        }.start()
+    }
+
     private fun loadLayout() {
         val names = graph.layoutProfiles.names()
-        if (names.isEmpty()) { Toast.makeText(this, R.string.settings_layout_empty, Toast.LENGTH_SHORT).show(); return }
-        AlertDialog.Builder(this).setTitle(R.string.settings_layout_load).setItems(names.toTypedArray()) { _, choice ->
-            runCatching { graph.layoutProfiles.read(names[choice]) }.onSuccess { it?.let(::applyLayout) }.onFailure { layoutError() }
-        }.setNegativeButton(android.R.string.cancel, null).show()
+        Thread {
+            val external = runCatching { layoutFolder.entries() }
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (external.isFailure) layoutError()
+                val files = external.getOrDefault(emptyList())
+                val labels = names + files.map { it.name }
+                if (labels.isEmpty()) {
+                    Toast.makeText(this, R.string.settings_layout_empty, Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                AlertDialog.Builder(this).setTitle(R.string.settings_layout_load).setItems(labels.toTypedArray()) { _, choice ->
+                    if (choice < names.size) {
+                        runCatching { graph.layoutProfiles.read(names[choice]) }.onSuccess { it?.let(::applyLayout) }.onFailure { layoutError() }
+                    } else {
+                        val file = files[choice - names.size]
+                        Thread {
+                            val result = runCatching { graph.layoutProfiles.decode(layoutFolder.read(file.uri)) }
+                            runOnUiThread { if (!isFinishing && !isDestroyed) result.onSuccess(::applyLayout).onFailure { layoutError() } }
+                        }.start()
+                    }
+                }.setNegativeButton(android.R.string.cancel, null).show()
+            }
+        }.start()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun chooseLayoutFolder() {
+        AlertDialog.Builder(this).setTitle(R.string.settings_layout_folder)
+            .setMessage(layoutFolder.name() ?: getString(R.string.settings_layout_folder_description))
+            .setPositiveButton(R.string.settings_layout_choose_folder) { _, _ ->
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), CHOOSE_LAYOUT_FOLDER)
+                } catch (_: ActivityNotFoundException) { layoutError() }
+            }
+            .setNeutralButton(R.string.settings_layout_clear_folder) { _, _ -> layoutFolder.clear() }
+            .setNegativeButton(android.R.string.cancel, null).show()
     }
 
     @Suppress("DEPRECATION")
@@ -450,6 +501,18 @@ class SettingsActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (handleOriginalsBackupResult(requestCode, resultCode, data)) return
+        if (requestCode == CHOOSE_LAYOUT_FOLDER) {
+            if (resultCode == RESULT_OK) {
+                val folder = data?.data ?: return
+                Thread {
+                    val result = runCatching { layoutFolder.select(folder) }
+                    runOnUiThread { if (!isFinishing && !isDestroyed) result.onSuccess {
+                        Toast.makeText(this, getString(R.string.settings_layout_folder_set, layoutFolder.name()), Toast.LENGTH_LONG).show()
+                    }.onFailure { layoutError() } }
+                }.start()
+            }
+            return
+        }
         if (resultCode != RESULT_OK || requestCode !in listOf(IMPORT_SCL, IMPORT_PROFILE, EXPORT_PROFILE)) return
         val uri = data?.data ?: return
         val profile = if (requestCode == EXPORT_PROFILE) currentLayout() else null
@@ -481,6 +544,7 @@ class SettingsActivity : Activity() {
         const val IMPORT_SCL = 201
         const val IMPORT_PROFILE = 202
         const val EXPORT_PROFILE = 203
+        const val CHOOSE_LAYOUT_FOLDER = 204
     }
 
     /**

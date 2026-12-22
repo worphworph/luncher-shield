@@ -7,7 +7,6 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.ImageView
 import android.graphics.Bitmap
-import kotlin.math.roundToInt
 import com.luncher.domain.appearance.Side
 import com.luncher.domain.appearance.TopBarAppearance
 import com.luncher.domain.layout.TopBarItem
@@ -87,18 +86,20 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
     private var digitY: Int? = null
 
     private fun measureDigitRow(includeLogo: Boolean): Int {
-        val accessoryHeight = maxOf(settings.measuredHeight,
-            if (includeLogo && logo.visibility == View.VISIBLE) logo.measuredHeight else 0)
+        val sideLogoHeight = if (includeLogo && logo.visibility == View.VISIBLE) logo.measuredHeight else 0
+        val accessoryHeight = settings.measuredHeight
         val height = clock.measuredHeight
         val anchor = clock.digitCenter
         digitY = anchor
         if (anchor == null) {
-            val row = maxOf(height, accessoryHeight)
+            val row = maxOf(height, accessoryHeight, sideLogoHeight)
             clockTop = (row - height) / 2
             return row
         }
-        clockTop = ((accessoryHeight + 1) / 2 - anchor).coerceAtLeast(0)
-        return maxOf(clockTop + height, clockTop + anchor + (accessoryHeight + 1) / 2)
+        val digitTop = anchor - clock.digitHeight / 2
+        clockTop = maxOf(0, (accessoryHeight + 1) / 2 - anchor, -digitTop)
+        return maxOf(clockTop + height, clockTop + anchor + (accessoryHeight + 1) / 2,
+            clockTop + digitTop + sideLogoHeight)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -106,19 +107,12 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             return
         }
-        // Keep the configured logo width/aspect ratio, but never let a side logo extend taller
-        // than the clock digits. Centered logos deliberately occupy their own line as before.
+        // Side logos keep their configured dimensions; their top, not their size,
+        // follows the visible clock digits. The row grows to fit larger logos.
         logo.layoutParams.width = logoWidth
         logo.layoutParams.height = logoHeight
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         if (clock.visibility != View.VISIBLE) return
-        if (!centeredLogo && logo.visibility == View.VISIBLE && clock.digitHeight > 0 &&
-            logoHeight > clock.digitHeight && logoHeight > 0) {
-            val ratio = clock.digitHeight.toFloat() / logoHeight
-            logo.layoutParams.width = (logoWidth * ratio).roundToInt().coerceAtLeast(1)
-            logo.layoutParams.height = clock.digitHeight
-            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
-        }
         val settingsAtLeft = TopBarItem.SETTINGS in topBarLayout(appearance).left
         val logoSpace = if (logo.visibility == View.VISIBLE && !centeredLogo) logo.measuredWidth else 0
         val left = (if (settingsAtLeft) settings.measuredWidth else 0) + if (appearance.logoSide == Side.LEFT) logoSpace else 0
@@ -149,7 +143,10 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
             super.onLayout(changed, l, t, r, b)
             place(clock, clock.left, rowTop + clockTop)
             place(settings, settings.left, anchor - settings.measuredHeight / 2)
-            if (logo.visibility == View.VISIBLE) place(logo, logo.left, anchor - logo.measuredHeight / 2)
+            if (logo.visibility == View.VISIBLE) {
+                val top = if (digitY != null) anchor - clock.digitHeight / 2 else rowTop + (rowHeight - logo.measuredHeight) / 2
+                place(logo, logo.left, top)
+            }
         } else {
             val x = (width - logoWidth) / 2
             logo.layout(x, paddingTop, x + logoWidth, paddingTop + logoHeight)

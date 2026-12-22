@@ -49,6 +49,8 @@ fun appearanceOptions(): AppearanceOptions =
                     AppearanceOption.ClockSide,
                     AppearanceOption.TimeSide,
                     AppearanceOption.TimeScale,
+                    AppearanceOption.ClockTypeface,
+                    AppearanceOption.ClockThickness,
                     AppearanceOption.DateScale,
                     AppearanceOption.DatePosition,
                     AppearanceOption.IconScale,

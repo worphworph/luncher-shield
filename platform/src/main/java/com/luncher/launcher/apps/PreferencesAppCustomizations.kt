@@ -76,6 +76,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
             customization.focusWallpaper?.let { put("focusWallpaper", it.value) }
             val image = customization.image
             val picture = image?.picture
+            if (picture == null && image?.useAppIcon == true) put(IMAGE, JSONObject().put("appIcon", true))
             if (picture != null) {
                 put(
                     IMAGE,
@@ -124,7 +125,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
         }
 
     private fun image(json: JSONObject): TileImage? {
-        val picture = json.opt(PICTURE) as? String ?: return null
+        val picture = json.opt(PICTURE) as? String ?: return if (json.optBoolean("appIcon", false)) TileImage(null, useAppIcon = true) else null
         val fit = Fit.entries.firstOrNull { it.name == json.opt(FIT) } ?: Framing().fit
         val position = PicturePosition.entries.firstOrNull { it.name == json.opt(POSITION) } ?: Framing().position
         val backdrop = TileBackdrop.entries.firstOrNull { it.name == json.opt(BACKDROP) } ?: TileLook().backdrop

@@ -108,7 +108,7 @@ class ArrangedApps internal constructor(
      * everything else as [renamed] keeps it.
      */
     fun withImage(app: HomeApp, image: TileImage?): Map<LaunchableApp, AppCustomization> =
-        changed(app) { it.copy(image = image?.takeIf { image.picture != null }) }
+        changed(app) { it.copy(image = image?.takeIf { it.picture != null || it.useAppIcon }) }
 
     /** Assign or clear a tile's explicit row/size, preserving its other settings. */
     fun withPlacement(app: HomeApp, placement: TilePlacement?): Map<LaunchableApp, AppCustomization> =

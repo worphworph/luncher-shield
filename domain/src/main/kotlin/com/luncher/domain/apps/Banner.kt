@@ -32,7 +32,7 @@ sealed interface Banner {
 fun bannerFor(app: HomeApp): Banner {
     val own = ownBanner(app)
     val image = app.customization.image ?: return own
-    val picture = image.picture ?: return own
+    val picture = image.picture ?: return if (image.useAppIcon) Banner.AppIcon else own
     return Banner.Picture(picture, image.framing, image.look, own)
 }
 

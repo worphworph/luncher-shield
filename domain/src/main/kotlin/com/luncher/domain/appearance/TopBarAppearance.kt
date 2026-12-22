@@ -20,7 +20,13 @@ data class TopBarAppearance(
     val logoPicture: com.luncher.domain.pictures.PictureId? = null,
     val logoWidthDp: Int = 160,
     val logoSide: Side = Side.LEFT,
+    val clockFont: ClockFont = ClockFont.SANS,
+    val clockWeight: ClockWeight = ClockWeight.MEDIUM,
 )
 
 /** Date relative to time; INLINE retains its separately selected horizontal order. */
 enum class DatePlacement { INLINE, ABOVE, BELOW }
+
+/** System font families; no downloaded font assets. */
+enum class ClockFont { SANS, CONDENSED, SERIF, MONOSPACE }
+enum class ClockWeight(val weight: Int) { LIGHT(300), REGULAR(400), MEDIUM(500), BOLD(700) }

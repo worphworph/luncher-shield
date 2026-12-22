@@ -7,6 +7,9 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Rect
+import com.luncher.launcher.ui.clockTypeface
+import com.luncher.domain.appearance.ClockWeight
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -225,6 +228,10 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
     }
     private val edge = RectF()
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(SHADOW_ALPHA, 0, 0, 0) }
+    private val clockPreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.color(UiR.color.text_primary) }
+    private val clockPreviewInk = Rect()
+    private val datePreviewInk = Rect()
+    private val datePreviewPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val primaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.color(UiR.color.text_primary) }
     private val secondaryPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.color(UiR.color.text_secondary) }
     /** The date over a picture, opaque, as the home screen's. */
@@ -290,8 +297,8 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
             canvas.drawRoundRect(edge, radius, radius, screenPaint)
             canvas.drawRoundRect(edge, radius, radius, edgePaint)
         }
-        drawBlock(canvas, time, primaryPaint)
-        drawBlock(canvas, date, if (wallpaper != null) secondaryOnPicturePaint else secondaryPaint)
+        drawClock(canvas)
+        drawDate(canvas, wallpaper != null)
         if (!gear.isEmpty) {
             canvas.drawOval(gear, blockOutlinePaint)
             canvas.drawOval(gear, primaryPaint)
@@ -327,6 +334,25 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
             pulseStarted = SystemClock.uptimeMillis()
             invalidate()
         }
+    }
+
+    private fun drawClock(canvas: Canvas) {
+        if (time.isEmpty) return
+        val sample = "18:45"
+        val x = time.centerX() - clockPreviewPaint.measureText(sample) / 2
+        val baseline = time.centerY() - (clockPreviewInk.top + clockPreviewInk.bottom) / 2f
+        outline.under(clockPreviewPaint) { canvas.drawText(sample, x, baseline, clockPreviewPaint) }
+        canvas.drawText(sample, x, baseline, clockPreviewPaint)
+    }
+
+    private fun drawDate(canvas: Canvas, onPicture: Boolean) {
+        if (date.isEmpty) return
+        val sample = "Tuesday, 22 December"
+        datePreviewPaint.color = if (onPicture) secondaryOnPicturePaint.color else secondaryPaint.color
+        val x = date.centerX() - datePreviewPaint.measureText(sample) / 2
+        val baseline = date.centerY() - (datePreviewInk.top + datePreviewInk.bottom) / 2f
+        outline.under(datePreviewPaint) { canvas.drawText(sample, x, baseline, datePreviewPaint) }
+        canvas.drawText(sample, x, baseline, datePreviewPaint)
     }
 
     /** A tile as every one but a framed focused tile is drawn: filled, with its outline, and the edge over a picture. */
@@ -424,6 +450,20 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
         group(layout.left, paddingHorizontal)
         group(layout.right, SCREEN_WIDTH - paddingHorizontal - groupWidth(layout.right))
         group(layout.center, (SCREEN_WIDTH - groupWidth(layout.center)) / 2f)
+        if (!date.isEmpty) {
+            datePreviewPaint.typeface = clockTypeface(clock.clockFont, ClockWeight.REGULAR)
+            datePreviewPaint.textSize = date.height()
+            val textWidth = datePreviewPaint.measureText("Tuesday, 22 December")
+            if (textWidth > date.width()) datePreviewPaint.textSize *= date.width() / textWidth
+            datePreviewPaint.getTextBounds("Tuesday, 22 December", 0, "Tuesday, 22 December".length, datePreviewInk)
+        }
+        if (!time.isEmpty) {
+            clockPreviewPaint.typeface = clockTypeface(clock.clockFont, clock.clockWeight)
+            clockPreviewPaint.textSize = time.height()
+            val textWidth = clockPreviewPaint.measureText("18:45")
+            if (textWidth > time.width()) clockPreviewPaint.textSize *= time.width() / textWidth
+            clockPreviewPaint.getTextBounds("18:45", 0, 5, clockPreviewInk)
+        }
     }
 
     private fun itemHeight(item: TopBarItem): Int = when (item) {

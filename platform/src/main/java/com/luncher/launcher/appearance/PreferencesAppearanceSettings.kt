@@ -99,6 +99,8 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         AppearanceOption.ClockSide -> "clock_side"
         AppearanceOption.TimeSide -> "time_side"
         AppearanceOption.TimeScale -> "time_scale"
+        AppearanceOption.ClockTypeface -> "clock_font"
+        AppearanceOption.ClockThickness -> "clock_weight"
         AppearanceOption.DateScale -> "date_scale"
         AppearanceOption.DatePosition -> "date_position"
         AppearanceOption.IconScale -> "top_bar_icon_scale"

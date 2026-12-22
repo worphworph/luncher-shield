@@ -58,7 +58,10 @@ internal class LibraryList(
     private val jobs: Jobs,
     private val roles: () -> ColorRoles,
     private val listener: Listener,
+    private val alternate: Alternate? = null,
 ) {
+
+    data class Alternate(val name: String, val thumbnail: Drawable, val choose: () -> Unit)
 
     /** What the user does on the list, which the screen decides. */
     interface Listener {
@@ -80,6 +83,7 @@ internal class LibraryList(
     private val main = Handler(Looper.getMainLooper())
     private val list: LinearLayout = column.findViewById(R.id.settings_pictures_list)
     private val firstRow: View
+    private val alternateRow: View?
     private val addRow: View
     private val howTo: View
     private val thumbnailWidth = activity.resources.getDimensionPixelSize(R.dimen.settings_pictures_thumbnail_width)
@@ -115,6 +119,14 @@ internal class LibraryList(
         firstRow.findViewById<ImageView>(R.id.settings_pictures_thumbnail).apply {
             setImageDrawable(firstThumbnail)
             clipToOutline = true
+        }
+        alternateRow = alternate?.let { item ->
+            row(item.name, item.choose).apply {
+                findViewById<ImageView>(R.id.settings_pictures_thumbnail).apply {
+                    setImageDrawable(item.thumbnail)
+                    clipToOutline = true
+                }
+            }
         }
         addRow = row(activity.getString(R.string.settings_pictures_add_from_folder)) { addFromFolder() }
         addRow.findViewById<ImageView>(R.id.settings_pictures_thumbnail).apply {
@@ -153,6 +165,7 @@ internal class LibraryList(
         if (library.pictures.map { it.id } != listed) {
             list.removeAllViews()
             list.addView(firstRow)
+            alternateRow?.let { list.addView(it) }
             for (picture in library.pictures) list.addView(rows.getValue(picture.id))
             list.addView(addRow)
             if (library.pictures.isEmpty()) list.addView(howTo)
@@ -163,7 +176,7 @@ internal class LibraryList(
      * After [show]: a picture just added gets the focus; otherwise it stays, unless what had it is
      * gone: then the picture that took its place, or the one before it; at first, the [chosen] one.
      */
-    fun placeFocus(chosen: PictureId?) {
+    fun placeFocus(chosen: PictureId?, alternateChosen: Boolean = false) {
         val focused = focused
         this.focused = null
         val added = library.pictures.firstOrNull { it.id in toFocus }?.let { rows[it.id] }
@@ -174,14 +187,15 @@ internal class LibraryList(
             // By the library's order: the rows are kept in the order they were first shown.
             focusedIndex >= 0 && library.pictures.isNotEmpty() ->
                 rows.getValue(library.pictures[focusedIndex.coerceAtMost(library.pictures.lastIndex)].id).requestFocus()
-            focused == null -> (chosen?.let { rows[it] } ?: firstRow).requestFocus()
+            focused == null -> (if (alternateChosen) alternateRow ?: firstRow else chosen?.let { rows[it] } ?: firstRow).requestFocus()
             else -> firstRow.requestFocus()
         }
     }
 
     /** The draft's [picture], or the first row for none: checked, its row tinted with the accent and its name in it (activated). */
-    fun markChosen(picture: PictureId?) {
-        markChosen(firstRow, picture == null)
+    fun markChosen(picture: PictureId?, alternateChosen: Boolean = false) {
+        markChosen(firstRow, picture == null && !alternateChosen)
+        alternateRow?.let { markChosen(it, alternateChosen) }
         for ((id, row) in rows) markChosen(row, picture == id)
     }
 
@@ -191,6 +205,7 @@ internal class LibraryList(
      */
     fun style(roles: ColorRoles) {
         firstRow.styleAll(roles)
+        alternateRow?.styleAll(roles)
         addRow.styleAll(roles)
         for (row in rows.values) row.styleAll(roles)
         howTo.styleAll(roles)

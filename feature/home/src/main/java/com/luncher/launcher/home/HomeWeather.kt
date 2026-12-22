@@ -98,11 +98,11 @@ internal class WeatherIcon(private val kind: WeatherKind, private val color: Int
         // Stroke each complete symbol twice for contrast, without raster allocations.
         paint.color = Color.BLACK
         paint.alpha = opacity * 3 / 4
-        paint.strokeWidth = 3.1f
+        paint.strokeWidth = 3.5f
         symbol(canvas)
         paint.color = color
         paint.alpha = opacity
-        paint.strokeWidth = 1.7f
+        paint.strokeWidth = 2.1f
         symbol(canvas)
         canvas.restoreToCount(save)
     }

@@ -2,7 +2,8 @@ package com.luncher.launcher.home
 
 import android.content.Context
 import android.graphics.Rect
-import kotlin.math.roundToInt
+import com.luncher.domain.appearance.ClockWeight
+import com.luncher.launcher.ui.clockTypeface
 import android.text.format.DateFormat
 import android.util.AttributeSet
 import android.util.TypedValue
@@ -46,6 +47,7 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
     private val timeInk = Rect()
     private val weatherController by lazy { HomeWeather(context, ::showWeather) }
     private var weatherWidth = 0
+    private val compactGap get() = (gap / 4).coerceAtLeast(1)
 
     /** Between the time and the date. */
     private val gap = resources.getDimensionPixelSize(R.dimen.home_clock_gap)
@@ -93,6 +95,9 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         val timeFirst = !showDate || items.indexOf(TopBarItem.TIME) < items.indexOf(TopBarItem.DATE)
         this.centered = centered
         this.stacked = appearance.datePlacement != DatePlacement.INLINE && showTime && showDate
+        time.typeface = clockTypeface(appearance.clockFont, appearance.clockWeight)
+        date.typeface = clockTypeface(appearance.clockFont, ClockWeight.REGULAR)
+        weather.setTypeface(clockTypeface(appearance.clockFont, ClockWeight.MEDIUM))
         time.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseTimeSize * appearance.timeScale / 100f)
         date.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseDateSize * appearance.dateScale / 100f)
         this.timeFirst = timeFirst
@@ -110,33 +115,29 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         val limited = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED
         fun upTo(width: Int) =
             if (limited) MeasureSpec.makeMeasureSpec(width.coerceAtLeast(0), MeasureSpec.AT_MOST) else unspecified
-        // Measure the actual clock ink, not the date's width or the whole header's height.
+        // The weather is a separate row: it does not consume the time or date's width.
         time.measure(upTo(room), unspecified)
         time.paint.getTextBounds(time.text.toString(), 0, time.text.length, timeInk)
+        date.measure(upTo(if (stacked) room else room - timeWidth()), unspecified)
         weatherWidth = 0
         if (weather.visibility == View.VISIBLE && showTime && timeInk.height() > 0) {
             weather.setClockHeight(timeInk.height(), time.currentTextColor)
             weather.measure(unspecified, unspecified)
-            if (!limited || time.measuredWidth + weatherGap() + weather.measuredWidth <= room) {
-                weatherWidth = weather.measuredWidth
-            }
+            if (!limited || weather.measuredWidth <= room) weatherWidth = weather.measuredWidth
         }
-        val extra = weatherSpace()
-        val dateRoom = if (stacked && weatherWidth > 0) minOf(room, 2 * room - time.measuredWidth - 2 * extra)
-            else if (stacked) room else room - timeWidth() - extra
-        date.measure(upTo(dateRoom), unspecified)
-        val clockHeight = if (stacked) time.measuredHeight + date.measuredHeight + gap / 2 else aboveBaseline() + belowBaseline()
-        val height = paddingTop + clockHeight + paddingBottom
+        val height = paddingTop + clockHeight() + (if (weatherWidth > 0) compactGap + weather.measuredHeight else 0) + paddingBottom
         val width = paddingLeft + occupiedWidth() + paddingRight
         setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec))
     }
 
+    private fun clockHeight() = if (stacked) time.measuredHeight + date.measuredHeight + compactGap else aboveBaseline() + belowBaseline()
+
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val minLeft = paddingLeft
         val maxLeft = (width - paddingRight - occupiedWidth()).coerceAtLeast(minLeft)
-        // The date can be wider than the clock; that must not move the weather away from its digits.
+        // Align all rows to the same horizontal center, even for long dates.
         val left = when {
-            centered -> ((width - contentWidth()) / 2 + centerOffset).coerceIn(minLeft, maxLeft)
+            centered -> ((width - occupiedWidth()) / 2 + centerOffset).coerceIn(minLeft, maxLeft)
             atRight -> maxLeft
             else -> minLeft
         }
@@ -144,24 +145,23 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         val second = if (timeFirst) date else time
         if (stacked) {
             fun stack(view: View, y: Int) {
-                val x = left + (contentWidth() - view.measuredWidth) / 2
+                val x = left + (occupiedWidth() - view.measuredWidth) / 2
                 view.layout(x, y, x + view.measuredWidth, y + view.measuredHeight)
             }
             stack(first, paddingTop)
-            stack(second, paddingTop + first.measuredHeight + gap / 2)
+            stack(second, paddingTop + first.measuredHeight + compactGap)
         } else {
-            place(first, left)
+            val inlineLeft = left + (occupiedWidth() - contentWidth()) / 2
+            place(first, inlineLeft)
             val nextLeft = if (first.visibility == View.VISIBLE) {
-                left + first.measuredWidth + gap + (if (first == time) weatherSpace() else 0)
-            } else left
+                inlineLeft + first.measuredWidth + gap
+            } else inlineLeft
             place(second, nextLeft)
         }
         if (weatherWidth > 0) {
-            // Align the actual glyph rectangle, including the clock's font size and baseline.
-            val lineLeft = time.layout?.getLineLeft(0)?.roundToInt() ?: 0
-            val x = time.left + time.compoundPaddingLeft + lineLeft + timeInk.right + weatherGap()
-            val y = time.top + time.baseline + timeInk.top
-            weather.layout(x, y, x + weatherWidth, y + timeInk.height())
+            val x = left + (occupiedWidth() - weatherWidth) / 2
+            val y = paddingTop + clockHeight() + compactGap
+            weather.layout(x, y, x + weatherWidth, y + weather.measuredHeight)
         } else weather.layout(0, 0, 0, 0)
     }
 
@@ -170,20 +170,12 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
     val digitCenter: Int? get() {
         if (digitHeight == 0) return null
         val baseline = if (stacked) {
-            paddingTop + time.baseline + (if (timeFirst) 0 else date.measuredHeight + gap / 2)
+            paddingTop + time.baseline + (if (timeFirst) 0 else date.measuredHeight + compactGap)
         } else paddingTop + aboveBaseline()
         return baseline + timeInk.top + digitHeight / 2
     }
 
-    private fun weatherGap(): Int = (timeInk.height() * 0.22f).roundToInt().coerceAtLeast(2)
-    private fun weatherSpace(): Int = if (weatherWidth == 0) 0 else weatherWidth + weatherGap()
-
-    private fun occupiedWidth(): Int {
-        val content = contentWidth()
-        if (!stacked || weatherWidth == 0) return content + weatherSpace()
-        val weatherRight = (content - time.measuredWidth) / 2 + time.measuredWidth + weatherSpace()
-        return maxOf(content, weatherRight)
-    }
+    private fun occupiedWidth() = maxOf(contentWidth(), weatherWidth)
 
     internal fun showWeather(location: WeatherLocation?, forecast: WeatherForecast?) {
         if (location == null) {

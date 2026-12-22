@@ -273,7 +273,7 @@ class TileBannerActivityTest {
 
         val activity = start().get()
 
-        assertEquals(listOf("Original banner", "beach.png", "sunset.jpg ✓", "Add from folder"), activity.list())
+        assertEquals(listOf("Original banner", "App icon", "beach.png", "sunset.jpg ✓", "Add from folder"), activity.list())
         assertEquals("sunset.jpg", activity.focused())
         assertEquals("Hold OK on a picture to rename or delete it", activity.findViewById<TextView>(R.id.settings_pictures_hint).text.toString())
     }
@@ -300,7 +300,7 @@ class TileBannerActivityTest {
 
         val activity = start().get()
 
-        assertEquals(listOf("Original banner ✓", "beach.png", "Add from folder"), activity.list())
+        assertEquals(listOf("Original banner ✓", "App icon", "beach.png", "Add from folder"), activity.list())
         assertEquals("Original banner", activity.focused())
         assertTrue(activity.dimmed("Fit"))
         assertTrue(activity.dimmed("Position"))
@@ -843,6 +843,19 @@ class TileBannerActivityTest {
     }
 
     @Test
+    fun `app icon can replace a custom picture and survive saving`() {
+        graph(beach, onTiles = mapOf(movies.launchable to image(beach)))
+        val activity = start().get()
+        activity.ok("App icon")
+        assertTrue("App icon ✓" in activity.list())
+        activity.save()
+        assertEquals(TileImage(null, useAppIcon = true), stored)
+        assertTrue(activity.isFinishing)
+        val reopened = start().get()
+        assertTrue("App icon ✓" in reopened.list())
+    }
+
+    @Test
     fun `a tile that can't be prepared closes the window all the same, the picture stored`() {
         graph(panorama)
         graph.preparedTiles.failing += movies.launchable
@@ -931,7 +944,7 @@ class TileBannerActivityTest {
         answer("Cancel")
 
         assertFalse(activity.isFinishing)
-        assertEquals(listOf("Original banner", "beach.png", "sunset.jpg ✓", "Add from folder"), activity.list())
+        assertEquals(listOf("Original banner", "App icon", "beach.png", "sunset.jpg ✓", "Add from folder"), activity.list())
     }
 
     @Test
@@ -962,7 +975,7 @@ class TileBannerActivityTest {
         )
         idle()
 
-        assertEquals(listOf("Original banner", "holiday.jpg ✓", "sunset.jpg", "Add from folder"), activity.list())
+        assertEquals(listOf("Original banner", "App icon", "holiday.jpg ✓", "sunset.jpg", "Add from folder"), activity.list())
         assertEquals("holiday.jpg", activity.focused())
     }
 
@@ -988,7 +1001,7 @@ class TileBannerActivityTest {
         ShadowDialog.getLatestDialog().findViewById<android.widget.EditText>(UiR.id.dialog_field).setText("zebra.png")
         answer("Rename")
 
-        assertEquals(listOf("Original banner", "sunset.jpg", "zebra.png ✓", "Add from folder"), activity.list())
+        assertEquals(listOf("Original banner", "App icon", "sunset.jpg", "zebra.png ✓", "Add from folder"), activity.list())
         assertEquals("zebra.png", activity.focused())
     }
 
@@ -1002,7 +1015,7 @@ class TileBannerActivityTest {
         answer("Delete")
 
         assertEquals(mapOf(movies.launchable to AppCustomization(name = "Films")), customizations.customizations)
-        assertEquals(listOf("Original banner ✓", "sunset.jpg", "Add from folder"), activity.list())
+        assertEquals(listOf("Original banner ✓", "App icon", "sunset.jpg", "Add from folder"), activity.list())
         activity.back()
         assertTrue("nothing left to discard", activity.isFinishing)
     }
@@ -1104,7 +1117,7 @@ class TileBannerActivityTest {
         controller.configurationChange()
         idle()
 
-        assertEquals(listOf("Original banner", "beach.png", "panorama.jpg ✓", "Add from folder"), controller.get().list())
+        assertEquals(listOf("Original banner", "App icon", "beach.png", "panorama.jpg ✓", "Add from folder"), controller.get().list())
         assertEquals("Right", controller.get().value("Position"))
         assertEquals(TileImage(beach.id), stored)
     }
@@ -1134,7 +1147,7 @@ class TileBannerActivityTest {
 
         graph.library.delete(setOf(beach.id))
 
-        assertEquals(listOf("Original banner ✓", "sunset.jpg", "Add from folder"), activity.list())
+        assertEquals(listOf("Original banner ✓", "App icon", "sunset.jpg", "Add from folder"), activity.list())
     }
 
     // A picture's rename's keyboard: kept from sliding the picker up for the focused picture (NameDialog moves instead).

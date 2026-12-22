@@ -142,6 +142,18 @@ sealed interface AppearanceOption<T> : Option<Appearance, AppearanceContext, T> 
         override fun set(model: Appearance, value: Int) = model.copy(topBar = model.topBar.copy(timeScale = value))
         override fun appliesTo(model: Appearance, context: AppearanceContext) = model.topBar.showTime
     }
+    data object ClockTypeface : AppearanceOption<ClockFont> {
+        override val values = ClockFont.entries
+        override fun get(model: Appearance) = model.topBar.clockFont
+        override fun set(model: Appearance, value: ClockFont) = model.copy(topBar = model.topBar.copy(clockFont = value))
+        override fun appliesTo(model: Appearance, context: AppearanceContext) = model.topBar.showTime || model.topBar.showDate
+    }
+    data object ClockThickness : AppearanceOption<ClockWeight> {
+        override val values = ClockWeight.entries
+        override fun get(model: Appearance) = model.topBar.clockWeight
+        override fun set(model: Appearance, value: ClockWeight) = model.copy(topBar = model.topBar.copy(clockWeight = value))
+        override fun appliesTo(model: Appearance, context: AppearanceContext) = model.topBar.showTime
+    }
     data object DateScale : AppearanceOption<Int> {
         override val values = (50..200 step 25).toList()
         override fun get(model: Appearance) = model.topBar.dateScale

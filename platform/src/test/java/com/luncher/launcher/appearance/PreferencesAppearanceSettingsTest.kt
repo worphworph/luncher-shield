@@ -69,6 +69,8 @@ class PreferencesAppearanceSettingsTest {
         "show_time" to "true",
         "show_date" to "false",
         "time_scale" to "150",
+        "clock_font" to "SANS",
+        "clock_weight" to "MEDIUM",
         "date_scale" to "75",
         "top_bar_icon_scale" to "125",
         "date_position" to "BELOW",
@@ -106,6 +108,15 @@ class PreferencesAppearanceSettingsTest {
         store(stored - "time_scale" - "date_scale" - "top_bar_icon_scale" - "date_position")
         assertEquals(changed.copy(topBar = changed.topBar.copy(timeScale = 100, dateScale = 100,
             iconScale = 100, datePlacement = DatePlacement.INLINE)), PreferencesAppearanceSettings(context).read())
+    }
+
+    @Test
+    fun `clock family and weight survive storage`() {
+        val customized = changed.copy(topBar = changed.topBar.copy(
+            clockFont = com.luncher.domain.appearance.ClockFont.MONOSPACE,
+            clockWeight = com.luncher.domain.appearance.ClockWeight.BOLD))
+        PreferencesAppearanceSettings(context).write(customized)
+        assertEquals(customized, PreferencesAppearanceSettings(context).read())
     }
 
     @Test

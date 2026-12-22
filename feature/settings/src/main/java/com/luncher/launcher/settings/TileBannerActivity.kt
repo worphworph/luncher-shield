@@ -187,6 +187,10 @@ class TileBannerActivity : Activity() {
             graph.jobs,
             { theme.roles },
             listener,
+            LibraryList.Alternate(
+                getString(R.string.settings_tile_banner_app_icon),
+                BitmapDrawable(resources, graph.appBanners.render(app, Banner.AppIcon, thumbnailWidth, thumbnailHeight)),
+            ) { setDraft(TileImage(null, useAppIcon = true)) },
         )
 
         preview.drawWith(graph.appBanners, graph.preparedTiles, graph.wallpaper, graph.jobs, intent.place())
@@ -276,7 +280,7 @@ class TileBannerActivity : Activity() {
      * Chooses [picture] in the draft ([choosing]): the stored picture as it's stored, another one
      * as it is, in the middle, its fit kept; null, the app's own banner.
      */
-    private fun choose(picture: PictureId?) = setDraft(draft.value.choosing(picture, stored))
+    private fun choose(picture: PictureId?) = setDraft(draft.value.choosing(picture, stored).copy(useAppIcon = false))
 
     private fun setDraft(image: TileImage) {
         if (draft.set(image)) show()
@@ -305,7 +309,7 @@ class TileBannerActivity : Activity() {
             val ready = graph.preparedTiles.whyPrepare(app.launchable, drawing) == null
             resolution.text = getString(if (ready) R.string.settings_banner_pixels_ready else R.string.settings_banner_pixels_pending, picture.width, picture.height, drawing.renderSize.width, drawing.renderSize.height)
         }
-        list.markChosen(draft.value.picture)
+        list.markChosen(draft.value.picture, draft.value.useAppIcon)
         val any = library.pictures.isNotEmpty()
         deleteAll.alpha = if (any) 1f else DIMMED
         deleteAll.isFocusable = any
@@ -325,7 +329,7 @@ class TileBannerActivity : Activity() {
         withoutDeleted { library.indexOf(it) < 0 }
         list.show(library, drawThumbnails = !waiting)
         show()
-        list.placeFocus(draft.value.picture)
+        list.placeFocus(draft.value.picture, draft.value.useAppIcon)
     }
 
     /**
@@ -384,6 +388,7 @@ class TileBannerActivity : Activity() {
 
         override fun write(draft: TileImage, state: Bundle) {
             state.putChoice(draft)
+            state.putBoolean("draft_app_icon", draft.useAppIcon)
             state.putString(BACKDROP, draft.look.backdrop.name)
             state.putString(FOCUS, draft.look.focus.name)
         }
@@ -392,7 +397,7 @@ class TileBannerActivity : Activity() {
             val framing = state.choiceFraming() ?: return null
             val backdrop = enumIn<TileBackdrop>(state.getString(BACKDROP)) ?: return null
             val focus = enumIn<TileFocusShape>(state.getString(FOCUS)) ?: return null
-            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus))
+            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"))
         }
     }
 

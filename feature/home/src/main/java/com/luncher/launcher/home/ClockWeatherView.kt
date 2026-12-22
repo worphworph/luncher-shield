@@ -4,14 +4,15 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.Typeface
 import android.view.View
 import com.luncher.domain.weather.WeatherKind
 import com.luncher.launcher.ui.WallpaperOutline
 import kotlin.math.roundToInt
 
-/** A compact weather column whose total height is the measured visible clock digits. */
+/** A compact horizontal weather row, scaled to the visible clock digits. */
 internal class ClockWeatherView(context: Context) : View(context) {
-    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT }
+    private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.LEFT; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
     private val textInk = Rect()
     private val outline = WallpaperOutline(context)
     private var label = "–°C"
@@ -19,7 +20,10 @@ internal class ClockWeatherView(context: Context) : View(context) {
     private var icon = WeatherIcon(kind, android.graphics.Color.WHITE)
     private var clockHeight = 0
     private var iconSize = 0
+    private var gap = 0
     private var color = android.graphics.Color.WHITE
+
+    fun setTypeface(typeface: Typeface) { textPaint.typeface = typeface; requestLayout() }
 
     fun update(kind: WeatherKind, label: String) {
         if (this.kind != kind) {
@@ -38,25 +42,26 @@ internal class ClockWeatherView(context: Context) : View(context) {
             icon = WeatherIcon(kind, color)
         }
         textPaint.color = color
-        textPaint.textSize = clockHeight * 0.40f
+        textPaint.textSize = clockHeight * 0.63f
         textPaint.getTextBounds(label, 0, label.length, textInk)
         if (textInk.height() > 0) {
-            textPaint.textSize *= clockHeight * 0.32f / textInk.height()
+            textPaint.textSize *= clockHeight * 0.50f / textInk.height()
             textPaint.getTextBounds(label, 0, label.length, textInk)
         }
-        iconSize = (clockHeight - textInk.height() - clockHeight * 0.09f - outline.room).roundToInt().coerceAtLeast(1)
+        iconSize = (clockHeight * 0.70f).roundToInt().coerceAtLeast(1)
+        gap = (clockHeight * 0.14f).roundToInt().coerceAtLeast(2)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        setMeasuredDimension(maxOf(iconSize, textInk.width() + outline.room * 2), clockHeight)
+        setMeasuredDimension(iconSize + gap + textInk.width() + outline.room * 2, maxOf(iconSize, textInk.height() + outline.room * 2))
     }
 
     override fun onDraw(canvas: Canvas) {
-        val iconLeft = (width - iconSize) / 2
-        icon.setBounds(iconLeft, 0, iconLeft + iconSize, iconSize)
+        val iconTop = (height - iconSize) / 2
+        icon.setBounds(0, iconTop, iconSize, iconTop + iconSize)
         icon.draw(canvas)
-        val x = (width - textInk.width()) / 2f - textInk.left
-        val baseline = (height - textInk.bottom - outline.room).toFloat()
+        val x = (iconSize + gap + outline.room - textInk.left).toFloat()
+        val baseline = (height - textInk.height()) / 2f - textInk.top
         outline.under(textPaint) { canvas.drawText(label, x, baseline, textPaint) }
         canvas.drawText(label, x, baseline, textPaint)
     }

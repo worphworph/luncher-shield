@@ -476,4 +476,22 @@
     <string name="settings_bitmap_ram">Decoded bitmap (estimated RAM): %1$s</string>
     <string name="settings_optimize_sd">540p · minimum RAM</string>
     <string name="settings_optimize_qhd">1440p · high detail</string>
+    <string name="settings_tile_banner_app_icon">App icon</string>
+    <string name="settings_layout_folder">Layout folder</string>
+    <string name="settings_layout_folder_description">Choose a shared folder outside Luncher to keep saved layouts after uninstalling.</string>
+    <string name="settings_layout_choose_folder">Choose folder</string>
+    <string name="settings_layout_clear_folder">Clear selection</string>
+    <string name="settings_layout_folder_set">Layout folder: %1$s</string>
+    <string name="settings_layout_saved_internal">Saved internally. Choose a Layout folder for copies that survive uninstall.</string>
+    <string name="settings_layout_saved_external">Saved and verified in your Layout folder.</string>
+    <string name="settings_clock_font">Clock and date font</string>
+    <string name="settings_clock_weight">Clock weight</string>
+    <string name="settings_clock_font_sans">Roboto</string>
+    <string name="settings_clock_font_condensed">Condensed</string>
+    <string name="settings_clock_font_serif">Serif</string>
+    <string name="settings_clock_font_monospace">Monospace</string>
+    <string name="settings_clock_weight_light">Light</string>
+    <string name="settings_clock_weight_regular">Regular</string>
+    <string name="settings_clock_weight_medium">Medium</string>
+    <string name="settings_clock_weight_bold">Bold</string>
 </resources>

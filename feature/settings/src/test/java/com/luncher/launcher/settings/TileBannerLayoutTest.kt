@@ -305,7 +305,7 @@ class TileBannerLayoutTest(private val screen: TvScreen) {
     @Test
     fun `the question Back asks with the draft changed fits`() {
         val activity = start(panorama, *library)
-        activity.children(R.id.settings_pictures_list)[2].performClick()
+        activity.children(R.id.settings_pictures_list)[3].performClick()
 
         @Suppress("DEPRECATION")
         activity.onBackPressed()

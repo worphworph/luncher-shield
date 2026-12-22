@@ -35,6 +35,8 @@ jobs:
         run: ./gradlew :ui:testDebugUnitTest --tests 'com.luncher.launcher.ui.TilePainterTest'
       - name: Verify weather alignment at clock sizes
         run: ./gradlew :feature:home:testDebugUnitTest --tests "com.luncher.launcher.home.ClockViewTest" --tests "com.luncher.launcher.home.IconFocusPulseTest"
+      - name: Verify new settings and icon selection
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.LayoutFolderTest' --tests 'com.luncher.launcher.settings.TileBannerActivityTest.app icon*'
       - uses: actions/upload-artifact@v7
         with:
           name: luncher-shield-debug-apk

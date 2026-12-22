@@ -313,7 +313,7 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
     }
 
     private fun showOwn(app: HomeApp, banners: AppImages<Bitmap>) {
-        val source = Source.Own(app.launchable, ownBanner(app), tileSize)
+        val source = Source.Own(app.launchable, if (choice.useAppIcon && choice.picture == null) Banner.AppIcon else ownBanner(app), tileSize)
         if (source == madeFrom) return showParts()
         shown(PreparedTile(banners.render(app, source.banner, tileSize.width, tileSize.height), seeThrough = false, shape = null), source)
     }
