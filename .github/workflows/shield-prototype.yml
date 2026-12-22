@@ -36,3 +36,14 @@ jobs:
           name: luncher-shield-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Collect public Android APK signing tool for private signing
+        shell: bash
+        run: |
+          signer="$(find "$ANDROID_HOME/build-tools" -type f -path '*/lib/apksigner.jar' | sort -V | tail -1)"
+          test -n "$signer"
+          cp "$signer" "$RUNNER_TEMP/apksigner.jar"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-apksigner-tool
+          path: ${{ runner.temp }}/apksigner.jar
+          if-no-files-found: error
