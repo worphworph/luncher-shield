@@ -296,7 +296,7 @@ class FilesPictures(
             val placed = moved && copied.copy.renameTo(workingCopies.fileOf(copied.id.value))
             if (!placed) {
                 copied.delete()
-                if (external) externalSources?.forget(copied.id)
+                if (external) externalSources.forget(copied.id)
                 if (!external && moved && !there) target.delete()
             }
             main.post { placed(copied, placed, import) }
