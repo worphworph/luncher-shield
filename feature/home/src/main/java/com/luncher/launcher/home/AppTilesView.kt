@@ -1,9 +1,7 @@
 package com.luncher.launcher.home
 
 import android.content.Context
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
-import android.animation.ValueAnimator
+import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
@@ -46,7 +44,20 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     private val rowScroller = Scroller(context)
     // A section switch is a viewport slide: independent from focus scrolling, even when both
     // sections happen to have identical scroll targets. It never snapshots a bitmap.
-    private var sectionAnimator: ValueAnimator? = null
+    private var sectionStarted = 0L
+    private val sectionInterpolator = android.view.animation.PathInterpolator(0.25f, 0.1f, 0.25f, 1f)
+    private val sectionFrame = object : Runnable {
+        override fun run() {
+            if (outgoingSection == null) return
+            val elapsed = SystemClock.uptimeMillis() - sectionStarted
+            val progress = (elapsed.toFloat() / SECTION_SCROLL_DURATION_MS).coerceIn(0f, 1f)
+            applySectionProgress(sectionInterpolator.getInterpolation(progress))
+            if (progress < 1f) postOnAnimation(this) else {
+                finishSectionSlide()
+                invalidate()
+            }
+        }
+    }
     private var sectionDirection = 1
     private var previousSectionScroll = 0
     private var sectionTravel = 0
@@ -238,7 +249,8 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             val top = paddingTop + tileLayout.top(i)
             getChildAt(i).layout(left, top, left + tileLayout.width(i), top + tileLayout.height(i))
         }
-        val sameLayout = laidOutGeneration == layoutGeneration && !changed
+        val sameGeneration = laidOutGeneration == layoutGeneration
+        val sameLayout = sameGeneration && !changed
         val hadLayout = laidOutGeneration >= 0
         laidOutGeneration = layoutGeneration
         val focused = focusedChild
@@ -253,7 +265,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
                 startSectionSlide(prior, next, destination)
                 return
             }
-            if (outgoingSection != null && prior == next && sameLayout) {
+            if (outgoingSection != null && prior == next && sameGeneration) {
                 postInvalidateOnAnimation()
                 return
             }
@@ -307,7 +319,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             startSectionSlide(prior, next, destination)
             return
         }
-        if (outgoingSection != null && prior == next && destination == scrollY) return
+        if (outgoingSection != null && prior == next) return
         finishSectionSlide()
         updateSection(child)
         val dx = if (custom) -scrollX else targetScrollX(child, fromX) - scrollX
@@ -335,22 +347,8 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         // Render-node translations are applied to actual children. Unlike a canvas translation
         // inside drawChild, Android also sees their changed position for hardware clipping.
         applySectionProgress(0f)
-        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = SECTION_SCROLL_DURATION_MS
-            interpolator = android.view.animation.PathInterpolator(0.25f, 0.1f, 0.25f, 1f)
-            addUpdateListener { applySectionProgress(it.animatedValue as Float) }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (sectionAnimator === animation) {
-                        sectionAnimator = null
-                        finishSectionSlide()
-                        invalidate()
-                    }
-                }
-            })
-        }
-        sectionAnimator = animator
-        animator.start()
+        sectionStarted = SystemClock.uptimeMillis()
+        postOnAnimation(sectionFrame)
     }
 
     private fun applySectionProgress(progress: Float) {
@@ -372,9 +370,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     }
 
     private fun finishSectionSlide() {
-        val animator = sectionAnimator
-        sectionAnimator = null
-        animator?.cancel()
+        removeCallbacks(sectionFrame)
         outgoingSection = null
         for (i in 0 until childCount) {
             val child = getChildAt(i)

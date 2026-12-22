@@ -17,7 +17,6 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import kotlin.math.abs
 
 @RunWith(org.robolectric.RobolectricTestRunner::class)
 @Config(qualifiers = "en-rUS-$TV_1080P")
@@ -42,8 +41,9 @@ class SectionAnimationTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
         assertTrue(b.requestFocus())
         assertTrue("Incoming page starts below viewport", b.translationY > 0)
+        val initial = b.translationY
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-        assertTrue("Both pages move, not just focus", abs(a.translationY) > 0 || abs(b.translationY) > 0)
+        assertTrue("Incoming page is still moving at 200ms", b.translationY > 0 && b.translationY < initial)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
         assertEquals(0f, a.translationY, 0.01f)
         assertEquals(0f, b.translationY, 0.01f)
