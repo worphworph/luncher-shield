@@ -507,4 +507,7 @@
     <string name="settings_folder_weight">App list font weight</string>
     <string name="settings_notifications">Notification access</string>
     <string name="settings_notifications_unavailable">Notification access settings are unavailable on this device.</string>
+    <string name="settings_graphic_dim_title">Darkening</string>
+    <string name="settings_graphic_dim_percent">Darkening: %1$d%%</string>
+    <string name="settings_notifications_enabled">Notification access is enabled.</string>
 </resources>

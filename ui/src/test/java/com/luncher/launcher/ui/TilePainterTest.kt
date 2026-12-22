@@ -60,6 +60,19 @@ class TilePainterTest {
     }
 
     @Test
+    fun `darkening changes only the banner pixels and preserves transparency and the source`() {
+        val parts = painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE), dim = 50)
+        val output = drawn(parts, 0f)
+        assertEquals(128f, Color.red(output.getPixel(150, 85)).toFloat(), 1f)
+        assertEquals(Color.TRANSPARENT, output.getPixel(40, 85))
+        assertEquals(Color.RED, logo.getPixel(150, 85))
+        val black = drawn(painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE), dim = 100), 0f)
+        assertEquals(Color.BLACK, black.getPixel(150, 85))
+        assertEquals(Color.TRANSPARENT, black.getPixel(40, 85))
+        assertEquals(Color.RED, drawn(painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE)), 0f).getPixel(150, 85))
+    }
+
+    @Test
     fun `the glass is as strong as the focus came, between its resting and its focused strength`() {
         val strengths = mapOf(
             TileBackdrop.LIGHT_GLASS to (TilePainter.LIGHT_GLASS to TilePainter.LIGHT_GLASS_FOCUSED),

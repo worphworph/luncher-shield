@@ -249,10 +249,10 @@ internal class AppTileView(
         waitsForPicture = picture != null && prepared == null && tiles.preparing(app.launchable)
         parts = when {
             w <= 0 || h <= 0 -> null
-            prepared != null -> paints.painter.parts(prepared.image, prepared.seeThrough, prepared.shape, picture!!.look, w, h)
+            prepared != null -> paints.painter.parts(prepared.image, prepared.seeThrough, prepared.shape, picture!!.look, w, h, app.customization.image?.dim ?: 0)
             own == Banner.IconOnly -> paints.painter.parts(images.render(app, own, w, h), seeThrough = true,
-                look = com.luncher.domain.apps.TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE))
-            else -> paints.painter.parts(images.render(app, own, w, h))
+                look = com.luncher.domain.apps.TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE), dim = app.customization.image?.dim ?: 0)
+            else -> paints.painter.parts(images.render(app, own, w, h), dim = app.customization.image?.dim ?: 0)
         }
     }
 

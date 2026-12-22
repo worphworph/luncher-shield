@@ -124,6 +124,7 @@ class TilePainter(context: Context) {
         look: TileLook = TileLook(),
         displayWidth: Int = image.width,
         displayHeight: Int = image.height,
+        dim: Int = 0,
     ): TileParts {
         // Frosted is drawn as light glass at rest while the screen has no frost.
         val glass = when {
@@ -132,7 +133,7 @@ class TilePainter(context: Context) {
             look.backdrop == TileBackdrop.NONE -> null
             else -> lightGlass
         }
-        return TileParts(image, seeThrough, if (seeThrough && look.focus == TileFocusShape.SHAPE) shape else null, look.backdrop, glass, displayWidth, displayHeight)
+        return TileParts(image, seeThrough, if (seeThrough && look.focus == TileFocusShape.SHAPE) shape else null, look.backdrop, glass, displayWidth, displayHeight, dim)
     }
 
     /**
@@ -188,7 +189,7 @@ class TilePainter(context: Context) {
         val shadow = parts.shadow
         val frost = frost.takeIf { parts.frosted }
         // At rest nothing goes between the glass and the picture: one pass draws both.
-        val resting = parts.restingWithGlass.takeIf { focus <= 0f && frost == null }
+        val resting = parts.restingWithGlass.takeIf { focus <= 0f && frost == null && parts.dimFilter == null }
         if (frost != null) {
             drawFrost(canvas, frost, radius, focus, x, y, zoom)
         } else if (parts.backdrop != null && resting == null) {
@@ -209,12 +210,14 @@ class TilePainter(context: Context) {
             // The band is a blur's soft edge: laid on a few times, it's as clear as a frame.
             repeat(BAND_COATS) { canvas.drawBitmap(band.image, band.matrix, maskPaint) }
         }
+        imagePaint.colorFilter = parts.dimFilter
         when {
             resting != null -> fill(canvas, resting, radius)
             radius == 0f && image.width == parts.displayWidth && image.height == parts.displayHeight -> canvas.drawBitmap(image, 0f, 0f, imagePaint)
             radius == 0f -> canvas.drawBitmap(image, null, bounds, imagePaint)
             else -> fill(canvas, parts.shader, radius)
         }
+        imagePaint.colorFilter = null
         val frame = when {
             held -> heldFrame
             (focused || (fadeFrame && focus > 0f)) && framed && parts.castsOutlineShadow -> focusFrame
@@ -366,7 +369,9 @@ class TileParts internal constructor(
     restingGlass: Shader?,
     val displayWidth: Int = image.width,
     val displayHeight: Int = image.height,
+    dim: Int = 0,
 ) {
+    internal val dimFilter = graphicDim(dim)
     private val imageScaleX = displayWidth.toFloat() / image.width
     private val imageScaleY = displayHeight.toFloat() / image.height
     internal val shader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {

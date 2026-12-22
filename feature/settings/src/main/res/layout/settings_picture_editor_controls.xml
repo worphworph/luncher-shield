@@ -13,4 +13,9 @@
         android:layout_marginTop="@dimen/settings_screen_gap"
         android:clipChildren="false"
         android:orientation="vertical" />
+    <com.luncher.launcher.settings.GraphicDimSlider
+        android:id="@+id/settings_graphic_dim"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/settings_label_gap" />
 </merge>

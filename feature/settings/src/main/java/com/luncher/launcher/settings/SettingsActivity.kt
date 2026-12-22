@@ -121,7 +121,12 @@ class SettingsActivity : Activity() {
             try {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             } catch (e: ActivityNotFoundException) {
-                Toast.makeText(this, R.string.settings_notifications_unavailable, Toast.LENGTH_LONG).show()
+                val enabled = if (android.os.Build.VERSION.SDK_INT >= 27) {
+                    getSystemService(android.app.NotificationManager::class.java)?.isNotificationListenerAccessGranted(
+                        android.content.ComponentName(packageName, "com.luncher.launcher.home.HomeNotificationListener")
+                    ) == true
+                } else false
+                Toast.makeText(this, if (enabled) R.string.settings_notifications_enabled else R.string.settings_notifications_unavailable, Toast.LENGTH_LONG).show()
             }
         }
         SettingsEntry.Layouts -> showLayouts()
@@ -404,7 +409,7 @@ class SettingsActivity : Activity() {
     private fun currentLayout(): LayoutProfile {
         val geometry = graph.appearanceSettings.read().tileGeometry
         return LayoutProfile(graph.appArrangements.read(), graph.appCustomizations.read().mapValues { (_, c) ->
-            LayoutTile(c.name, c.placement, c.groupMembers, c.focusWallpaper)
+            LayoutTile(c.name, c.placement, c.groupMembers, c.focusWallpaper, c.focusWallpaperDim)
         }, geometry.gapDp, geometry.horizontalAlignment, geometry.appName)
     }
 

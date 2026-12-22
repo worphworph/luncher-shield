@@ -24,6 +24,7 @@ data class TopBarAppearance(
     val clockWeight: ClockWeight = ClockWeight.MEDIUM,
     val dateFont: ClockFont = ClockFont.SANS,
     val dateWeight: ClockWeight = ClockWeight.REGULAR,
+    val logoDim: Int = 0,
 )
 
 /** Date relative to time; INLINE retains its separately selected horizontal order. */

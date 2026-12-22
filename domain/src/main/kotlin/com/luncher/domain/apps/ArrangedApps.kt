@@ -108,7 +108,7 @@ class ArrangedApps internal constructor(
      * everything else as [renamed] keeps it.
      */
     fun withImage(app: HomeApp, image: TileImage?): Map<LaunchableApp, AppCustomization> =
-        changed(app) { it.copy(image = image?.takeIf { it.picture != null || it.useAppIcon }) }
+        changed(app) { it.copy(image = image?.takeIf { it.picture != null || it.useAppIcon || it.dim != 0 }) }
 
     /** Assign or clear a tile's explicit row/size, preserving its other settings. */
     fun withPlacement(app: HomeApp, placement: TilePlacement?): Map<LaunchableApp, AppCustomization> =
@@ -151,8 +151,8 @@ class ArrangedApps internal constructor(
         }
     }
 
-    fun withFocusWallpaper(app: HomeApp, picture: PictureId?): Map<LaunchableApp, AppCustomization> =
-        changed(app) { it.copy(focusWallpaper = picture) }
+    fun withFocusWallpaper(app: HomeApp, picture: PictureId?, dim: Int = 0): Map<LaunchableApp, AppCustomization> =
+        changed(app) { it.copy(focusWallpaper = picture, focusWallpaperDim = if (picture == null) 0 else dim.coerceIn(0, 100)) }
 
     /** A group's tile always includes its own app, and any other installed members, in stored order. */
     fun groupApps(app: HomeApp): List<HomeApp> {
@@ -174,7 +174,7 @@ class ArrangedApps internal constructor(
     fun withoutPictures(deleted: Set<PictureId>): Map<LaunchableApp, AppCustomization>? {
         if (customizations.values.none { it.image?.picture in deleted || it.focusWallpaper in deleted }) return null
         return customizations.mapValues { (_, customization) ->
-            customization.copy(image = customization.image?.takeUnless { it.picture in deleted }, focusWallpaper = customization.focusWallpaper?.takeUnless { it in deleted })
+            customization.copy(image = customization.image?.takeUnless { it.picture in deleted }, focusWallpaper = customization.focusWallpaper?.takeUnless { it in deleted }, focusWallpaperDim = if (customization.focusWallpaper in deleted) 0 else customization.focusWallpaperDim)
         }.filter { (id, value) -> id.isFolder || value != AppCustomization.NONE }
     }
 

@@ -110,6 +110,7 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
     private var madeFrom: Source? = null
     private var parts: TileParts? = null
     private var partsLook: TileLook? = null
+    private var partsDim = 0
 
     /** What's being made in the background, so asking for it again doesn't start again. */
     private var making: TileDrawing? = null
@@ -329,8 +330,9 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
     private fun showParts() {
         val tile = tile ?: return
         val look = if ((madeFrom as? Source.Own)?.banner == Banner.IconOnly) TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE) else choice.look
-        if (parts != null && look == partsLook) return
-        parts = painter.parts(tile.image, tile.seeThrough, tile.shape, look, tileSize.width, tileSize.height)
+        if (parts != null && look == partsLook && partsDim == choice.dim) return
+        parts = painter.parts(tile.image, tile.seeThrough, tile.shape, look, tileSize.width, tileSize.height, choice.dim)
+        partsDim = choice.dim
         partsLook = look
         restyleTiles()
     }

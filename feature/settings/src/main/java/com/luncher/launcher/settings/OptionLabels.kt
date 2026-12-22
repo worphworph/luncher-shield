@@ -135,7 +135,7 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.ThemeMode -> context.getString(mode(AppearanceOption.ThemeMode.get(model)))
         AppearanceOption.BackgroundFit -> context.getString(fit(AppearanceOption.BackgroundFit.get(model)))
         AppearanceOption.BackgroundPosition -> context.getString(position(AppearanceOption.BackgroundPosition.get(model)))
-        AppearanceOption.BackgroundDim -> context.getString(dim(AppearanceOption.BackgroundDim.get(model)))
+        AppearanceOption.BackgroundDim -> AppearanceOption.BackgroundDim.get(model).let { if (it in listOf(0, 20, 40, 60)) context.getString(dim(it)) else "$it%" }
         AppearanceOption.BackgroundBlur -> context.getString(blur(AppearanceOption.BackgroundBlur.get(model)))
     }
 

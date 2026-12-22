@@ -16,6 +16,7 @@ data class AppCustomization(
     val placement: TilePlacement? = null,
     /** Optional picture from the library displayed while this tile is focused. */
     val focusWallpaper: com.luncher.domain.pictures.PictureId? = null,
+    val focusWallpaperDim: Int = 0,
 ) {
     companion object {
         /** Nothing set: the app as the device reports it. */

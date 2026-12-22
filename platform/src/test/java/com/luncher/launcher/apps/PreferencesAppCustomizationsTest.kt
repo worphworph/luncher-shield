@@ -52,6 +52,17 @@ class PreferencesAppCustomizationsTest {
     )
 
     @Test
+    fun `independent banner and focus wallpaper dim survive restart including native icon`() {
+        val changed = mapOf(
+            movies to AppCustomization(image = TileImage(null, useAppIcon = true, dim = 35), focusWallpaper = PictureId("wall"), focusWallpaperDim = 72),
+            music to AppCustomization(image = beach.copy(dim = 17)),
+            news to AppCustomization(image = TileImage(null, dim = 85)),
+        )
+        PreferencesAppCustomizations(context).save(changed)
+        assertEquals(changed, PreferencesAppCustomizations(context).read())
+    }
+
+    @Test
     fun `keeps custom row and group through a new preferences reader`() {
         val changed = mapOf(movies to AppCustomization(name = "Cinema", image = beach,
             groupMembers = listOf(news, music), placement = TilePlacement(2, 240, 120, 150, rowAppName = com.luncher.domain.appearance.AppName.ALWAYS, centerSection = true, sectionAlignment = com.luncher.domain.appearance.VerticalAlignment.TOP)))

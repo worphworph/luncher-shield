@@ -41,7 +41,7 @@ class PreferencesLayoutProfiles(private val context: Context) : LayoutProfiles {
             tiles.put(id(app), JSONObject().apply {
                 tile.name?.let { put("name", it) }
                 put("group", ids(tile.groupMembers))
-                tile.focusWallpaper?.let { put("focusWallpaper", it.value) }
+                tile.focusWallpaper?.let { put("focusWallpaper", it.value); if (tile.focusWallpaperDim != 0) put("focusWallpaperDim", tile.focusWallpaperDim) }
                 tile.placement?.let { p -> put("placement", JSONObject().put("row", p.row).put("width", p.widthDp)
                     .put("height", p.heightDp).put("rowHeight", p.rowHeightDp).put("before", p.beforeDp)
                     .put("after", p.afterDp).put("rowTop", p.rowTopDp).put("rowBottom", p.rowBottomDp).put("rowLeft", p.rowLeftDp).put("rowAppName", p.rowAppName?.name).put("centerSection", p.centerSection).put("sectionAlignment", p.sectionAlignment.name)) }
@@ -60,7 +60,7 @@ class PreferencesLayoutProfiles(private val context: Context) : LayoutProfiles {
         val result = tiles.keys().asSequence().associate { key ->
             val data = tiles.getJSONObject(key)
             val p = data.optJSONObject("placement")?.let { TilePlacement(it.getInt("row"), it.getInt("width"), it.getInt("height"), it.getInt("rowHeight"), it.optInt("before"), it.optInt("after"), it.optInt("rowTop"), it.optInt("rowBottom"), it.optInt("rowLeft"), AppName.entries.firstOrNull { value -> value.name == it.optString("rowAppName") }, it.optBoolean("centerSection", false), com.luncher.domain.appearance.VerticalAlignment.entries.firstOrNull { value -> value.name == it.optString("sectionAlignment") } ?: com.luncher.domain.appearance.VerticalAlignment.CENTER) }
-            app(key) to LayoutTile(data.opt("name") as? String, p, data.getJSONArray("group").apps(), (data.opt("focusWallpaper") as? String)?.let(::PictureId))
+            app(key) to LayoutTile(data.opt("name") as? String, p, data.getJSONArray("group").apps(), (data.opt("focusWallpaper") as? String)?.let(::PictureId), data.optInt("focusWallpaperDim").coerceIn(0, 100))
         }
         return LayoutProfile(AppArrangement(json.optJSONArray("order")?.apps(), json.getJSONArray("hidden").apps()), result,
             json.getInt("gap").coerceIn(0, 96), HorizontalAlignment.valueOf(json.getString("alignment")), AppName.valueOf(json.getString("appName")))

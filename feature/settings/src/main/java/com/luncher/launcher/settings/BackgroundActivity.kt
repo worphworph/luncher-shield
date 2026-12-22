@@ -152,6 +152,7 @@ class BackgroundActivity : Activity() {
             { draft.context },
             { theme.roles },
         ) { changed -> setDraft(changed.background) }
+        findViewById<GraphicDimSlider>(R.id.settings_graphic_dim).changed = { setDraft(draft.value.copy(dim = it)) }
         save = findViewById(R.id.settings_picture_editor_save)
         save.setOnClickListener { save() }
         deleteAll = findViewById(R.id.settings_picture_editor_delete_all)
@@ -258,6 +259,10 @@ class BackgroundActivity : Activity() {
     /** The draft as the options, the preview and the check beside its picture show it; Delete all dimmed without pictures. */
     private fun show() {
         options.show()
+        findViewById<GraphicDimSlider>(R.id.settings_graphic_dim).apply {
+            visibility = if (draft.value.picture != null) View.VISIBLE else View.GONE
+            show(draft.value.dim)
+        }
         preview.appearance = appearance()
         list.markChosen(draft.value.picture)
         val any = library.pictures.isNotEmpty()

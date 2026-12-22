@@ -86,7 +86,10 @@ class HomeActivity : Activity() {
     private lateinit var move: MoveMode
     private lateinit var wallpaper: HomeWallpaper
     private val focusChange = ViewTreeObserver.OnGlobalFocusChangeListener { _, next ->
-        if (next != null) wallpaper.focus((next as? AppTileView)?.app?.customization?.focusWallpaper)
+        if (next != null) {
+            val customization = (next as? AppTileView)?.app?.customization
+            wallpaper.focus(customization?.focusWallpaper, customization?.focusWallpaperDim ?: 0)
+        }
     }
     private lateinit var working: HomeWorking
 
@@ -291,6 +294,7 @@ class HomeActivity : Activity() {
     }
 
     private fun showLogo(bar: com.luncher.domain.appearance.TopBarAppearance) {
+        findViewById<ImageView>(R.id.home_logo).colorFilter = com.luncher.launcher.ui.graphicDim(bar.logoDim)
         val picture = graph.focusPictures?.read()?.firstOrNull { it.id == bar.logoPicture }
         val images = graph.logoImages
         val loader = logoLoader

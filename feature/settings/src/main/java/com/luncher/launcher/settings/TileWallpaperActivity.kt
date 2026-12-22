@@ -57,6 +57,8 @@ class TileWallpaperActivity : Activity() {
     private var generation = 0
     private var importing: Cancellable? = null
     private var working: AlertDialog? = null
+    private var dimDialog: AlertDialog? = null
+    private var dimRequest: LatestRequest? = null
     private val requests = mutableMapOf<View, LatestRequest>()
     private val width by lazy { resources.getDimensionPixelSize(R.dimen.settings_pictures_thumbnail_width) }
     private val height by lazy { resources.getDimensionPixelSize(R.dimen.settings_pictures_thumbnail_height) }
@@ -139,6 +141,9 @@ class TileWallpaperActivity : Activity() {
         importing = null
         working?.dismiss()
         working = null
+        dimRequest?.stop()
+        dimDialog?.dismiss()
+        dimDialog = null
         if (::list.isInitialized) {
             theme.stop()
             graph.folderPictures.forgetPreviews()
@@ -149,24 +154,66 @@ class TileWallpaperActivity : Activity() {
     private fun arranged() = homeApps(graph.installedApps.tvApps(), packageName,
         graph.appArrangements.read(), graph.appCustomizations.read(), Locale.getDefault())
 
-    private fun save(id: PictureId?) {
+    private fun save(id: PictureId?, dim: Int = 0) {
         if (logoMode) {
             val settings = graph.appearanceSettings
             val appearance = settings.read()
-            settings.write(appearance.copy(topBar = appearance.topBar.copy(logoPicture = id)))
+            settings.write(appearance.copy(topBar = appearance.topBar.copy(logoPicture = id, logoDim = if (id == null) 0 else dim)))
             return finish()
         }
         val latest = arranged()
         val app = (latest.shown + latest.hidden).firstOrNull { it.launchable == launchable } ?: return finish()
-        graph.appCustomizations.save(latest.withFocusWallpaper(app, id))
+        graph.appCustomizations.save(latest.withFocusWallpaper(app, id, dim))
         finish()
+    }
+
+    private fun editDim(id: PictureId) {
+        val picture = graph.pictures.read().firstOrNull { it.id == id } ?: return
+        val current = if (logoMode) graph.appearanceSettings.read().topBar.let { if (it.logoPicture == id) it.logoDim else 0 }
+            else graph.appCustomizations.read()[launchable]?.let { if (it.focusWallpaper == id) it.focusWallpaperDim else 0 } ?: 0
+        val density = resources.displayMetrics.density
+        val preview = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
+        val slider = GraphicDimSlider(this).apply {
+            show(current)
+            changed = { value -> preview.colorFilter = com.luncher.launcher.ui.graphicDim(value) }
+        }
+        preview.colorFilter = com.luncher.launcher.ui.graphicDim(current)
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (16 * density).toInt()
+            setPadding(pad, pad, pad, pad)
+            addView(preview, LinearLayout.LayoutParams(-1, (160 * density).toInt()))
+            addView(slider, LinearLayout.LayoutParams(-1, -2))
+        }
+        val dialog = AlertDialog.Builder(this).setTitle(picture.name).setView(content)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ -> save(id, slider.value) }.create()
+        dimDialog = dialog
+        val request = LatestRequest(graph.jobs, JobPriority.PICTURE_SCREENS) { main.post(it) }
+        dimRequest = request
+        dialog.setOnDismissListener {
+            request.stop()
+            if (dimDialog === dialog) dimDialog = null
+            if (dimRequest === request) dimRequest = null
+        }
+        dialog.show()
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+        val screenRatio = resources.displayMetrics.widthPixels.toFloat() / resources.displayMetrics.heightPixels.coerceAtLeast(1)
+        val ratio = if (logoMode) picture.width.toFloat() / picture.height.coerceAtLeast(1) else screenRatio
+        val (w, h) = if (ratio >= 1f) 640 to (640 / ratio).toInt().coerceAtLeast(1) else (640 * ratio).toInt().coerceAtLeast(1) to 640
+        request.load({ stopped -> graph.thumbnails.render(id, w, h, PictureStyle(), stopped) }) { bitmap ->
+            if (dimDialog === dialog && dialog.isShowing) {
+                preview.setImageBitmap(bitmap)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = bitmap != null
+            }
+        }
     }
 
     private fun choose(entry: Entry) {
         if (importing != null) return
         when (entry) {
             Entry.Default -> save(null)
-            is Entry.Library -> save(entry.picture.id)
+            is Entry.Library -> editDim(entry.picture.id)
             is Entry.Folder -> {
                 requests.values.forEach { it.stop() }
                 requests.clear()
@@ -182,9 +229,9 @@ class TileWallpaperActivity : Activity() {
                     working = null
                     if (!active) return@add
                     when (result) {
-                        is ImportResult.Added -> save(result.picture.id)
-                        is ImportResult.AlreadyThere -> save(result.picture.id)
-                        is ImportResult.SameFile -> save(result.picture.id)
+                        is ImportResult.Added -> editDim(result.picture.id)
+                        is ImportResult.AlreadyThere -> editDim(result.picture.id)
+                        is ImportResult.SameFile -> editDim(result.picture.id)
                         else -> {
                             AlertDialog.Builder(this).setTitle(notAddedTitle(result))
                                 .setMessage(whyNotAdded(result)).setPositiveButton(android.R.string.ok, null).show()

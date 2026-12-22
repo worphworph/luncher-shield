@@ -47,13 +47,24 @@ class OptimizedWallpaperImages(context: Context, externalSources: ExternalOrigin
     }
 
     override fun render(picture: PictureId, width: Int, height: Int, style: PictureStyle, stopped: () -> Boolean): Bitmap? {
+        if (style.dim > 0 && style.copy(dim = 0) == PictureStyle()) {
+            val plain = render(picture, width, height, PictureStyle(), stopped) ?: return null
+            if (stopped()) { plain.recycle(); return null }
+            val image = if (plain.isMutable) plain else {
+                val copy = plain.copy(Bitmap.Config.ARGB_8888, true)
+                plain.recycle()
+                copy ?: return null
+            }
+            PictureFiles.dim(image, style.dim)
+            return image
+        }
         if (style != PictureStyle() || !picture.value.matches(Regex("[a-zA-Z0-9_-]+"))) {
             return originals.render(picture, width, height, style, stopped)
         }
         if (stopped()) return null
         val file = File(directory, "${picture.value}-${width}x${height}.png")
         if (file.isFile) {
-            val image = BitmapFactory.decodeFile(file.path)
+            val image = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inMutable = true })
             if (image != null && image.width == width && image.height == height) {
                 if (stopped()) { image.recycle(); return null }
                 file.setLastModified(System.currentTimeMillis())

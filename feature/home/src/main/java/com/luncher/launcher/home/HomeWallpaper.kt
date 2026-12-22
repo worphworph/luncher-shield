@@ -38,7 +38,7 @@ internal class HomeWallpaper(
     private val onFrost: (TileFrost?) -> Unit,
 ) {
     private data class FocusFrame(val image: Bitmap, val frost: Bitmap?)
-    private data class FocusKey(val picture: PictureId, val width: Int, val height: Int)
+    private data class FocusKey(val picture: PictureId, val width: Int, val height: Int, val dim: Int)
     // Reuse the two most recent distinct pictures, independent of how many tiles name them.
     private val recent = com.luncher.domain.pictures.RecentImages<FocusKey, FocusFrame>(2)
     private var baseBackground: Background? = null
@@ -47,6 +47,7 @@ internal class HomeWallpaper(
     private val loader = focusJobs?.let { LatestRequest(it, JobPriority.PICTURE_SCREENS) { action -> handler.post(action) } }
     private var pending: Runnable? = null
     private var focused: PictureId? = null
+    private var focusedDim = 0
     private var visible = false
     private var quality = WallpaperQuality.FULL_HD
     private var baseImage: Bitmap? = null
@@ -70,6 +71,7 @@ internal class HomeWallpaper(
         wallpaper.removeListener(follow)
         cancelPending()
         focused = null
+        focusedDim = 0
         foreground = null
         recent.clear()
         display(baseImage, baseFrost, animate = false)
@@ -87,14 +89,15 @@ internal class HomeWallpaper(
         if ((changed || backgroundChanged) && focused != null) {
             val picture = focused
             focused = null
-            focus(picture)
+            focus(picture, focusedDim)
         }
     }
 
     /** Debounce rapid moves; share the bounded recent cache across tiles by picture identity. */
-    fun focus(picture: PictureId?) {
-        if (!visible || focused == picture) return
+    fun focus(picture: PictureId?, dim: Int = 0) {
+        if (!visible || (focused == picture && focusedDim == dim)) return
         focused = picture
+        focusedDim = dim
         cancelPending()
         if (picture == null || loader == null || focusImages == null) {
             foreground = null
@@ -102,14 +105,14 @@ internal class HomeWallpaper(
             return
         }
         val base = baseBackground
-        if (base != null && base.picture == picture && base.style == PictureStyle() && baseImage != null) {
+        if (base != null && base.picture == picture && base.style == PictureStyle(dim = dim) && baseImage != null) {
             foreground = null
             display(baseImage, baseFrost, animate = true)
             return
         }
         val screen = activity.screenSize()
         val (width,height) = quality.size(screen.width, screen.height)
-        val key = FocusKey(picture, width, height)
+        val key = FocusKey(picture, width, height, dim)
         recent[key]?.let {
             foreground = it
             display(it.image, it.frost, animate = true)
@@ -117,13 +120,13 @@ internal class HomeWallpaper(
         }
         pending = Runnable {
             loader.load({ stopped ->
-                val image = focusImages.render(picture, width, height, PictureStyle(), stopped)
+                val image = focusImages.render(picture, width, height, PictureStyle(dim = dim), stopped)
                 if (image == null) null else if (stopped()) { image.recycle(); null } else {
                     val result = FocusFrame(image, focusFrost?.frost(image))
                     if (stopped()) { discard(result); null } else result
                 }
             }, { result -> discard(result) }) { result ->
-                if (!visible || focused != picture) { discard(result); return@load }
+                if (!visible || focused != picture || focusedDim != dim) { discard(result); return@load }
                 if (result != null) {
                     recent[key] = result
                 }
@@ -151,7 +154,7 @@ internal class HomeWallpaper(
         baseImage = ready?.image
         baseFrost = ready?.frost
         val base = baseBackground
-        if (ready != null && focused != null && base != null && base.picture == focused && base.style == PictureStyle()) {
+        if (ready != null && focused != null && base != null && base.picture == focused && base.style == PictureStyle(dim = focusedDim)) {
             cancelPending()
             foreground = null
             display(baseImage, baseFrost, animate = false)

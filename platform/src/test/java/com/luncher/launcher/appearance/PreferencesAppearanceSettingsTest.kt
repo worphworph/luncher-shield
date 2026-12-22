@@ -99,6 +99,15 @@ class PreferencesAppearanceSettingsTest {
     }
 
     @Test
+    fun `fine darkening and independent logo darkening survive a new reader`() {
+        val settings = PreferencesAppearanceSettings(context)
+        val value = changed.copy(background = changed.background.copy(dim = 73),
+            topBar = changed.topBar.copy(logoPicture = PictureId("logo"), logoDim = 28))
+        settings.write(value)
+        assertEquals(value, PreferencesAppearanceSettings(context).read())
+    }
+
+    @Test
     fun `reads the stored format`() {
         store(stored)
 
@@ -245,7 +254,7 @@ class PreferencesAppearanceSettingsTest {
             Triple("clock_side", "right", AppearanceOption.ClockSide),   // names are exact
             Triple("time_side", "1", AppearanceOption.TimeSide),         // a position, never stored
             Triple("show_date", "hidden", AppearanceOption.ShowDate),
-            Triple("background_dim", "25", AppearanceOption.BackgroundDim),
+            Triple("background_dim", "101", AppearanceOption.BackgroundDim),
             Triple("background_blur", "HEAVY", AppearanceOption.BackgroundBlur),
             Triple("theme_accent", "RED", AppearanceOption.AccentColor),
             Triple("theme_mode", "dark", AppearanceOption.ThemeMode),   // names are exact

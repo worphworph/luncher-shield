@@ -17,6 +17,13 @@ class TileImageTest {
     private val alps = PictureId("alps")
 
     @Test
+    fun `dim counts for both opaque and native tile graphics`() {
+        assertEquals(73, TileImage(beach, dim = 73).counted(TileImageContext.UNKNOWN).dim)
+        assertEquals(25, TileImage(null, dim = 25).counted(TileImageContext.UNKNOWN).dim)
+        assertEquals(100, TileImage(null, useAppIcon = true, dim = 100).counted(TileImageContext.UNKNOWN).dim)
+    }
+
+    @Test
     fun `another picture starts in the middle, its fit kept, the stored one comes back as stored`() {
         val stored = TileImage(beach, Framing(Fit.FILL, PicturePosition.TOP))
         val draft = TileImage(null, Framing(Fit.STRETCH))

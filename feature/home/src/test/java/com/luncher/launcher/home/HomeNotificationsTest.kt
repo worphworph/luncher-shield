@@ -1,8 +1,10 @@
 package com.luncher.launcher.home
 
+import android.app.Notification
 import android.view.View
 import com.luncher.launcher.testing.TV_1080P
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -17,6 +19,13 @@ import org.robolectric.shadows.ShadowAlertDialog
 @Config(qualifiers = TV_1080P)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class HomeNotificationsTest {
+    @Test fun `background service status is hidden but ongoing system alerts remain`() {
+        val serviceStatus = Notification.FLAG_FOREGROUND_SERVICE or Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR
+        assertFalse(showNotificationFlags(serviceStatus))
+        assertTrue(showNotificationFlags(Notification.FLAG_ONGOING_EVENT or Notification.FLAG_NO_CLEAR))
+        assertTrue(showNotificationFlags(0))
+    }
+
     @Test fun `envelope follows active notifications rather than reading them`() {
         val application = RuntimeEnvironment.getApplication() as HomeTestApplication
         application.graph = TestHomeGraph(application)

@@ -40,7 +40,9 @@ class HomeNotificationListener : NotificationListenerService() {
 
     @Suppress("DEPRECATION")
     private fun entries(): List<HomeNotification> = try {
-        activeNotifications.orEmpty().sortedByDescending { it.postTime }.map { sbn ->
+        activeNotifications.orEmpty()
+            .filter { showNotificationFlags(it.notification.flags) }
+            .sortedByDescending { it.postTime }.map { sbn ->
             val extras = sbn.notification.extras
             val app = try {
                 packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
@@ -93,3 +95,8 @@ internal object HomeNotifications {
     fun removeListener(listener: () -> Unit) { listeners.remove(listener) }
     private fun notifyListeners() = listeners.toList().forEach { it() }
 }
+
+/** Service status is not an alert. Ongoing alerts without a foreground-service flag (for
+ * example a low remote battery or a pending system update) remain visible until Android removes them. */
+internal fun showNotificationFlags(flags: Int): Boolean =
+    flags and Notification.FLAG_FOREGROUND_SERVICE == 0 || flags and Notification.FLAG_ONGOING_EVENT == 0

@@ -168,6 +168,7 @@ class TileBannerActivity : Activity() {
             { draft.context },
             { theme.roles },
         ) { changed -> setDraft(changed) }
+        findViewById<GraphicDimSlider>(R.id.settings_graphic_dim).changed = { setDraft(draft.value.copy(dim = it)) }
         save = findViewById(R.id.settings_picture_editor_save)
         save.setOnClickListener { save() }
         deleteAll = findViewById(R.id.settings_picture_editor_delete_all)
@@ -298,6 +299,7 @@ class TileBannerActivity : Activity() {
     /** The draft as the options, the preview and the check beside its picture show it; the app's name; Delete all dimmed without pictures. */
     private fun show() {
         options.show()
+        findViewById<GraphicDimSlider>(R.id.settings_graphic_dim).show(draft.value.dim)
         preview.show(app, draft.value)
         name.text = app.name
         val resolution = findViewById<TextView>(R.id.settings_tile_banner_resolution)
@@ -389,6 +391,7 @@ class TileBannerActivity : Activity() {
         override fun write(draft: TileImage, state: Bundle) {
             state.putChoice(draft)
             state.putBoolean("draft_app_icon", draft.useAppIcon)
+            state.putInt("draft_dim", draft.dim)
             state.putString(BACKDROP, draft.look.backdrop.name)
             state.putString(FOCUS, draft.look.focus.name)
         }
@@ -397,7 +400,7 @@ class TileBannerActivity : Activity() {
             val framing = state.choiceFraming() ?: return null
             val backdrop = enumIn<TileBackdrop>(state.getString(BACKDROP)) ?: return null
             val focus = enumIn<TileFocusShape>(state.getString(FOCUS)) ?: return null
-            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"))
+            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100))
         }
     }
 

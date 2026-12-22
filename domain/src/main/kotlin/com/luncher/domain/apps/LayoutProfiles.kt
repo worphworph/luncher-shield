@@ -5,7 +5,7 @@ import com.luncher.domain.appearance.HorizontalAlignment
 import java.io.InputStream
 
 /** Portable arrangement and tile geometry; image files themselves remain in the picture library. */
-data class LayoutTile(val name: String?, val placement: TilePlacement?, val groupMembers: List<LaunchableApp>, val focusWallpaper: com.luncher.domain.pictures.PictureId? = null)
+data class LayoutTile(val name: String?, val placement: TilePlacement?, val groupMembers: List<LaunchableApp>, val focusWallpaper: com.luncher.domain.pictures.PictureId? = null, val focusWallpaperDim: Int = 0)
 
 data class LayoutProfile(
     val arrangement: AppArrangement,
@@ -18,7 +18,7 @@ data class LayoutProfile(
     fun applyTo(current: Map<LaunchableApp, AppCustomization>): Map<LaunchableApp, AppCustomization> =
         (current.keys + tiles.keys).filter { !it.isFolder || it in tiles }.associateWith { app ->
             val tile = tiles[app]
-            (current[app] ?: AppCustomization.NONE).copy(name = tile?.name, placement = tile?.placement, groupMembers = tile?.groupMembers.orEmpty(), focusWallpaper = tile?.focusWallpaper)
+            (current[app] ?: AppCustomization.NONE).copy(name = tile?.name, placement = tile?.placement, groupMembers = tile?.groupMembers.orEmpty(), focusWallpaper = tile?.focusWallpaper, focusWallpaperDim = tile?.focusWallpaperDim ?: 0)
         }.filter { (id, value) -> id.isFolder || value != AppCustomization.NONE }
 }
 
