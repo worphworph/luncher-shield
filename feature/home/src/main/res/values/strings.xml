@@ -78,4 +78,10 @@
     <string name="home_vpn_unknown">VPN status unknown</string>
     <string name="home_tile_wallpaper">Tile wallpaper</string>
     <string name="home_tile_wallpaper_default">Default wallpaper</string>
+    <string name="home_placement_tile_before">Tile left gap: %1$d dp</string>
+    <string name="home_placement_tile_after">Tile right gap: %1$d dp</string>
+    <string name="home_placement_row_top">Row top gap: %1$d dp</string>
+    <string name="home_placement_row_bottom">Row bottom gap: %1$d dp</string>
+    <string name="home_placement_row_left">Row left margin: %1$d dp</string>
+    <string name="home_placement_gap">Extra space (dp)</string>
 </resources>

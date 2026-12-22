@@ -4,10 +4,10 @@ package com.luncher.domain.apps
 data class TilePlacement(
     val row: Int, val widthDp: Int, val heightDp: Int, val rowHeightDp: Int = heightDp,
     val beforeDp: Int = 0, val afterDp: Int = 0,
-    val rowTopDp: Int = 0, val rowBottomDp: Int = 0,
+    val rowTopDp: Int = 0, val rowBottomDp: Int = 0, val rowLeftDp: Int = 0,
 ) {
     init {
         require(row in 1..99 && widthDp in 48..800 && heightDp in 32..450 && rowHeightDp in 32..600)
-        require(listOf(beforeDp, afterDp, rowTopDp, rowBottomDp).all { it in 0..400 })
+        require(listOf(beforeDp, afterDp, rowTopDp, rowBottomDp, rowLeftDp).all { it in 0..400 })
     }
 }

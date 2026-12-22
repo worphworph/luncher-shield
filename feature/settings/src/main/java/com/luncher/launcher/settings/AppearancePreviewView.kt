@@ -23,6 +23,7 @@ import com.luncher.domain.jobs.LatestRequest
 import com.luncher.domain.layout.TileLayouts
 import com.luncher.domain.layout.TopBarItem
 import com.luncher.domain.layout.topBarLayout
+import com.luncher.domain.appearance.DatePlacement
 import com.luncher.domain.pictures.PictureImages
 import com.luncher.domain.wallpaper.Wallpaper
 import com.luncher.domain.wallpaper.WallpaperDrawing
@@ -85,7 +86,7 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
             if (value.tileGeometry != old.tileGeometry) placeTiles()
             // The radius depends on the tiles' height too, at most half of it.
             if (value.tileStyle != old.tileStyle || value.tileGeometry != old.tileGeometry) styleTiles()
-            if (value.topBar != old.topBar) placeBar()
+            if (value.topBar != old.topBar) { placeBar(); placeTiles(); styleTiles() }
             if (value.background != old.background) loadWallpaper()
             // The accent's, as the home screen frames its focused tile; the mode isn't the home screen's.
             if (value.theme.accent != old.theme.accent) focusPaint.color = colorRoles(value.theme).homeAccent
@@ -165,7 +166,14 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
 
     /** The sample screen's height in dp, for its width: the TV's shape. */
     private val screenHeight = context.screenSize().heightAt(SCREEN_WIDTH)
-    private val tilesHeight = screenHeight - TILES_TOP - PADDING_BOTTOM
+    private val barExtra: Int get() {
+        val b = appearance.topBar
+        val time = TIME_HEIGHT * b.timeScale / 100
+        val date = DATE_HEIGHT * b.dateScale / 100
+        val height = if (b.datePlacement != DatePlacement.INLINE && b.showTime && b.showDate) time + date + ITEM_GAP / 2 else maxOf(time, date)
+        return maxOf(height - BASELINE, BAR_HEIGHT * b.iconScale / 100 - BAR_HEIGHT, 0)
+    }
+    private val tilesHeight get() = (screenHeight - TILES_TOP - barExtra - PADDING_BOTTOM).coerceAtLeast(1)
 
     /** The home screen's padding at the sides, in dp, as it has it (:ui's), and the tiles' width between. */
     private val paddingHorizontal = resources.getDimension(UiR.dimen.screen_padding_horizontal) / resources.displayMetrics.density
@@ -321,7 +329,7 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
         val grid = layouts.tiles(TILES, (tilesWidth * scale).roundToInt(), (tilesHeight * scale).roundToInt())
         tileHeight = grid.tileHeight
         val left = screen.left + paddingHorizontal * scale
-        val top = screen.top + TILES_TOP * scale
+        val top = screen.top + (TILES_TOP + barExtra) * scale
         for (i in tiles.indices) {
             val x = left + grid.left(i)
             val y = top + grid.top(i)
@@ -370,29 +378,48 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
         date.setEmpty()
         gear.setEmpty()
         val layout = topBarLayout(appearance.topBar)
-        var x = paddingHorizontal
-        for (item in layout.left) {
-            place(item, x)
-            x += width(item) + ITEM_GAP
+        val clock = appearance.topBar
+        val column = clock.datePlacement != DatePlacement.INLINE && clock.showTime && clock.showDate
+        fun groupWidth(items: List<TopBarItem>): Int =
+            if (column && TopBarItem.SETTINGS !in items) items.maxOfOrNull(::width) ?: 0
+            else items.sumOf(::width) + ITEM_GAP * (items.size - 1).coerceAtLeast(0)
+        fun group(items: List<TopBarItem>, x: Float) {
+            if (column && TopBarItem.SETTINGS !in items) {
+                var y = PADDING_TOP.toFloat()
+                for (item in items) {
+                    val h = itemHeight(item)
+                    val w = width(item)
+                    block(if (item == TopBarItem.TIME) time else date, x + (groupWidth(items) - w) / 2f, y, w, h)
+                    y += h + ITEM_GAP / 2
+                }
+            } else {
+                var left = x
+                for (item in items) {
+                    place(item, left)
+                    left += width(item) + ITEM_GAP
+                }
+            }
         }
-        x = SCREEN_WIDTH - paddingHorizontal
-        for (i in layout.right.indices.reversed()) {
-            val item = layout.right[i]
-            x -= width(item)
-            place(item, x)
-            x -= ITEM_GAP
-        }
+        group(layout.left, paddingHorizontal)
+        group(layout.right, SCREEN_WIDTH - paddingHorizontal - groupWidth(layout.right))
+        group(layout.center, (SCREEN_WIDTH - groupWidth(layout.center)) / 2f)
     }
 
-    /** Places [item]'s block at [x] sample dp from the screen's left. */
+    private fun itemHeight(item: TopBarItem): Int = when (item) {
+        TopBarItem.TIME -> TIME_HEIGHT * appearance.topBar.timeScale / 100
+        TopBarItem.DATE -> DATE_HEIGHT * appearance.topBar.dateScale / 100
+        TopBarItem.SETTINGS -> GEAR * appearance.topBar.iconScale / 100
+    }
+
     private fun place(item: TopBarItem, x: Float) {
-        val baseline = (PADDING_TOP + BASELINE).toFloat()
+        val baseline = (PADDING_TOP + BASELINE + barExtra).toFloat()
         when (item) {
-            TopBarItem.TIME -> block(time, x, baseline - TIME_HEIGHT, TIME_WIDTH, TIME_HEIGHT)
-            TopBarItem.DATE -> block(date, x, baseline - DATE_HEIGHT, DATE_WIDTH, DATE_HEIGHT)
+            TopBarItem.TIME -> block(time, x, baseline - itemHeight(item), width(item), itemHeight(item))
+            TopBarItem.DATE -> block(date, x, baseline - itemHeight(item), width(item), itemHeight(item))
             TopBarItem.SETTINGS -> {
-                val inset = (BAR_HEIGHT - GEAR) / 2f
-                block(gear, x + inset, PADDING_TOP + inset, GEAR, GEAR)
+                val size = itemHeight(item)
+                val inset = (BAR_HEIGHT + barExtra - size) / 2f
+                block(gear, x + (width(item) - size) / 2f, PADDING_TOP + inset, size, size)
             }
         }
     }
@@ -404,9 +431,9 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
     }
 
     private fun width(item: TopBarItem): Int = when (item) {
-        TopBarItem.TIME -> TIME_WIDTH
-        TopBarItem.DATE -> DATE_WIDTH
-        TopBarItem.SETTINGS -> BAR_HEIGHT
+        TopBarItem.TIME -> TIME_WIDTH * appearance.topBar.timeScale / 100
+        TopBarItem.DATE -> DATE_WIDTH * appearance.topBar.dateScale / 100
+        TopBarItem.SETTINGS -> BAR_HEIGHT * appearance.topBar.iconScale / 100
     }
 
     // The sample screen, in dp: about the home screen's paddings and sizes (feature/home's dimens);

@@ -415,4 +415,14 @@
     <string name="settings_layout_empty">No saved layouts</string>
     <string name="settings_layout_exported">Layout exported</string>
     <string name="settings_layout_error">Could not read or write the selected layout.</string>
+    <string name="settings_tile_wallpaper_title">Tile wallpaper</string>
+    <string name="settings_tile_wallpaper_default">Default wallpaper</string>
+    <string name="settings_appearance_time_scale">Time size</string>
+    <string name="settings_appearance_date_scale">Date size</string>
+    <string name="settings_appearance_date_position">Date position</string>
+    <string name="settings_appearance_clock_scale">%1$d%%</string>
+    <string name="settings_appearance_date_inline">Beside time</string>
+    <string name="settings_appearance_date_above">Above time</string>
+    <string name="settings_appearance_date_below">Below time</string>
+    <string name="settings_appearance_icon_scale">Settings and VPN icon size</string>
 </resources>

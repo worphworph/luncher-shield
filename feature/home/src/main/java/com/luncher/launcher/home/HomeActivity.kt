@@ -32,6 +32,7 @@ import com.luncher.domain.apps.homeApps
 import com.luncher.launcher.settings.R as SettingsR
 import com.luncher.launcher.settings.SettingsActivity
 import com.luncher.launcher.settings.TileBannerActivity
+import com.luncher.launcher.settings.TileWallpaperActivity
 import com.luncher.launcher.ui.Handover
 import com.luncher.launcher.ui.DialogButton
 import com.luncher.launcher.ui.NameDialog
@@ -320,7 +321,10 @@ class HomeActivity : Activity() {
                 startActivity(TileBannerActivity.intent(this, tile.app.launchable, tiles.placeOf(tile)))
                 true
             }
-            AppAction.TileWallpaper -> chooseTileWallpaper(tile.app)
+            AppAction.TileWallpaper -> Handover.toScreen {
+                startActivity(TileWallpaperActivity.intent(this, tile.app.launchable))
+                true
+            }
             AppAction.Placement -> editPlacement(tile.app)
             AppAction.Group -> editGroup(tile.app)
             AppAction.Info -> Handover.toScreen { openAppInfo(tile.app) }
@@ -432,22 +436,6 @@ class HomeActivity : Activity() {
         empty.visibility = View.VISIBLE
     }
 
-    private fun chooseTileWallpaper(app: HomeApp) {
-        val pictures = graph.focusPictures?.read().orEmpty().sortedBy { it.name.lowercase() }
-        val names = arrayOf(getString(R.string.home_tile_wallpaper_default)) + pictures.map { it.name }.toTypedArray()
-        val selected = pictures.indexOfFirst { it.id == app.customization.focusWallpaper } + 1
-        groupDialog?.dismiss()
-        groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_tile_wallpaper)
-            .setSingleChoiceItems(names, selected) { dialog, choice ->
-                val latest = arranged ?: return@setSingleChoiceItems
-                val current = latest.shown.firstOrNull { it.launchable == app.launchable } ?: return@setSingleChoiceItems
-                val picture = if (choice == 0) null else pictures[choice - 1].id
-                customizations.save(latest.withFocusWallpaper(current, picture))
-                wallpaper.focus(picture)
-                dialog.dismiss()
-            }.setNegativeButton(android.R.string.cancel, null).create().also { it.show() }
-    }
-
     /** Explicit row assignment and dimensions, edited with the remote without typing. */
     private fun editPlacement(app: HomeApp) {
         val current = arranged ?: return
@@ -462,6 +450,11 @@ class HomeActivity : Activity() {
             getString(R.string.home_placement_reset),
             getString(R.string.home_placement_row_up),
             getString(R.string.home_placement_row_down),
+            getString(R.string.home_placement_tile_before, placement.beforeDp),
+            getString(R.string.home_placement_tile_after, placement.afterDp),
+            getString(R.string.home_placement_row_top, placement.rowTopDp),
+            getString(R.string.home_placement_row_bottom, placement.rowBottomDp),
+            getString(R.string.home_placement_row_left, placement.rowLeftDp),
         )
         groupDialog?.dismiss()
         groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_menu_placement)
@@ -470,7 +463,12 @@ class HomeActivity : Activity() {
                     0 -> {
                         val max = current.shown.maxOfOrNull { it.customization.placement?.row ?: 0 } ?: 0
                         choosePlacement(R.string.home_placement_choose_row, (1..(max + 1).coerceIn(1, 99)).toList(), placement.row) {
-                            savePlacement(app, placement.copy(row = it))
+                            val target = current.shown.firstOrNull { other -> other.customization.placement?.row == it }
+                                ?.customization?.placement
+                            savePlacement(app, placement.copy(row = it,
+                                rowHeightDp = target?.rowHeightDp ?: placement.heightDp,
+                                rowTopDp = target?.rowTopDp ?: 0, rowBottomDp = target?.rowBottomDp ?: 0,
+                                rowLeftDp = target?.rowLeftDp ?: 0))
                         }
                     }
                     1 -> choosePlacement(R.string.home_placement_choose_width, (48..800 step 16).toList(), placement.widthDp) {
@@ -485,6 +483,21 @@ class HomeActivity : Activity() {
                     4 -> savePlacement(app, null)
                     5, 6 -> app.customization.placement?.let { selected ->
                         arranged?.moveRow(selected.row, towardTop = which == 5)?.let(customizations::save)
+                    }
+                    7 -> choosePlacement(R.string.home_placement_gap, (0..400 step 4).toList(), placement.beforeDp) {
+                        savePlacement(app, placement.copy(beforeDp = it))
+                    }
+                    8 -> choosePlacement(R.string.home_placement_gap, (0..400 step 4).toList(), placement.afterDp) {
+                        savePlacement(app, placement.copy(afterDp = it))
+                    }
+                    9 -> choosePlacement(R.string.home_placement_gap, (0..400 step 4).toList(), placement.rowTopDp) {
+                        savePlacement(app, placement.copy(rowTopDp = it), wholeRow = true)
+                    }
+                    10 -> choosePlacement(R.string.home_placement_gap, (0..400 step 4).toList(), placement.rowBottomDp) {
+                        savePlacement(app, placement.copy(rowBottomDp = it), wholeRow = true)
+                    }
+                    11 -> choosePlacement(R.string.home_placement_gap, (0..400 step 4).toList(), placement.rowLeftDp) {
+                        savePlacement(app, placement.copy(rowLeftDp = it), wholeRow = true)
                     }
                 }
             }.setNegativeButton(R.string.home_rename_cancel, null)

@@ -3,6 +3,9 @@ package com.luncher.launcher.home
 import android.content.Context
 import android.text.format.DateFormat
 import android.util.AttributeSet
+import android.util.TypedValue
+import com.luncher.domain.appearance.DatePlacement
+import com.luncher.domain.appearance.TopBarAppearance
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -40,6 +43,11 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
 
     private var timeFirst = true
     private var atRight = false
+    private var centered = false
+    private var stacked = false
+    var centerOffset = 0
+    private var baseTimeSize = 0f
+    private var baseDateSize = 0f
     private var showTime = true
     private var showDate = true
 
@@ -57,17 +65,22 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         super.onFinishInflate()
         time = findViewById(R.id.home_time)
         date = findViewById(R.id.home_date)
+        baseTimeSize = time.textSize
+        baseDateSize = date.textSize
     }
 
     /**
      * Shows the time and the date that are among [items], in their order, at the view's left or
      * right ([atRight]); hides those that aren't.
      */
-    fun arrange(items: List<TopBarItem>, atRight: Boolean) {
+    fun arrange(items: List<TopBarItem>, atRight: Boolean, centered: Boolean, appearance: TopBarAppearance) {
         val showTime = TopBarItem.TIME in items
         val showDate = TopBarItem.DATE in items
         val timeFirst = !showDate || items.indexOf(TopBarItem.TIME) < items.indexOf(TopBarItem.DATE)
-        if (timeFirst == this.timeFirst && atRight == this.atRight && showTime == this.showTime && showDate == this.showDate) return
+        this.centered = centered
+        this.stacked = appearance.datePlacement != DatePlacement.INLINE && showTime && showDate
+        time.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseTimeSize * appearance.timeScale / 100f)
+        date.setTextSize(TypedValue.COMPLEX_UNIT_PX, baseDateSize * appearance.dateScale / 100f)
         this.timeFirst = timeFirst
         this.atRight = atRight
         this.showTime = showTime
@@ -84,18 +97,31 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         fun upTo(width: Int) =
             if (limited) MeasureSpec.makeMeasureSpec(width.coerceAtLeast(0), MeasureSpec.AT_MOST) else unspecified
         time.measure(upTo(room), unspecified)
-        date.measure(upTo(room - timeWidth()), unspecified)
-        val height = paddingTop + aboveBaseline() + belowBaseline() + paddingBottom
+        date.measure(upTo(if (stacked) room else room - timeWidth()), unspecified)
+        val height = paddingTop + (if (stacked) time.measuredHeight + date.measuredHeight + gap / 2 else aboveBaseline() + belowBaseline()) + paddingBottom
         val width = paddingLeft + contentWidth() + paddingRight
         setMeasuredDimension(resolveSize(width, widthMeasureSpec), resolveSize(height, heightMeasureSpec))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val left = if (atRight) width - paddingRight - contentWidth() else paddingLeft
+        val left = when {
+            centered -> ((width - contentWidth()) / 2 + centerOffset).coerceIn(paddingLeft, (width - paddingRight - contentWidth()).coerceAtLeast(paddingLeft))
+            atRight -> width - paddingRight - contentWidth()
+            else -> paddingLeft
+        }
         val first = if (timeFirst) time else date
         val second = if (timeFirst) date else time
-        place(first, left)
-        place(second, if (first.visibility == View.VISIBLE) left + first.measuredWidth + gap else left)
+        if (stacked) {
+            fun stack(view: View, y: Int) {
+                val x = left + (contentWidth() - view.measuredWidth) / 2
+                view.layout(x, y, x + view.measuredWidth, y + view.measuredHeight)
+            }
+            stack(first, paddingTop)
+            stack(second, paddingTop + first.measuredHeight + gap / 2)
+        } else {
+            place(first, left)
+            place(second, if (first.visibility == View.VISIBLE) left + first.measuredWidth + gap else left)
+        }
     }
 
     private fun place(view: View, left: Int) {
@@ -107,7 +133,7 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
     private fun timeWidth() = if (showTime) time.measuredWidth + gap else 0
 
     private fun contentWidth(): Int = when {
-        showTime && showDate -> time.measuredWidth + gap + date.measuredWidth
+        showTime && showDate -> if (stacked) maxOf(time.measuredWidth, date.measuredWidth) else time.measuredWidth + gap + date.measuredWidth
         showTime -> time.measuredWidth
         showDate -> date.measuredWidth
         else -> 0

@@ -109,10 +109,34 @@ sealed interface AppearanceOption<T> : Option<Appearance, AppearanceContext, T> 
 
     /** The side of the date the time is on, while both show. */
     data object TimeSide : AppearanceOption<Side> {
-        override val values: List<Side> = Side.entries
+        override val values: List<Side> = listOf(Side.LEFT, Side.RIGHT)
         override fun get(model: Appearance) = model.topBar.timeSide
         override fun set(model: Appearance, value: Side) =
             model.copy(topBar = model.topBar.copy(timeSide = value))
+        override fun appliesTo(model: Appearance, context: AppearanceContext) = model.topBar.showTime && model.topBar.showDate && model.topBar.datePlacement == DatePlacement.INLINE
+    }
+
+    data object TimeScale : AppearanceOption<Int> {
+        override val values = (50..200 step 25).toList()
+        override fun get(model: Appearance) = model.topBar.timeScale
+        override fun set(model: Appearance, value: Int) = model.copy(topBar = model.topBar.copy(timeScale = value))
+        override fun appliesTo(model: Appearance, context: AppearanceContext) = model.topBar.showTime
+    }
+    data object DateScale : AppearanceOption<Int> {
+        override val values = (50..200 step 25).toList()
+        override fun get(model: Appearance) = model.topBar.dateScale
+        override fun set(model: Appearance, value: Int) = model.copy(topBar = model.topBar.copy(dateScale = value))
+        override fun appliesTo(model: Appearance, context: AppearanceContext) = model.topBar.showDate
+    }
+    data object IconScale : AppearanceOption<Int> {
+        override val values = (50..200 step 25).toList()
+        override fun get(model: Appearance) = model.topBar.iconScale
+        override fun set(model: Appearance, value: Int) = model.copy(topBar = model.topBar.copy(iconScale = value))
+    }
+    data object DatePosition : AppearanceOption<DatePlacement> {
+        override val values = DatePlacement.entries
+        override fun get(model: Appearance) = model.topBar.datePlacement
+        override fun set(model: Appearance, value: DatePlacement) = model.copy(topBar = model.topBar.copy(datePlacement = value))
         override fun appliesTo(model: Appearance, context: AppearanceContext) = model.topBar.showTime && model.topBar.showDate
     }
 

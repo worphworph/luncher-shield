@@ -9,9 +9,10 @@ data class CustomRow(
     val paddingTop: Int = 0,
     val paddingBottom: Int = 0,
     val alignment: HorizontalAlignment = HorizontalAlignment.LEFT,
+    val paddingLeft: Int = 0,
 ) {
     init {
-        require(height > 0 && paddingTop >= 0 && paddingBottom >= 0)
+        require(height > 0 && paddingTop >= 0 && paddingBottom >= 0 && paddingLeft >= 0)
     }
 }
 
@@ -49,11 +50,11 @@ class CustomRowLayout(
         var maxWidth = width
         var top = 0
         rows.forEachIndexed { rowIndex, row ->
-            val rowWidth = row.tiles.sumOf { it.before + it.width + it.after } +
+            val rowWidth = row.paddingLeft + row.tiles.sumOf { it.before + it.width + it.after } +
                 gap * (row.tiles.size - 1).coerceAtLeast(0)
             rowWidths[rowIndex] = maxOf(width, rowWidth)
             val room = (width - rowWidth).coerceAtLeast(0)
-            var left = when (row.alignment) {
+            var left = row.paddingLeft + when (row.alignment) {
                 HorizontalAlignment.LEFT -> 0
                 HorizontalAlignment.CENTER -> room / 2
                 HorizontalAlignment.RIGHT -> room

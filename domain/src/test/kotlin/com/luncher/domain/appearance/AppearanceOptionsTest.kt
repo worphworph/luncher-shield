@@ -29,7 +29,7 @@ class AppearanceOptionsTest {
             catalog.groups[0].options,
         )
         assertEquals(
-            listOf(AppearanceOption.ShowTime, AppearanceOption.ShowDate, AppearanceOption.ClockSide, AppearanceOption.TimeSide),
+            listOf(AppearanceOption.ShowTime, AppearanceOption.ShowDate, AppearanceOption.ClockSide, AppearanceOption.TimeSide, AppearanceOption.TimeScale, AppearanceOption.DateScale, AppearanceOption.DatePosition, AppearanceOption.IconScale),
             catalog.groups[1].options,
         )
     }

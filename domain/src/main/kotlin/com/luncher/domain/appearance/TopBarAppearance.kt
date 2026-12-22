@@ -13,4 +13,11 @@ data class TopBarAppearance(
     val showTime: Boolean = true,
     /** Whether the bar shows the date. */
     val showDate: Boolean = true,
+    val timeScale: Int = 100,
+    val dateScale: Int = 100,
+    val iconScale: Int = 100,
+    val datePlacement: DatePlacement = DatePlacement.INLINE,
 )
+
+/** Date relative to time; INLINE retains its separately selected horizontal order. */
+enum class DatePlacement { INLINE, ABOVE, BELOW }

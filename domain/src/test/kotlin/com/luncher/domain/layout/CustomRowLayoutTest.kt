@@ -47,6 +47,19 @@ class CustomRowLayoutTest {
         assertEquals(165, layout.contentHeight)
     }
 
+    @Test fun `row margin and individual spacing are additive and included in scroll`() {
+        val layout = CustomRowLayout(listOf(
+            CustomRow(60, listOf(CustomRowTile(100, 60, before = 12, after = 8), CustomRowTile(100, 60, before = 5)), paddingTop = 6, paddingBottom = 14, paddingLeft = 20),
+            CustomRow(40, listOf(CustomRowTile(50, 40))),
+        ), width = 200, gap = 10)
+        assertEquals(32, layout.left(0))
+        assertEquals(155, layout.left(1))
+        assertEquals(55, layout.maxRowScroll(0, 200))
+        assertEquals(6, layout.top(0))
+        assertEquals(90, layout.top(2))
+        assertEquals(0, layout.left(2))
+    }
+
     @Test fun `focus follows nearest centre across rows and skips empty rows`() {
         val layout = CustomRowLayout(listOf(
             CustomRow(50, listOf(CustomRowTile(50, 50), CustomRowTile(150, 50))),

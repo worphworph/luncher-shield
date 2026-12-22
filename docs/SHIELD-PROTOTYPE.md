@@ -26,3 +26,9 @@ Layouts can be saved under names on the device, restored, and exported/imported 
 The second prototype uses a distinct test package (`com.luncher.launcher.shield`) so it can be installed alongside the first test APK without a signing collision. Production signing and migration remain separate release concerns.
 
 Long-press a tile and choose **Tile wallpaper** to assign an existing library picture; Default wallpaper removes its override. Changing focus uses a debounced background image request and a 1500 ms eased crossfade. Pictures are rendered at up to 1920×1080 as a bounded preview rather than keeping one full-screen bitmap per tile. Existing global wallpaper remains the fallback. The layout profile stores picture identifiers, not picture file contents.
+
+## Third prototype: wallpaper picker and layout controls
+
+Tile wallpaper opens a list of thumbnails from the app media folder and existing library. Choosing a file imports it automatically and assigns it, without changing the global wallpaper. Default wallpaper clears the override.
+
+Row and size now controls tile left/right extra gaps and whole-row top/bottom extra gaps and left margin. Profiles persist these values; moving a tile to a different existing row adopts that row’s geometry. Appearance > Time and date separately scales time and date, centers the clock block, places the date above or below the time, and sizes both action icons together. No build has yet been tested on a Shield.

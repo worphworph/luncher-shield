@@ -41,12 +41,26 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
     private fun arrange() {
         val layout = topBarLayout(appearance)
         val settingsAtLeft = TopBarItem.SETTINGS in layout.left
+        val size = resources.getDimensionPixelSize(R.dimen.home_settings_size) * appearance.iconScale / 100
+        val padding = resources.getDimensionPixelSize(R.dimen.home_settings_padding) * appearance.iconScale / 100
+        for (id in intArrayOf(R.id.home_settings, R.id.home_vpn)) {
+            findViewById<View>(id).apply {
+                layoutParams = layoutParams.apply { width = size; height = size }
+                setPadding(padding, padding, padding, padding)
+            }
+        }
+        findViewById<View>(R.id.home_move_title).minimumHeight = size
         // The clock fills the rest of the bar, even with nothing in it, so the gear stays at its edge.
-        clock.arrange(if (settingsAtLeft) layout.right else layout.left, atRight = settingsAtLeft)
+        clock.arrange(if (layout.center.isNotEmpty()) layout.center else if (settingsAtLeft) layout.right else layout.left, atRight = settingsAtLeft, centered = layout.center.isNotEmpty(), appearance = appearance)
         move(if (settingsAtLeft) settings else clock, 0)
         move(if (settingsAtLeft) clock else settings, childCount - 1)
         requestLayout()
         invalidate()
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (::clock.isInitialized) clock.centerOffset = settings.measuredWidth / 2
     }
 
     // Android's own search would go on to the nearest tile that way, below the bar: from the

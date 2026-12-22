@@ -1,6 +1,7 @@
 package com.luncher.domain.layout
 
 import com.luncher.domain.appearance.Side
+import com.luncher.domain.appearance.DatePlacement
 import com.luncher.domain.appearance.TopBarAppearance
 
 /** Something the home screen's top bar shows. */
@@ -11,7 +12,7 @@ enum class TopBarItem { TIME, DATE, SETTINGS }
  * left to right; the space between the two stretches. An item that's hidden is in neither. The
  * home screen and any preview of it both place the items by this, so they can't disagree.
  */
-data class TopBarLayout(val left: List<TopBarItem>, val right: List<TopBarItem>)
+data class TopBarLayout(val left: List<TopBarItem>, val right: List<TopBarItem>, val center: List<TopBarItem> = emptyList())
 
 /**
  * The top bar for [appearance]: the time and the date side by side, those of the two that show, on
@@ -19,9 +20,10 @@ data class TopBarLayout(val left: List<TopBarItem>, val right: List<TopBarItem>)
  * default, at the right, so the clock's side changes nothing then.
  */
 fun topBarLayout(appearance: TopBarAppearance): TopBarLayout {
-    val ordered = when (appearance.timeSide) {
-        Side.LEFT -> listOf(TopBarItem.TIME, TopBarItem.DATE)
-        Side.RIGHT -> listOf(TopBarItem.DATE, TopBarItem.TIME)
+    val ordered = when (appearance.datePlacement) {
+        DatePlacement.ABOVE -> listOf(TopBarItem.DATE, TopBarItem.TIME)
+        DatePlacement.BELOW -> listOf(TopBarItem.TIME, TopBarItem.DATE)
+        DatePlacement.INLINE -> if (appearance.timeSide == Side.RIGHT) listOf(TopBarItem.DATE, TopBarItem.TIME) else listOf(TopBarItem.TIME, TopBarItem.DATE)
     }
     val clock = ordered.filter {
         when (it) {
@@ -35,5 +37,6 @@ fun topBarLayout(appearance: TopBarAppearance): TopBarLayout {
     return when (appearance.clockSide) {
         Side.LEFT -> TopBarLayout(left = clock, right = settings)
         Side.RIGHT -> TopBarLayout(left = settings, right = clock)
+        Side.CENTER -> TopBarLayout(left = emptyList(), right = settings, center = clock)
     }
 }

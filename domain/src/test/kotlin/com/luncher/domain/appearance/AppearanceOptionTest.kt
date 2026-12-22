@@ -165,7 +165,7 @@ class AppearanceOptionTest {
 
     @Test
     fun `an option of two values toggles either way`() {
-        val clock = AppearanceOption.ClockSide
+        val clock = AppearanceOption.TimeSide
 
         assertEquals(Side.RIGHT, clock.get(clock.step(Appearance(), forward = true, AppearanceContext.UNKNOWN)))
         assertEquals(Side.RIGHT, clock.get(clock.step(Appearance(), forward = false, AppearanceContext.UNKNOWN)))
@@ -358,7 +358,7 @@ class AppearanceOptionTest {
     fun `every option but the background's applies to the defaults, and the others always`() {
         val background = setOf(AppearanceOption.BackgroundFit, AppearanceOption.BackgroundPosition, AppearanceOption.BackgroundDim, AppearanceOption.BackgroundBlur)
         for (option in options - background) assertTrue("$option", option.appliesTo(Appearance(), AppearanceContext.UNKNOWN))
-        val conditional = setOf(AppearanceOption.FullBottomRow, AppearanceOption.ClockSide, AppearanceOption.TimeSide) + background
+        val conditional = setOf(AppearanceOption.FullBottomRow, AppearanceOption.ClockSide, AppearanceOption.TimeSide, AppearanceOption.TimeScale, AppearanceOption.DateScale, AppearanceOption.DatePosition) + background
         val nothingShown = Appearance(
             TileGeometry(verticalAlignment = VerticalAlignment.TOP),
             topBar = TopBarAppearance(showTime = false, showDate = false),

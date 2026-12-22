@@ -45,6 +45,10 @@ fun appearanceOptions(): AppearanceOptions =
                     AppearanceOption.ShowDate,
                     AppearanceOption.ClockSide,
                     AppearanceOption.TimeSide,
+                    AppearanceOption.TimeScale,
+                    AppearanceOption.DateScale,
+                    AppearanceOption.DatePosition,
+                    AppearanceOption.IconScale,
                 ),
             ),
             AppearanceGroup(

@@ -9,6 +9,7 @@ import com.luncher.domain.appearance.AppearanceTopic
 import com.luncher.domain.appearance.Corners
 import com.luncher.domain.appearance.HorizontalAlignment
 import com.luncher.domain.appearance.Side
+import com.luncher.domain.appearance.DatePlacement
 import com.luncher.domain.appearance.ThemeMode
 import com.luncher.domain.appearance.VerticalAlignment
 import com.luncher.domain.appearance.colorRoles
@@ -72,6 +73,10 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.ShowDate -> R.string.settings_appearance_date
         AppearanceOption.ClockSide -> R.string.settings_appearance_clock_side
         AppearanceOption.TimeSide -> R.string.settings_appearance_time_side
+        AppearanceOption.TimeScale -> R.string.settings_appearance_time_scale
+        AppearanceOption.DateScale -> R.string.settings_appearance_date_scale
+        AppearanceOption.DatePosition -> R.string.settings_appearance_date_position
+        AppearanceOption.IconScale -> R.string.settings_appearance_icon_scale
         AppearanceOption.AccentColor -> R.string.settings_appearance_accent
         AppearanceOption.ThemeMode -> R.string.settings_appearance_mode
         AppearanceOption.BackgroundFit -> R.string.settings_appearance_fit
@@ -94,6 +99,14 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.ShowDate -> context.getString(shown(AppearanceOption.ShowDate.get(model)))
         AppearanceOption.ClockSide -> context.getString(side(AppearanceOption.ClockSide.get(model)))
         AppearanceOption.TimeSide -> context.getString(order(AppearanceOption.TimeSide.get(model)))
+        AppearanceOption.TimeScale -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.TimeScale.get(model))
+        AppearanceOption.DateScale -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.DateScale.get(model))
+        AppearanceOption.IconScale -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.IconScale.get(model))
+        AppearanceOption.DatePosition -> context.getString(when (AppearanceOption.DatePosition.get(model)) {
+            DatePlacement.INLINE -> R.string.settings_appearance_date_inline
+            DatePlacement.ABOVE -> R.string.settings_appearance_date_above
+            DatePlacement.BELOW -> R.string.settings_appearance_date_below
+        })
         AppearanceOption.AccentColor -> context.getString(accent(AppearanceOption.AccentColor.get(model)))
         AppearanceOption.ThemeMode -> context.getString(mode(AppearanceOption.ThemeMode.get(model)))
         AppearanceOption.BackgroundFit -> context.getString(fit(AppearanceOption.BackgroundFit.get(model)))
@@ -209,11 +222,12 @@ private fun shown(shown: Boolean): Int =
 
 private fun side(side: Side): Int = when (side) {
     Side.LEFT -> R.string.settings_appearance_left
+    Side.CENTER -> R.string.settings_appearance_center
     Side.RIGHT -> R.string.settings_appearance_right
 }
 
 /** The time's side of the date, as the order the two read in, left to right. */
 private fun order(timeSide: Side): Int = when (timeSide) {
-    Side.LEFT -> R.string.settings_appearance_time_first
+    Side.LEFT, Side.CENTER -> R.string.settings_appearance_time_first
     Side.RIGHT -> R.string.settings_appearance_date_first
 }

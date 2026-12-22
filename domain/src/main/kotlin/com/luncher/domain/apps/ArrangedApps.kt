@@ -98,11 +98,12 @@ class ArrangedApps internal constructor(
     fun withPlacement(app: HomeApp, placement: TilePlacement?): Map<LaunchableApp, AppCustomization> =
         changed(app) { it.copy(placement = placement) }
 
-    /** Changing a row height applies to all currently configured tiles in that row. */
+    /** Changing row geometry applies to all configured tiles in that row, including hidden ones. */
     fun withRowHeight(app: HomeApp, placement: TilePlacement): Map<LaunchableApp, AppCustomization> =
         withPlacement(app, placement).mapValues { (_, customization) ->
             val current = customization.placement
-            if (current?.row == placement.row) customization.copy(placement = current.copy(rowHeightDp = placement.rowHeightDp))
+            if (current?.row == placement.row) customization.copy(placement = current.copy(rowHeightDp = placement.rowHeightDp, rowTopDp = placement.rowTopDp,
+                rowBottomDp = placement.rowBottomDp, rowLeftDp = placement.rowLeftDp))
             else customization
         }
 

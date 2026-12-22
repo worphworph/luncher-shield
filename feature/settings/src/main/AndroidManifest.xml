@@ -69,6 +69,9 @@
             android:launchMode="singleTop"
             android:theme="@style/Theme.Luncher.Settings" />
 
+        <activity android:name=".TileWallpaperActivity" android:exported="false"
+            android:theme="@style/Theme.Luncher.Settings.Pictures" />
+
         <!-- The pictures in the drop folders, opened from the background editor. -->
         <activity
             android:name=".AddFromFolderActivity"

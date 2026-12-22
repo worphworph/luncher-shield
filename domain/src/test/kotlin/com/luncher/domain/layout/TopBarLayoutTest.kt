@@ -1,6 +1,7 @@
 package com.luncher.domain.layout
 
 import com.luncher.domain.appearance.Side
+import com.luncher.domain.appearance.DatePlacement
 import com.luncher.domain.appearance.TopBarAppearance
 import com.luncher.domain.layout.TopBarItem.DATE
 import com.luncher.domain.layout.TopBarItem.SETTINGS
@@ -45,6 +46,13 @@ class TopBarLayoutTest {
             TopBarLayout(left = listOf(SETTINGS), right = listOf(TIME)),
             topBarLayout(TopBarAppearance(clockSide = Side.RIGHT, timeSide = Side.RIGHT, showDate = false)),
         )
+    }
+
+    @Test fun `centered clock keeps settings at right and stacks by date position`() {
+        val centered = TopBarAppearance(clockSide = Side.CENTER, datePlacement = DatePlacement.ABOVE)
+        assertEquals(TopBarLayout(emptyList(), listOf(SETTINGS), listOf(DATE, TIME)), topBarLayout(centered))
+        assertEquals(TopBarLayout(emptyList(), listOf(SETTINGS), listOf(TIME, DATE)), topBarLayout(centered.copy(datePlacement = DatePlacement.BELOW)))
+        assertEquals(TopBarLayout(emptyList(), listOf(SETTINGS), listOf(DATE)), topBarLayout(centered.copy(showTime = false)))
     }
 
     // So the clock's side changes nothing then, and the editor can dim it.

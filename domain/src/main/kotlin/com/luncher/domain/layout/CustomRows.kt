@@ -24,7 +24,7 @@ fun customRows(
         rows += CustomRow(px(row.maxOf { it.rowHeightDp }), row.map {
             CustomRowTile(px(it.widthDp), px(it.heightDp), padding(it.beforeDp), padding(it.afterDp))
         }, paddingTop = padding(row.maxOf { it.rowTopDp }), paddingBottom = padding(row.maxOf { it.rowBottomDp }),
-            alignment = geometry.horizontalAlignment)
+            alignment = geometry.horizontalAlignment, paddingLeft = padding(row.maxOf { it.rowLeftDp }))
     }
     val automatic = placements.count { it == null }
     if (automatic > 0) {
