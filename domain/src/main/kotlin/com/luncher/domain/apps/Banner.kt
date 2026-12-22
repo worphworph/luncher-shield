@@ -16,6 +16,9 @@ sealed interface Banner {
     /** No banner: the app's icon and name (the one the home screen shows) on a plain card. */
     data object AppIcon : Own
 
+    /** Explicit icon-only tile, without a card or baked-in name. */
+    data object IconOnly : Own
+
     /**
      * The [picture] of the library the user chose for the tile, put into it as [framing] says, the
      * tile showing it with its [look]; where it isn't prepared now ([PreparedTileImages]: not for
@@ -32,7 +35,7 @@ sealed interface Banner {
 fun bannerFor(app: HomeApp): Banner {
     val own = ownBanner(app)
     val image = app.customization.image ?: return own
-    val picture = image.picture ?: return if (image.useAppIcon) Banner.AppIcon else own
+    val picture = image.picture ?: return if (image.useAppIcon) Banner.IconOnly else own
     return Banner.Picture(picture, image.framing, image.look, own)
 }
 

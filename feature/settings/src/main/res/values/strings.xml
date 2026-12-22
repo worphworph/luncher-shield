@@ -505,9 +505,4 @@
     <string name="settings_date_weight">Date weight</string>
     <string name="settings_folder_font">App list font</string>
     <string name="settings_folder_weight">App list font weight</string>
-    <string name="settings_section_animation">Section transition</string>
-    <string name="settings_section_animation_off">Off</string>
-    <string name="settings_section_animation_slide">Slide</string>
-    <string name="settings_section_animation_slide_fade">Slide &amp; fade</string>
-    <string name="settings_section_animation_fade">Fade</string>
 </resources>

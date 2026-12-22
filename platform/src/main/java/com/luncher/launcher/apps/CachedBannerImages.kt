@@ -75,6 +75,7 @@ class CachedBannerImages(
         val kind = when (banner) {
             Banner.AppBanner -> KIND_BANNER
             Banner.AppIcon -> KIND_ICON
+            Banner.IconOnly -> KIND_ICON_ONLY
         }
         val drawing = Drawing(width, height, kind, app.installed.updated, luncherUpdated, app.name)
         val file = fileOf(app.launchable)
@@ -170,5 +171,6 @@ class CachedBannerImages(
         // What a file's image is (Drawing.kind).
         const val KIND_BANNER = 1
         const val KIND_ICON = 2
+        const val KIND_ICON_ONLY = 3
     }
 }

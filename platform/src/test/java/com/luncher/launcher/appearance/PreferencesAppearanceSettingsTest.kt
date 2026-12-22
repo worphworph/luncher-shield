@@ -63,7 +63,6 @@ class PreferencesAppearanceSettingsTest {
         "tile_frame_thickness_dp" to "3",
         "tile_frame_opacity" to "100",
         "tile_frame_fade" to "false",
-        "section_transition" to "SLIDE_FADE",
         "tile_app_name" to "WHEN_FOCUSED",
         "clock_side" to "RIGHT",
         "time_side" to "RIGHT",

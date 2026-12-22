@@ -98,6 +98,25 @@ class BannerImagesTest {
     }
 
     @Test
+    fun `explicit icon has transparent edges and no baked in name`() {
+        val image = banners.render(movies, Banner.IconOnly, 300, 169)
+        val renamed = banners.render(movies.copy(customization = AppCustomization(name = "Cinema")), Banner.IconOnly, 300, 169)
+        assertEquals(Color.TRANSPARENT, image.getPixel(1, 1))
+        assertEquals(Color.TRANSPARENT, image.getPixel(150, 168))
+        assertTrue(image.sameAs(renamed))
+        assertTrue((0 until image.width).any { x -> (0 until image.height).any { y -> Color.alpha(image.getPixel(x, y)) > 0 } })
+    }
+
+    @Test
+    fun `icon only preserves aspect ratio in wide and tall tiles`() {
+        val wide = iconOnlyBounds(400, 200, 100, 50)
+        assertEquals(Rect(118, 59, 282, 141), wide)
+        val tall = iconOnlyBounds(200, 400, 50, 100)
+        assertEquals(Rect(59, 118, 141, 282), tall)
+        assertEquals(Rect(118, 18, 282, 182), iconOnlyBounds(400, 200, 100, 100))
+    }
+
+    @Test
     fun `draws the name the user gave on the card`() {
         val named = banners.render(movies.copy(customization = AppCustomization(name = "Cinema")), Banner.AppIcon, 300, 169)
 

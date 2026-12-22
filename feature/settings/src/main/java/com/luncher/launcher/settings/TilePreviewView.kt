@@ -313,9 +313,9 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
     }
 
     private fun showOwn(app: HomeApp, banners: AppImages<Bitmap>) {
-        val source = Source.Own(app.launchable, if (choice.useAppIcon && choice.picture == null) Banner.AppIcon else ownBanner(app), tileSize)
+        val source = Source.Own(app.launchable, if (choice.useAppIcon && choice.picture == null) Banner.IconOnly else ownBanner(app), tileSize)
         if (source == madeFrom) return showParts()
-        shown(PreparedTile(banners.render(app, source.banner, tileSize.width, tileSize.height), seeThrough = false, shape = null), source)
+        shown(PreparedTile(banners.render(app, source.banner, tileSize.width, tileSize.height), seeThrough = source.banner == Banner.IconOnly, shape = null), source)
     }
 
     private fun shown(tile: PreparedTile<Bitmap>, from: Source) {
@@ -328,7 +328,7 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
     /** The parts the tile shown is drawn with, with the draft's look: made again for a new tile or look. */
     private fun showParts() {
         val tile = tile ?: return
-        val look = choice.look
+        val look = if ((madeFrom as? Source.Own)?.banner == Banner.IconOnly) TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE) else choice.look
         if (parts != null && look == partsLook) return
         parts = painter.parts(tile.image, tile.seeThrough, tile.shape, look, tileSize.width, tileSize.height)
         partsLook = look

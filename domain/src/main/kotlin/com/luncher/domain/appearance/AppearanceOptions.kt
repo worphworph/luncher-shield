@@ -38,7 +38,6 @@ fun appearanceOptions(): AppearanceOptions =
                     AppearanceOption.FrameThickness,
                     AppearanceOption.FrameOpacity,
                     AppearanceOption.FrameFade,
-                    AppearanceOption.SectionAnimation,
                     AppearanceOption.AppName,
                 ),
             ),

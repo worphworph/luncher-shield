@@ -27,7 +27,6 @@ class AppearanceOptionsTest {
                 AppearanceOption.FrameThickness,
                 AppearanceOption.FrameOpacity,
                 AppearanceOption.FrameFade,
-                AppearanceOption.SectionAnimation,
                 AppearanceOption.AppName,
             ),
             catalog.groups[0].options,

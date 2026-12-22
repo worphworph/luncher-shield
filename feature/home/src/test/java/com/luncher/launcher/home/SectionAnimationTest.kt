@@ -22,7 +22,7 @@ import org.robolectric.annotation.GraphicsMode
 @Config(qualifiers = "en-rUS-$TV_1080P")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class SectionAnimationTest {
-    @Test fun `switching sections translates actual tile views and settles in both directions`() {
+    @Test fun `switching sections restores the original viewport in both directions`() {
         val first = app("first")
         val second = app("second")
         val application = RuntimeEnvironment.getApplication() as HomeTestApplication
@@ -39,21 +39,14 @@ class SectionAnimationTest {
         val b = tiles.getChildAt(1)
         assertTrue(a.requestFocus())
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
+        val original = tiles.scrollY
         assertTrue(b.requestFocus())
-        assertTrue("Incoming page starts below viewport", b.translationY > 0)
-        val initial = b.translationY
-        assertTrue(tiles.advanceSectionFrame(200L))
-        assertTrue("Incoming page is still moving at 200ms: ${b.translationY} of $initial", b.translationY > 0 && b.translationY < initial)
-        assertTrue(!tiles.advanceSectionFrame(540L))
-        assertEquals(0f, a.translationY, 0.01f)
-        assertEquals(0f, b.translationY, 0.01f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
+        assertTrue(b.isFocused)
+        assertTrue("Second section uses another viewport", tiles.scrollY != original)
         assertTrue(a.requestFocus())
-        assertTrue("Returning page starts above viewport", a.translationY < 0)
-        val returnInitial = a.translationY
-        assertTrue(tiles.advanceSectionFrame(200L))
-        assertTrue(a.translationY < 0 && a.translationY > returnInitial)
-        assertTrue(!tiles.advanceSectionFrame(540L))
-        assertEquals(0f, a.translationY, 0.01f)
-        assertEquals(0f, b.translationY, 0.01f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
+        assertTrue(a.isFocused)
+        assertEquals(original, tiles.scrollY)
     }
 }

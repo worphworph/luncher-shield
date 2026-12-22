@@ -250,6 +250,8 @@ internal class AppTileView(
         parts = when {
             w <= 0 || h <= 0 -> null
             prepared != null -> paints.painter.parts(prepared.image, prepared.seeThrough, prepared.shape, picture!!.look, w, h)
+            own == Banner.IconOnly -> paints.painter.parts(images.render(app, own, w, h), seeThrough = true,
+                look = com.luncher.domain.apps.TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE))
             else -> paints.painter.parts(images.render(app, own, w, h))
         }
     }

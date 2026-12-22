@@ -60,7 +60,7 @@ class BannerTest {
     @Test
     fun `explicit app icon overrides an existing TV banner`() {
         val app = HomeApp(app("movies", hasBanner = true), AppCustomization(image = TileImage(null, useAppIcon = true)))
-        assertEquals(Banner.AppIcon, bannerFor(app))
+        assertEquals(Banner.IconOnly, bannerFor(app))
         assertEquals(Banner.AppBanner, ownBanner(app))
     }
 

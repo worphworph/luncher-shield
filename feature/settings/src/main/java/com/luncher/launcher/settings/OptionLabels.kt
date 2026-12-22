@@ -12,7 +12,6 @@ import com.luncher.domain.appearance.Side
 import com.luncher.domain.appearance.DatePlacement
 import com.luncher.domain.appearance.ClockFont
 import com.luncher.domain.appearance.ClockWeight
-import com.luncher.domain.appearance.SectionTransition
 import com.luncher.domain.appearance.ThemeMode
 import com.luncher.domain.appearance.VerticalAlignment
 import com.luncher.domain.appearance.colorRoles
@@ -74,7 +73,6 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.FrameThickness -> R.string.settings_appearance_frame_thickness
         AppearanceOption.FrameOpacity -> R.string.settings_appearance_frame_opacity
         AppearanceOption.FrameFade -> R.string.settings_appearance_frame_fade
-        AppearanceOption.SectionAnimation -> R.string.settings_section_animation
         AppearanceOption.AppName -> R.string.settings_appearance_app_name
         AppearanceOption.ShowTime -> R.string.settings_appearance_time
         AppearanceOption.ShowDate -> R.string.settings_appearance_date
@@ -108,12 +106,6 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.FrameThickness -> context.getString(R.string.settings_appearance_radius_dp, AppearanceOption.FrameThickness.get(model))
         AppearanceOption.FrameOpacity -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.FrameOpacity.get(model))
         AppearanceOption.FrameFade -> context.getString(onOff(AppearanceOption.FrameFade.get(model)))
-        AppearanceOption.SectionAnimation -> context.getString(when (model.tileStyle.sectionTransition) {
-            SectionTransition.OFF -> R.string.settings_section_animation_off
-            SectionTransition.SLIDE -> R.string.settings_section_animation_slide
-            SectionTransition.SLIDE_FADE -> R.string.settings_section_animation_slide_fade
-            SectionTransition.FADE -> R.string.settings_section_animation_fade
-        })
         AppearanceOption.AppName -> context.getString(appName(AppearanceOption.AppName.get(model)))
         AppearanceOption.ShowTime -> context.getString(shown(AppearanceOption.ShowTime.get(model)))
         AppearanceOption.ShowDate -> context.getString(shown(AppearanceOption.ShowDate.get(model)))

@@ -69,6 +69,12 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
         }
         val component = ComponentName(app.launchable.packageName, app.launchable.activityName)
         val drawn = when (banner) {
+            Banner.IconOnly -> {
+                val icon = load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon
+                val bounds = iconOnlyBounds(width, height, icon.intrinsicWidth, icon.intrinsicHeight)
+                draw(icon, canvas, bounds.left, bounds.top, bounds.right, bounds.bottom)
+                return bitmap
+            }
             Banner.AppBanner -> load { drawBanner(component, canvas, width, height) } ?: false
             Banner.AppIcon -> false
         }
@@ -151,4 +157,18 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
         /** Label text height, as a share of the tile's height. */
         const val LABEL_SIZE = 0.14f
     }
+}
+
+
+/** Center the icon within a square safe area without distorting its intrinsic aspect ratio. */
+internal fun iconOnlyBounds(width: Int, height: Int, intrinsicWidth: Int, intrinsicHeight: Int): Rect {
+    val size = (minOf(width, height) * 0.82f).toInt().coerceAtLeast(1)
+    val w = if (intrinsicWidth > 0 && intrinsicHeight > 0) intrinsicWidth else 1
+    val h = if (intrinsicWidth > 0 && intrinsicHeight > 0) intrinsicHeight else 1
+    val scale = size.toDouble() / maxOf(w, h)
+    val iconWidth = (w * scale).toInt().coerceIn(1, size)
+    val iconHeight = (h * scale).toInt().coerceIn(1, size)
+    val left = (width - iconWidth) / 2
+    val top = (height - iconHeight) / 2
+    return Rect(left, top, left + iconWidth, top + iconHeight)
 }

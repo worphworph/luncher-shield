@@ -7,13 +7,3 @@ fun sectionSlideOffset(incoming: Boolean, progress: Float, viewport: Int, direct
     return if (incoming) direction * viewport * (1f - p)
         else scrollDelta - direction * viewport * p
 }
-
-/** Alpha for the active effect; plain slide never needs translucent rendering. */
-fun sectionSlideAlpha(style: com.luncher.domain.appearance.SectionTransition, incoming: Boolean, progress: Float): Float {
-    val p = progress.coerceIn(0f, 1f)
-    return when (style) {
-        com.luncher.domain.appearance.SectionTransition.FADE -> if (incoming) p else 1f - p
-        com.luncher.domain.appearance.SectionTransition.SLIDE_FADE -> if (incoming) 0.35f + 0.65f * p else 1f - 0.65f * p
-        else -> 1f
-    }
-}

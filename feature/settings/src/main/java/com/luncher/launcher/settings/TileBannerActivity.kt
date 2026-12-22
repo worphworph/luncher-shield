@@ -189,7 +189,7 @@ class TileBannerActivity : Activity() {
             listener,
             if (app.launchable.isFolder) null else LibraryList.Alternate(
                 getString(R.string.settings_tile_banner_app_icon),
-                BitmapDrawable(resources, graph.appBanners.render(app, Banner.AppIcon, thumbnailWidth, thumbnailHeight)),
+                BitmapDrawable(resources, graph.appBanners.render(app, Banner.IconOnly, thumbnailWidth, thumbnailHeight)),
             ) { setDraft(TileImage(null, useAppIcon = true)) },
         )
 

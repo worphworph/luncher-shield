@@ -1,16 +1,12 @@
 package com.luncher.launcher.home
 
 import android.content.Context
-import android.os.SystemClock
-import android.os.Handler
-import android.os.Looper
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Scroller
 import com.luncher.domain.appearance.TileGeometry
 import com.luncher.domain.appearance.TileStyle
-import com.luncher.domain.appearance.SectionTransition
 import com.luncher.domain.apps.TilePlacement
 import com.luncher.domain.layout.CustomRowLayout
 import com.luncher.domain.layout.customRows
@@ -46,29 +42,11 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     private val rowScroller = Scroller(context)
     // A section switch is a viewport slide: independent from focus scrolling, even when both
     // sections happen to have identical scroll targets. It never snapshots a bitmap.
-    private var sectionStarted = 0L
-    private val sectionInterpolator = android.view.animation.PathInterpolator(0.25f, 0.1f, 0.25f, 1f)
-    private val sectionHandler = Handler(Looper.getMainLooper())
-    private val sectionFrame = object : Runnable {
-        override fun run() {
-            if (advanceSectionFrame(SystemClock.uptimeMillis() - sectionStarted))
-                sectionHandler.postDelayed(this, 16L)
-        }
-    }
-
-    /** Advances the real child transforms from a monotonic elapsed time. */
-    internal fun advanceSectionFrame(elapsed: Long): Boolean {
-        if (outgoingSection == null) return false
-        val progress = (elapsed.toFloat() / SECTION_SCROLL_DURATION_MS).coerceIn(0f, 1f)
-        applySectionProgress(sectionInterpolator.getInterpolation(progress))
-        if (progress < 1f) return true
-        finishSectionSlide()
-        invalidate()
-        return false
-    }
+    private val sectionScroller = Scroller(context, android.view.animation.DecelerateInterpolator(1.5f))
     private var sectionDirection = 1
     private var previousSectionScroll = 0
     private var sectionTravel = 0
+    private var sectionProgress = 1f
     private var rowOffsets = IntArray(0)
     private var scrollingRow = -1
     private var activeSection: IntRange? = null
@@ -134,7 +112,6 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     var tileStyle: TileStyle = TileStyle()
         set(value) {
             if (field == value) return
-            if (field.sectionTransition != value.sectionTransition) finishSectionSlide()
             field = value
             paints.corners = value.corners
             paints.framed = value.focusFrame
@@ -257,8 +234,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             val top = paddingTop + tileLayout.top(i)
             getChildAt(i).layout(left, top, left + tileLayout.width(i), top + tileLayout.height(i))
         }
-        val sameGeneration = laidOutGeneration == layoutGeneration
-        val sameLayout = sameGeneration && !changed
+        val sameLayout = laidOutGeneration == layoutGeneration && !changed
         val hadLayout = laidOutGeneration >= 0
         laidOutGeneration = layoutGeneration
         val focused = focusedChild
@@ -273,7 +249,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
                 startSectionSlide(prior, next, destination)
                 return
             }
-            if (outgoingSection != null && prior == next && sameGeneration) {
+            if (!sectionScroller.isFinished && prior == next && sameLayout) {
                 postInvalidateOnAnimation()
                 return
             }
@@ -327,7 +303,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             startSectionSlide(prior, next, destination)
             return
         }
-        if (outgoingSection != null && prior == next) return
+        if (!sectionScroller.isFinished && prior == next && destination == scrollY) return
         finishSectionSlide()
         updateSection(child)
         val dx = if (custom) -scrollX else targetScrollX(child, fromX) - scrollX
@@ -342,54 +318,19 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         scroller.forceFinished(true)
         previousSectionScroll = scrollY
         sectionDirection = if (next.first > prior.first) 1 else -1
-        if (tileStyle.sectionTransition == SectionTransition.OFF) {
-            activeSection = next
-            scrollTo(0, destination)
-            invalidate()
-            return
-        }
-        sectionTravel = if (tileStyle.sectionTransition == SectionTransition.FADE) 0 else height.coerceAtLeast(1)
+        sectionTravel = height.coerceAtLeast(1)
+        sectionProgress = 0f
         outgoingSection = prior
         activeSection = next
         scrollTo(0, destination)
-        // Render-node translations are applied to actual children. Unlike a canvas translation
-        // inside drawChild, Android also sees their changed position for hardware clipping.
-        applySectionProgress(0f)
-        sectionStarted = SystemClock.uptimeMillis()
-        sectionHandler.postDelayed(sectionFrame, 16L)
-    }
-
-    private fun applySectionProgress(progress: Float) {
-        val custom = tileLayout as? CustomRowLayout ?: return
-        val incoming = activeSection ?: return
-        val previous = outgoingSection ?: return
-        for (i in 0 until minOf(childCount, layoutTileCount)) {
-            val row = custom.row(i)
-            val view = getChildAt(i)
-            view.translationY = if (row in incoming || row in previous)
-                com.luncher.domain.layout.sectionSlideOffset(row in incoming, progress, sectionTravel,
-                    sectionDirection, scrollY - previousSectionScroll)
-            else 0f
-            view.alpha = if (row in incoming || row in previous)
-                com.luncher.domain.layout.sectionSlideAlpha(tileStyle.sectionTransition, row in incoming, progress)
-            else 1f
-        }
-        invalidate()
+        sectionScroller.startScroll(0, 0, SECTION_PROGRESS, 0, SECTION_SCROLL_DURATION_MS)
+        postInvalidateOnAnimation()
     }
 
     private fun finishSectionSlide() {
-        sectionHandler.removeCallbacks(sectionFrame)
+        sectionScroller.forceFinished(true)
+        sectionProgress = 1f
         outgoingSection = null
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (child.translationY != 0f) child.translationY = 0f
-            if (child.alpha != 1f) child.alpha = 1f
-        }
-    }
-
-    override fun onDetachedFromWindow() {
-        finishSectionSlide()
-        super.onDetachedFromWindow()
     }
 
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
@@ -413,6 +354,14 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         if (scroller.computeScrollOffset()) {
             scrollTo(scroller.currX, scroller.currY)
             postInvalidateOnAnimation()
+        }
+        if (sectionScroller.computeScrollOffset()) {
+            sectionProgress = sectionScroller.currX.toFloat() / SECTION_PROGRESS
+            postInvalidateOnAnimation()
+        }
+        if (sectionScroller.isFinished && outgoingSection != null) {
+            finishSectionSlide()
+            invalidate()
         }
     }
 
@@ -477,18 +426,16 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         val incoming = row in section
         val outgoing = outgoingSection?.contains(row) == true
         if (!incoming && !outgoing) return false
-        return super.drawChild(canvas, child, drawingTime)
-    }
-
-    override fun dispatchDraw(canvas: android.graphics.Canvas) {
-        if (outgoingSection == null) {
-            super.dispatchDraw(canvas)
-            return
-        }
+        if (outgoingSection == null) return super.drawChild(canvas, child, drawingTime)
+        val progress = sectionProgress
+        val offset = com.luncher.domain.layout.sectionSlideOffset(incoming, progress, sectionTravel,
+            sectionDirection, scrollY - previousSectionScroll)
         val save = canvas.save()
         canvas.clipRect(scrollX, scrollY, scrollX + width, scrollY + height)
-        super.dispatchDraw(canvas)
+        canvas.translate(0f, offset)
+        val result = super.drawChild(canvas, child, drawingTime)
         canvas.restoreToCount(save)
+        return result
     }
 
     // The focused tile's name too, below it, while names show.
@@ -516,6 +463,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
 
     private companion object {
         const val SCROLL_DURATION_MS = 200
-        const val SECTION_SCROLL_DURATION_MS = 540L
+        const val SECTION_SCROLL_DURATION_MS = 460
+        const val SECTION_PROGRESS = 1000
     }
 }

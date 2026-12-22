@@ -95,7 +95,6 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         AppearanceOption.FrameThickness -> "tile_frame_thickness_dp"
         AppearanceOption.FrameOpacity -> "tile_frame_opacity"
         AppearanceOption.FrameFade -> "tile_frame_fade"
-        AppearanceOption.SectionAnimation -> "section_transition"
         AppearanceOption.AppName -> "tile_app_name"
         AppearanceOption.ClockSide -> "clock_side"
         AppearanceOption.TimeSide -> "time_side"
