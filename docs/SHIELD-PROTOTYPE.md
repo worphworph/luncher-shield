@@ -16,3 +16,13 @@ Custom rows scroll horizontally independently, without wrapping at their ends. E
 - Install the debug application alongside the original app; do not replace the active launcher while testing.
 - Test edits, moving whole rows, wide and square tiles, horizontal scrolling past the visible screen and its endpoints, group selection and app launching with the D-pad, Back, persistence after restart, and memory in idle and active states.
 - Keep the prototype branch separate from main until the device test passes.
+
+## Second prototype: profiles and VPN
+
+The Settings panel offers **VPN shortcut** and **Layouts**. Select a visible launchable application for the shield icon next to Settings. Its filled green state means Android reports an accessible VPN transport, not that a particular remote service has been verified. No network connection is initiated by Luncher itself; selecting the icon opens the chosen app.
+
+Layouts can be saved under names on the device, restored, and exported/imported as JSON. The importer for Sideload Channel Launcher 3 reads the user-selected `.slc3` database and matches app packages to installed TV-capable apps. It takes row height, tile dimensions, order, spacing and app memberships from the export. The format is interpreted in a 3840-coordinate reference space and scaled to the current TV's available width. Unmatched, non-app and widget tiles cannot be recreated; Luncher's own clock and top controls remain. Imported graphics are deliberately not copied. Loading an alternate layout keeps existing picture assignments, automatically saves a previous layout before making changes, and hides other installed apps without uninstalling them.
+
+The second prototype uses a distinct test package (`com.luncher.launcher.shield`) so it can be installed alongside the first test APK without a signing collision. Production signing and migration remain separate release concerns.
+
+Long-press a tile and choose **Tile wallpaper** to assign an existing library picture; Default wallpaper removes its override. Changing focus uses a debounced background image request and a 1500 ms eased crossfade. Pictures are rendered at up to 1920×1080 as a bounded preview rather than keeping one full-screen bitmap per tile. Existing global wallpaper remains the fallback. The layout profile stores picture identifiers, not picture file contents.

@@ -8,15 +8,29 @@ import com.luncher.domain.apps.AppCustomizations
 import com.luncher.domain.apps.AppImages
 import com.luncher.domain.apps.AppInfoScreen
 import com.luncher.domain.apps.InstalledApps
+import com.luncher.domain.apps.VpnShortcut
+import com.luncher.domain.apps.NoVpnShortcut
+import com.luncher.domain.apps.VpnStatus
+import com.luncher.domain.apps.NoVpnStatus
 import com.luncher.domain.apps.PreparedTileImages
 import com.luncher.domain.clock.Clock
 import com.luncher.domain.wallpaper.Wallpaper
+import com.luncher.domain.wallpaper.WallpaperFrost
+import com.luncher.domain.pictures.Pictures
+import com.luncher.domain.pictures.PictureImages
+import com.luncher.domain.jobs.Jobs
 
 /**
  * The ports the home screen needs. The app's composition root implements it with the adapters,
  * and tests with fakes; this module sees the ports only, never an adapter.
  */
 interface HomeGraph {
+    val focusPictures: Pictures? get() = null
+    val focusImages: PictureImages<Bitmap>? get() = null
+    val focusJobs: Jobs? get() = null
+    val focusFrost: WallpaperFrost<Bitmap>? get() = null
+    val vpnStatus: VpnStatus get() = NoVpnStatus
+    val vpnShortcut: VpnShortcut get() = NoVpnShortcut
     val installedApps: InstalledApps
     val appArrangements: AppArrangements
 

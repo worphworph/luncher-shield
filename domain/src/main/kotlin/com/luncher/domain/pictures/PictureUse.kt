@@ -12,6 +12,9 @@ sealed interface PictureUse {
 
     /** The tile of [app], in place of its own banner. */
     data class Tile(val app: LaunchableApp) : PictureUse
+
+    /** Wallpaper visible while this app's tile is focused. */
+    data class FocusWallpaper(val app: LaunchableApp) : PictureUse
 }
 
 /**
@@ -22,8 +25,8 @@ fun pictureUses(appearance: Appearance, apps: List<HomeApp>): Map<PictureId, Lis
     val uses = LinkedHashMap<PictureId, MutableList<PictureUse>>()
     appearance.background.picture?.let { uses.getOrPut(it) { ArrayList() } += PictureUse.Wallpaper }
     for (app in apps) {
-        val picture = app.customization.image?.picture ?: continue
-        uses.getOrPut(picture) { ArrayList() } += PictureUse.Tile(app.launchable)
+        app.customization.image?.picture?.let { uses.getOrPut(it) { ArrayList() } += PictureUse.Tile(app.launchable) }
+        app.customization.focusWallpaper?.let { uses.getOrPut(it) { ArrayList() } += PictureUse.FocusWallpaper(app.launchable) }
     }
     return uses
 }

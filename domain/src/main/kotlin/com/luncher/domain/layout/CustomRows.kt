@@ -17,10 +17,14 @@ fun customRows(
 ): CustomRowLayout? {
     if (placements.none { it != null }) return null
     fun px(dp: Int) = (dp * pixelsPerDp).roundToInt().coerceAtLeast(1)
+    fun padding(dp: Int) = (dp * pixelsPerDp).roundToInt().coerceAtLeast(0)
     val normal = TileLayouts(geometry, pixelsPerDp, nameHeight)
     val rows = mutableListOf<CustomRow>()
     placements.filterNotNull().groupBy { it.row }.toSortedMap().values.forEach { row ->
-        rows += CustomRow(px(row.maxOf { it.rowHeightDp }), row.map { CustomRowTile(px(it.widthDp), px(it.heightDp)) }, alignment = geometry.horizontalAlignment)
+        rows += CustomRow(px(row.maxOf { it.rowHeightDp }), row.map {
+            CustomRowTile(px(it.widthDp), px(it.heightDp), padding(it.beforeDp), padding(it.afterDp))
+        }, paddingTop = padding(row.maxOf { it.rowTopDp }), paddingBottom = padding(row.maxOf { it.rowBottomDp }),
+            alignment = geometry.horizontalAlignment)
     }
     val automatic = placements.count { it == null }
     if (automatic > 0) {

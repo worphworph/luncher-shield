@@ -400,4 +400,19 @@
     </plurals>
     <!-- Add from folder: the label above the selected picture's preview. -->
     <string name="settings_pictures_folder_preview_label">Preview</string>
+    <string name="settings_vpn">VPN shortcut</string>
+    <string name="settings_vpn_none">No application</string>
+    <string name="settings_layouts">Layouts</string>
+    <string name="settings_layout_save">Save layout</string>
+    <string name="settings_layout_load">Load layout</string>
+    <string name="settings_layout_import_scl">Import Sideload layout (.slc3)</string>
+    <string name="settings_layout_export">Export layout (.json)</string>
+    <string name="settings_layout_import">Import Luncher layout (.json)</string>
+    <string name="settings_layout_apply">Apply layout?</string>
+    <string name="settings_layout_confirm">Your previous layout is saved automatically. Existing pictures are kept.</string>
+    <string name="settings_layout_applied">Layout applied</string>
+    <string name="settings_layout_overwrite">Overwrite existing layout?</string>
+    <string name="settings_layout_empty">No saved layouts</string>
+    <string name="settings_layout_exported">Layout exported</string>
+    <string name="settings_layout_error">Could not read or write the selected layout.</string>
 </resources>

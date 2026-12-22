@@ -1,71 +1,162 @@
 package com.luncher.launcher.home
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
+import android.os.Handler
+import android.os.Looper
+import android.view.animation.AccelerateDecelerateInterpolator
 import com.luncher.domain.appearance.Background
+import com.luncher.domain.jobs.JobPriority
+import com.luncher.domain.jobs.Jobs
+import com.luncher.domain.jobs.LatestRequest
+import com.luncher.domain.pictures.PictureId
+import com.luncher.domain.pictures.PictureImages
+import com.luncher.domain.pictures.PictureStyle
 import com.luncher.domain.wallpaper.Wallpaper
+import com.luncher.domain.wallpaper.WallpaperFrost
 import com.luncher.launcher.ui.TileFrost
 import com.luncher.launcher.ui.color
 import com.luncher.launcher.ui.screenSize
 import com.luncher.launcher.ui.R as UiR
+import kotlin.math.min
+import kotlin.math.roundToInt
 
-/**
- * The home screen's wallpaper: the process's [Wallpaper], at the screen's size, as [activity]'s
- * window background, followed from [start] to [stop]. The picture once it's ready, the home
- * screen's plain color without one, and while it's drawn (saved in the background editor; again,
- * as the screen changed size or Luncher was updated), when [HomeWorking]'s window says why.
- *
- * A start reads a wallpaper kept on the main thread (in [Wallpaper.show]), so the first frame has
- * it, as the tiles' images. A drawing goes on when the home screen stops, and shows when it's back.
- * [onPicture] is told whether a picture shows, the first time and whenever that changes;
- * [onFrost], the frosted copy of the picture shown, the Frosted tiles' backdrop, or none, whenever
- * it changes.
- */
+/** The stored normal background, with an optional transient focused tile wallpaper. */
 internal class HomeWallpaper(
     private val activity: Activity,
     private val wallpaper: Wallpaper<Bitmap>,
+    private val focusImages: PictureImages<Bitmap>?,
+    focusJobs: Jobs?,
+    private val focusFrost: WallpaperFrost<Bitmap>?,
     private val onPicture: (Boolean) -> Unit,
     private val onFrost: (TileFrost?) -> Unit,
 ) {
-
+    private data class FocusFrame(val image: Bitmap, val frost: Bitmap?)
     private val plain = ColorDrawable(activity.color(UiR.color.background))
-
-    /** The image the window shows, null for the plain color, once [applied]. */
+    private val handler = Handler(Looper.getMainLooper())
+    private val loader = focusJobs?.let { LatestRequest(it, JobPriority.PICTURE_SCREENS) { action -> handler.post(action) } }
+    private var pending: Runnable? = null
+    private var focused: PictureId? = null
+    private var visible = false
+    private var baseImage: Bitmap? = null
+    private var baseFrost: Bitmap? = null
+    private var foreground: FocusFrame? = null
     private var shown: Bitmap? = null
+    private var shownDrawable: Drawable = plain
+    private var shownFrost: Bitmap? = null
+    private var animation: ValueAnimator? = null
     private var applied = false
-
     private val follow: () -> Unit = { apply(wallpaper.state) }
 
     fun start() {
+        visible = true
         wallpaper.addListener(follow)
         apply(wallpaper.state)
     }
 
     fun stop() {
+        visible = false
         wallpaper.removeListener(follow)
+        cancelPending()
+        focused = null
+        foreground = null
+        display(baseImage, baseFrost, animate = false)
     }
 
-    /** Asks for [background]'s wallpaper, which shows as [Wallpaper] tells, between [start] and [stop]. */
     fun show(background: Background) {
         val screen = activity.screenSize()
         wallpaper.show(background, screen.width, screen.height)
     }
 
-    private fun apply(state: Wallpaper.State<Bitmap>) {
-        val ready = state as? Wallpaper.State.Ready
-        setImage(ready?.image, ready?.frost)
+    /** Debounce rapid D-pad moves, decode only the latest result, and never accumulate a bitmap cache. */
+    fun focus(picture: PictureId?) {
+        if (!visible || focused == picture) return
+        focused = picture
+        cancelPending()
+        if (picture == null || loader == null || focusImages == null) {
+            foreground = null
+            display(baseImage, baseFrost, animate = true)
+            return
+        }
+        pending = Runnable {
+            val screen = activity.screenSize()
+            val scale = min(1f, min(1920f / screen.width.coerceAtLeast(1), 1080f / screen.height.coerceAtLeast(1)))
+            val width = (screen.width * scale).roundToInt().coerceAtLeast(1)
+            val height = (screen.height * scale).roundToInt().coerceAtLeast(1)
+            loader.load({ stopped ->
+                val image = focusImages.render(picture, width, height, PictureStyle(), stopped)
+                if (image == null || stopped()) null else FocusFrame(image, focusFrost?.frost(image))
+            }) { result ->
+                if (!visible || focused != picture) return@load
+                foreground = result
+                display(result?.image ?: baseImage, if (result == null) baseFrost else result.frost, animate = true)
+            }
+        }.also { handler.postDelayed(it, 150) }
     }
 
-    private fun setImage(image: Bitmap?, frost: Bitmap?) {
-        if (applied && image === shown) return
+    private fun cancelPending() {
+        pending?.let(handler::removeCallbacks)
+        pending = null
+        loader?.stop()
+    }
+
+    private fun apply(state: Wallpaper.State<Bitmap>) {
+        val ready = state as? Wallpaper.State.Ready
+        baseImage = ready?.image
+        baseFrost = ready?.frost
+        if (foreground == null) display(baseImage, baseFrost, animate = false)
+    }
+
+    private fun display(image: Bitmap?, frost: Bitmap?, animate: Boolean) {
+        if (applied && image === shown && frost === shownFrost) {
+            if (!animate) finishAnimation()
+            return
+        }
+        finishAnimation()
         val pictureChanged = !applied || (image == null) != (shown == null)
+        val previous = shownDrawable
+        val next = if (image == null) ColorDrawable(activity.color(UiR.color.background)) else BitmapDrawable(activity.resources, image)
+        val fade = animate && applied && previous !== next
         applied = true
         shown = image
-        activity.window.setBackgroundDrawable(if (image == null) plain else BitmapDrawable(activity.resources, image))
+        shownFrost = frost
+        shownDrawable = next
         if (pictureChanged) onPicture(image != null)
-        // The frost covers what the wallpaper does: the window, which it fills at its size, the screen's.
         onFrost(if (image != null && frost != null) TileFrost(frost, image.width, image.height) else null)
+        if (!fade) {
+            activity.window.setBackgroundDrawable(next)
+            return
+        }
+        next.alpha = 0
+        val layers = LayerDrawable(arrayOf(previous, next))
+        activity.window.setBackgroundDrawable(layers)
+        animation = ValueAnimator.ofInt(0,255).apply {
+            duration = 1500L
+            interpolator = AccelerateDecelerateInterpolator()
+            addUpdateListener { next.alpha = it.animatedValue as Int }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    next.alpha = 255
+                    activity.window.setBackgroundDrawable(next)
+                    this@HomeWallpaper.animation = null
+                }
+            })
+            start()
+        }
+    }
+
+    private fun finishAnimation() {
+        animation?.removeAllListeners()
+        animation?.cancel()
+        animation = null
+        shownDrawable.alpha = 255
+        activity.window.setBackgroundDrawable(shownDrawable)
     }
 }

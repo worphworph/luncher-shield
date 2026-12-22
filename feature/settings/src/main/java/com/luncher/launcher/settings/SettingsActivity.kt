@@ -1,12 +1,17 @@
 package com.luncher.launcher.settings
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.view.View
 import android.widget.ImageView
+import android.widget.EditText
+import com.luncher.domain.apps.LayoutProfile
+import com.luncher.domain.apps.LayoutTile
+import java.io.ByteArrayOutputStream
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -64,25 +69,155 @@ class SettingsActivity : Activity() {
     private fun label(entry: SettingsEntry): Int = when (entry) {
         SettingsEntry.HideApps -> R.string.settings_hide_apps
         SettingsEntry.Appearance -> R.string.settings_appearance
+        SettingsEntry.Vpn -> R.string.settings_vpn
+        SettingsEntry.Layouts -> R.string.settings_layouts
         SettingsEntry.SystemSettings -> R.string.settings_system
     }
 
     private fun icon(entry: SettingsEntry): Int = when (entry) {
         SettingsEntry.HideApps -> UiR.drawable.icon_eye_off
         SettingsEntry.Appearance -> UiR.drawable.icon_palette
+        SettingsEntry.Vpn -> UiR.drawable.icon_tv
+        SettingsEntry.Layouts -> UiR.drawable.icon_folder
         SettingsEntry.SystemSettings -> UiR.drawable.icon_tv
     }
 
     /** At the entry's end: a screen of Luncher's, or another app. */
     private fun end(entry: SettingsEntry): Int = when (entry) {
-        SettingsEntry.HideApps, SettingsEntry.Appearance -> UiR.drawable.icon_chevron
+        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts -> UiR.drawable.icon_chevron
         SettingsEntry.SystemSettings -> UiR.drawable.icon_open
     }
 
     private fun open(entry: SettingsEntry) = when (entry) {
         SettingsEntry.HideApps -> openOwnPanel(Intent(this, HideAppsActivity::class.java))
         SettingsEntry.Appearance -> openOwnPanel(Intent(this, AppearanceActivity::class.java))
+        SettingsEntry.Vpn -> chooseVpn()
+        SettingsEntry.Layouts -> showLayouts()
         SettingsEntry.SystemSettings -> openSystemSettings()
+    }
+
+    private fun chooseVpn() {
+        val apps = graph.installedApps.tvApps().filter { it.launchable.packageName != packageName }.sortedBy { it.label.lowercase() }
+        val selected = graph.vpnShortcut.read()
+        val labels = arrayOf(getString(R.string.settings_vpn_none)) + apps.map { it.label }.toTypedArray()
+        AlertDialog.Builder(this).setTitle(R.string.settings_vpn)
+            .setSingleChoiceItems(labels, apps.indexOfFirst { it.launchable == selected } + 1) { dialog, choice ->
+                graph.vpnShortcut.save(if (choice == 0) null else apps[choice - 1].launchable)
+                dialog.dismiss()
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun currentLayout(): LayoutProfile {
+        val geometry = graph.appearanceSettings.read().tileGeometry
+        return LayoutProfile(graph.appArrangements.read(), graph.appCustomizations.read().mapValues { (_, c) ->
+            LayoutTile(c.name, c.placement, c.groupMembers, c.focusWallpaper)
+        }, geometry.gapDp, geometry.horizontalAlignment, geometry.appName)
+    }
+
+    /** Saves a previous copy before restoring/importing; images already in the library are kept. */
+    private fun applyLayout(profile: LayoutProfile) {
+        AlertDialog.Builder(this).setTitle(R.string.settings_layout_apply)
+            .setMessage(R.string.settings_layout_confirm)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                graph.layoutProfiles.save("Previous " + System.currentTimeMillis(), currentLayout())
+                graph.appCustomizations.save(profile.applyTo(graph.appCustomizations.read()))
+                graph.appArrangements.save(profile.arrangement)
+                val appearance = graph.appearanceSettings.read()
+                graph.appearanceSettings.write(appearance.copy(tileGeometry = appearance.tileGeometry.copy(
+                    gapDp = profile.gapDp, horizontalAlignment = profile.alignment, appName = profile.appName)))
+                Toast.makeText(this, R.string.settings_layout_applied, Toast.LENGTH_SHORT).show()
+            }.show()
+    }
+
+    private fun showLayouts() {
+        val actions = intArrayOf(R.string.settings_layout_save,R.string.settings_layout_load,R.string.settings_layout_import_scl,R.string.settings_layout_export,R.string.settings_layout_import)
+        AlertDialog.Builder(this).setTitle(R.string.settings_layouts)
+            .setItems(actions.map { getString(it) }.toTypedArray()) { _, choice ->
+                when (choice) {
+                    0 -> saveLayout()
+                    1 -> loadLayout()
+                    2 -> openLayoutFile(IMPORT_SCL)
+                    3 -> exportLayout()
+                    4 -> openLayoutFile(IMPORT_PROFILE)
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun saveLayout() {
+        val name = EditText(this).apply { setSingleLine(true); setText("Layout " + (graph.layoutProfiles.names().size + 1)) }
+        AlertDialog.Builder(this).setTitle(R.string.settings_layout_save).setView(name)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val value = name.text.toString().trim().take(100)
+                if (value.isNotBlank()) {
+                    if (value in graph.layoutProfiles.names()) {
+                        AlertDialog.Builder(this).setMessage(R.string.settings_layout_overwrite)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(android.R.string.ok) { _, _ -> graph.layoutProfiles.save(value, currentLayout()) }.show()
+                    } else graph.layoutProfiles.save(value, currentLayout())
+                }
+            }.show()
+    }
+
+    private fun loadLayout() {
+        val names = graph.layoutProfiles.names()
+        if (names.isEmpty()) { Toast.makeText(this, R.string.settings_layout_empty, Toast.LENGTH_SHORT).show(); return }
+        AlertDialog.Builder(this).setTitle(R.string.settings_layout_load).setItems(names.toTypedArray()) { _, choice ->
+            runCatching { graph.layoutProfiles.read(names[choice]) }.onSuccess { it?.let(::applyLayout) }.onFailure { layoutError() }
+        }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openLayoutFile(request: Int) {
+        try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), request) }
+        catch (_: ActivityNotFoundException) {
+            try { startActivityForResult(Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), request) }
+            catch (_: ActivityNotFoundException) { layoutError() }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun exportLayout() {
+        try { startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, "Luncher-layout.json"), EXPORT_PROFILE) }
+        catch (_: ActivityNotFoundException) { layoutError() }
+    }
+
+    @Deprecated("Android Activity result API supports the project's minimum SDK")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK || requestCode !in listOf(IMPORT_SCL, IMPORT_PROFILE, EXPORT_PROFILE)) return
+        val uri = data?.data ?: return
+        val profile = if (requestCode == EXPORT_PROFILE) currentLayout() else null
+        val installed = graph.installedApps.tvApps().filter { it.launchable.packageName != packageName }
+        val viewport = (resources.displayMetrics.widthPixels / resources.displayMetrics.density).toInt()
+        Thread {
+            val result = runCatching {
+                if (profile != null) {
+                    contentResolver.openOutputStream(uri)?.use { it.write(graph.layoutProfiles.encode(profile)) } ?: error("Cannot write layout")
+                    null
+                } else contentResolver.openInputStream(uri)?.use { input ->
+                    if (requestCode == IMPORT_SCL) graph.layoutProfiles.importSideload(input, viewport, installed)
+                    else {
+                        val buffer = ByteArray(8192); val bytes = ByteArrayOutputStream()
+                        while (true) { val count = input.read(buffer); if (count < 0) break; require(bytes.size() + count <= 1_048_576); bytes.write(buffer,0,count) }
+                        graph.layoutProfiles.decode(bytes.toByteArray())
+                    }
+                } ?: error("Cannot read layout")
+            }
+            runOnUiThread { if (!isFinishing && !isDestroyed) result.onSuccess { imported ->
+                if (imported != null) applyLayout(imported) else Toast.makeText(this, R.string.settings_layout_exported, Toast.LENGTH_SHORT).show()
+            }.onFailure { layoutError() } }
+        }.start()
+    }
+
+    private fun layoutError() = Toast.makeText(this, R.string.settings_layout_error, Toast.LENGTH_LONG).show()
+
+    private companion object {
+        const val IMPORT_SCL = 201
+        const val IMPORT_PROFILE = 202
+        const val EXPORT_PROFILE = 203
     }
 
     /**

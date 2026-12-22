@@ -38,4 +38,9 @@
     <string name="home_placement_choose_row_height">ارتفاع الصف (dp)</string>
     <string name="home_placement_row_up">نقل الصف لأعلى</string>
     <string name="home_placement_row_down">نقل الصف لأسفل</string>
+    <string name="home_vpn_on">VPN نشط</string>
+    <string name="home_vpn_off">VPN غير نشط</string>
+    <string name="home_vpn_unknown">حالة VPN غير معروفة</string>
+    <string name="home_tile_wallpaper">خلفية المربع</string>
+    <string name="home_tile_wallpaper_default">الخلفية الافتراضية</string>
 </resources>

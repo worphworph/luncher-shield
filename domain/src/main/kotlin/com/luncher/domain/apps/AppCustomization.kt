@@ -14,6 +14,8 @@ data class AppCustomization(
     val groupMembers: List<LaunchableApp> = emptyList(),
     /** Null preserves the automatically laid out grid for this app. */
     val placement: TilePlacement? = null,
+    /** Optional picture from the library displayed while this tile is focused. */
+    val focusWallpaper: com.luncher.domain.pictures.PictureId? = null,
 ) {
     companion object {
         /** Nothing set: the app as the device reports it. */

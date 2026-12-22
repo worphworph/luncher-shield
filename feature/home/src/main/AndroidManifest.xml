@@ -3,6 +3,8 @@
 
     <!-- As the app declares it, so the JVM tests, which have no app manifest, follow a
          right-to-left language as the app does. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <application android:supportsRtl="true">
 
         <!-- How the home screen behaves; what makes it the device's home screen and a TV app (its

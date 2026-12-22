@@ -130,7 +130,7 @@ private fun Context.usesText(uses: List<PictureUse>, background: () -> String): 
     for (use in uses) {
         when (use) {
             PictureUse.Wallpaper -> wallpaper = true
-            is PictureUse.Tile -> tiles++
+            is PictureUse.Tile, is PictureUse.FocusWallpaper -> tiles++
         }
     }
     return listOfNotNull(

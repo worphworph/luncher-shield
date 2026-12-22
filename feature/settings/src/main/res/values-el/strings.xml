@@ -208,4 +208,19 @@
         <item quantity="other"><xliff:g id="count" example="5">%d</xliff:g> εικόνες</item>
     </plurals>
     <string name="settings_pictures_folder_preview_label">Προεπισκόπηση</string>
+    <string name="settings_vpn">Συντόμευση VPN</string>
+    <string name="settings_vpn_none">Χωρίς εφαρμογή</string>
+    <string name="settings_layouts">Διατάξεις</string>
+    <string name="settings_layout_save">Αποθήκευση διάταξης</string>
+    <string name="settings_layout_load">Φόρτωση διάταξης</string>
+    <string name="settings_layout_import_scl">Εισαγωγή Sideload (.slc3)</string>
+    <string name="settings_layout_export">Εξαγωγή διάταξης (.json)</string>
+    <string name="settings_layout_import">Εισαγωγή Luncher (.json)</string>
+    <string name="settings_layout_apply">Εφαρμογή διάταξης;</string>
+    <string name="settings_layout_confirm">Η προηγούμενη διάταξη αποθηκεύεται αυτόματα.</string>
+    <string name="settings_layout_applied">Η διάταξη εφαρμόστηκε</string>
+    <string name="settings_layout_overwrite">Αντικατάσταση διάταξης;</string>
+    <string name="settings_layout_empty">Δεν υπάρχουν διατάξεις</string>
+    <string name="settings_layout_exported">Εξαγωγή ολοκληρώθηκε</string>
+    <string name="settings_layout_error">Δεν ήταν δυνατή η ανάγνωση ή εγγραφή.</string>
 </resources>

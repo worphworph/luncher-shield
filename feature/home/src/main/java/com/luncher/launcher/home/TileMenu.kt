@@ -202,6 +202,7 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
         AppAction.Hide -> R.string.home_menu_hide
         AppAction.Rename -> R.string.home_menu_rename
         AppAction.TileBanner -> R.string.home_menu_tile_banner
+        AppAction.TileWallpaper -> R.string.home_tile_wallpaper
         AppAction.Placement -> R.string.home_menu_placement
         AppAction.Group -> R.string.home_menu_group
         AppAction.Info -> R.string.home_menu_info
@@ -212,6 +213,7 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
         AppAction.Hide -> UiR.drawable.icon_eye_off
         AppAction.Rename -> UiR.drawable.icon_pencil
         AppAction.TileBanner -> UiR.drawable.icon_image
+        AppAction.TileWallpaper -> UiR.drawable.icon_image
         AppAction.Placement -> UiR.drawable.icon_move
         AppAction.Group -> UiR.drawable.icon_folder
         AppAction.Info -> UiR.drawable.icon_info

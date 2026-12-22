@@ -188,4 +188,19 @@
         <item quantity="other"><xliff:g id="count" example="5">%d</xliff:g> 张图片</item>
     </plurals>
     <string name="settings_pictures_folder_preview_label">预览</string>
+    <string name="settings_vpn">VPN 快捷方式</string>
+    <string name="settings_vpn_none">不选择应用</string>
+    <string name="settings_layouts">布局</string>
+    <string name="settings_layout_save">保存布局</string>
+    <string name="settings_layout_load">加载布局</string>
+    <string name="settings_layout_import_scl">导入 Sideload 布局 (.slc3)</string>
+    <string name="settings_layout_export">导出布局 (.json)</string>
+    <string name="settings_layout_import">导入 Luncher 布局 (.json)</string>
+    <string name="settings_layout_apply">应用布局？</string>
+    <string name="settings_layout_confirm">自动保存之前的布局，保留现有图片。</string>
+    <string name="settings_layout_applied">已应用布局</string>
+    <string name="settings_layout_overwrite">覆盖现有布局？</string>
+    <string name="settings_layout_empty">没有保存的布局</string>
+    <string name="settings_layout_exported">已导出布局</string>
+    <string name="settings_layout_error">无法读取或写入布局。</string>
 </resources>

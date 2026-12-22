@@ -37,7 +37,7 @@ android {
         // A debug build is an app of its own, "Luncher (debug)" (src/debug/), so it installs next
         // to a release, which is signed with another key.
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = ".shield"
         }
         release {
             isMinifyEnabled = true

@@ -19,6 +19,9 @@ sealed interface AppAction {
     /** Shows a picture of the library on the app's tile, framed as the user says, or its own banner again ([TileImage]). */
     data object TileBanner : AppAction
 
+    /** Select the wallpaper displayed while a tile is focused. */
+    data object TileWallpaper : AppAction
+
     /** Edit a tile's row and dimensions. */
     data object Placement : AppAction
 
@@ -49,6 +52,7 @@ fun appActions(arranged: ArrangedApps, app: HomeApp, hasAppInfo: Boolean): List<
         AppMenuEntry(AppAction.Hide),
         AppMenuEntry(AppAction.Rename),
         AppMenuEntry(AppAction.TileBanner),
+        AppMenuEntry(AppAction.TileWallpaper),
         AppMenuEntry(AppAction.Placement),
         AppMenuEntry(AppAction.Group),
         AppMenuEntry(AppAction.Info, available = hasAppInfo),

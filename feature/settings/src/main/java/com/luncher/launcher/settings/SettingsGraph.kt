@@ -8,6 +8,10 @@ import com.luncher.domain.apps.AppArrangements
 import com.luncher.domain.apps.AppCustomizations
 import com.luncher.domain.apps.AppImages
 import com.luncher.domain.apps.InstalledApps
+import com.luncher.domain.apps.LayoutProfiles
+import com.luncher.domain.apps.NoLayoutProfiles
+import com.luncher.domain.apps.VpnShortcut
+import com.luncher.domain.apps.NoVpnShortcut
 import com.luncher.domain.apps.PreparedTileImages
 import com.luncher.domain.apps.PreparedTiles
 import com.luncher.domain.jobs.Jobs
@@ -24,6 +28,8 @@ import com.luncher.domain.wallpaper.Wallpaper
  * adapters, and tests with fakes; this module sees the ports only, never an adapter.
  */
 interface SettingsGraph {
+    val layoutProfiles: LayoutProfiles get() = NoLayoutProfiles
+    val vpnShortcut: VpnShortcut get() = NoVpnShortcut
     val installedApps: InstalledApps
     val appArrangements: AppArrangements
 

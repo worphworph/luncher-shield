@@ -34,7 +34,7 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
     override fun onFinishInflate() {
         super.onFinishInflate()
         clock = findViewById(R.id.home_clock)
-        settings = findViewById(R.id.home_settings)
+        settings = findViewById(R.id.home_actions)
         arrange()
     }
 

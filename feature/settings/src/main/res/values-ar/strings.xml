@@ -276,4 +276,19 @@
         <item quantity="other"><xliff:g id="count" example="100">%d</xliff:g> صورة</item>
     </plurals>
     <string name="settings_pictures_folder_preview_label">معاينة</string>
+    <string name="settings_vpn">اختصار VPN</string>
+    <string name="settings_vpn_none">لا تطبيق</string>
+    <string name="settings_layouts">التخطيطات</string>
+    <string name="settings_layout_save">حفظ التخطيط</string>
+    <string name="settings_layout_load">تحميل التخطيط</string>
+    <string name="settings_layout_import_scl">استيراد Sideload (.slc3)</string>
+    <string name="settings_layout_export">تصدير التخطيط (.json)</string>
+    <string name="settings_layout_import">استيراد Luncher (.json)</string>
+    <string name="settings_layout_apply">تطبيق التخطيط؟</string>
+    <string name="settings_layout_confirm">يتم حفظ التخطيط السابق تلقائيا.</string>
+    <string name="settings_layout_applied">تم تطبيق التخطيط</string>
+    <string name="settings_layout_overwrite">استبدال التخطيط؟</string>
+    <string name="settings_layout_empty">لا توجد تخطيطات</string>
+    <string name="settings_layout_exported">تم التصدير</string>
+    <string name="settings_layout_error">تعذر قراءة أو كتابة التخطيط.</string>
 </resources>

@@ -13,6 +13,12 @@ sealed interface SettingsEntry {
     /** Opens the editor of the home screen's appearance. */
     data object Appearance : SettingsEntry
 
+    /** Selects the VPN application shortcut. */
+    data object Vpn : SettingsEntry
+
+    /** Save, restore or import a home screen layout. */
+    data object Layouts : SettingsEntry
+
     /** Opens the device's own settings app. */
     data object SystemSettings : SettingsEntry
 }

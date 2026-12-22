@@ -37,4 +37,9 @@
     <string name="home_placement_choose_row_height">Ύψος σειράς (dp)</string>
     <string name="home_placement_row_up">Μετακίνηση σειράς επάνω</string>
     <string name="home_placement_row_down">Μετακίνηση σειράς κάτω</string>
+    <string name="home_vpn_on">VPN ενεργό</string>
+    <string name="home_vpn_off">VPN ανενεργό</string>
+    <string name="home_vpn_unknown">Άγνωστη κατάσταση VPN</string>
+    <string name="home_tile_wallpaper">Ταπετσαρία πλακιδίου</string>
+    <string name="home_tile_wallpaper_default">Προεπιλεγμένη ταπετσαρία</string>
 </resources>

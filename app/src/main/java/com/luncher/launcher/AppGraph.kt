@@ -11,6 +11,12 @@ import com.luncher.domain.apps.AppCustomizations
 import com.luncher.domain.apps.AppInfoScreen
 import com.luncher.domain.apps.AppImages
 import com.luncher.domain.apps.InstalledApps
+import com.luncher.domain.apps.LayoutProfiles
+import com.luncher.launcher.apps.PreferencesLayoutProfiles
+import com.luncher.domain.apps.VpnShortcut
+import com.luncher.domain.apps.VpnStatus
+import com.luncher.launcher.apps.PreferencesVpnShortcut
+import com.luncher.launcher.apps.AndroidVpnStatus
 import com.luncher.domain.apps.PreparedTileImages
 import com.luncher.domain.apps.PreparedTiles
 import com.luncher.domain.clock.Clock
@@ -22,6 +28,7 @@ import com.luncher.domain.pictures.Pictures
 import com.luncher.domain.pictures.PreparedPictures
 import com.luncher.domain.pictures.ReceivedPictures
 import com.luncher.domain.wallpaper.Wallpaper
+import com.luncher.domain.wallpaper.WallpaperFrost
 import com.luncher.launcher.appearance.PreferencesAppearanceSettings
 import com.luncher.launcher.apps.BannerImages
 import com.luncher.launcher.apps.CachedBannerImages
@@ -55,6 +62,15 @@ import com.luncher.launcher.wallpaper.FileStoredWallpaper
 open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
 
     protected val appContext: Context = context.applicationContext
+
+    override val focusPictures: Pictures get() = pictures
+    override val focusImages: PictureImages<Bitmap> get() = pictureImages
+    override val focusJobs: Jobs get() = jobs
+    override val focusFrost: WallpaperFrost<Bitmap> by lazy { BlurredWallpaperFrost() }
+
+    override val layoutProfiles: LayoutProfiles by lazy { PreferencesLayoutProfiles(appContext) }
+    override val vpnShortcut: VpnShortcut by lazy { PreferencesVpnShortcut(appContext) }
+    override val vpnStatus: VpnStatus by lazy { AndroidVpnStatus(appContext) }
 
     override val installedApps: InstalledApps by lazy { PackageManagerInstalledApps(appContext) }
 

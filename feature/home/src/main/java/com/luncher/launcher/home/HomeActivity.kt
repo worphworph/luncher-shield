@@ -13,7 +13,9 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewTreeObserver
 import android.widget.TextView
+import android.widget.ImageView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import com.luncher.domain.appearance.Appearance
@@ -63,9 +65,15 @@ class HomeActivity : Activity() {
     private lateinit var tiles: AppTilesView
     private lateinit var clockView: ClockView
     private lateinit var settingsEntry: View
+    private lateinit var vpnEntry: ImageView
+    private val vpnChanged: () -> Unit = { updateVpnShortcut() }
+    private var vpnActive: Boolean? = null
     private lateinit var empty: TextView
     private lateinit var move: MoveMode
     private lateinit var wallpaper: HomeWallpaper
+    private val focusChange = ViewTreeObserver.OnGlobalFocusChangeListener { _, next ->
+        if (next != null) wallpaper.focus((next as? AppTileView)?.app?.customization?.focusWallpaper)
+    }
     private lateinit var working: HomeWorking
 
     /** The tiles' menu: made the first time a long press opens it. */
@@ -134,11 +142,19 @@ class HomeActivity : Activity() {
         clockView = findViewById(R.id.home_clock)
         settingsEntry = findViewById(R.id.home_settings)
         settingsEntry.setOnClickListener { openSettings() }
-        wallpaper = HomeWallpaper(this, graph.wallpaper, ::showOnPicture) { tiles.frost = it }
+        vpnEntry = findViewById(R.id.home_vpn)
+        vpnEntry.setOnClickListener {
+            val app = graph.vpnShortcut.read()
+            if (app == null) openSettings() else {
+                val launchable = installedApps.tvApps().firstOrNull { it.launchable == app }
+                if (launchable != null) open(HomeApp(launchable)) else openSettings()
+            }
+        }
+        wallpaper = HomeWallpaper(this, graph.wallpaper, graph.focusImages, graph.focusJobs, graph.focusFrost, ::showOnPicture) { tiles.frost = it }
         working = HomeWorking(this, graph.wallpaper, tileImages)
         move = MoveMode(
             tiles,
-            normalBar = listOf(clockView, settingsEntry),
+            normalBar = listOf(clockView, settingsEntry, vpnEntry),
             title = findViewById(R.id.home_move_title),
             hint = findViewById(R.id.home_move_hint),
             arrangements,
@@ -170,8 +186,12 @@ class HomeActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        graph.vpnShortcut.addListener(vpnChanged)
+        updateVpnShortcut()
+        graph.vpnStatus.start { vpnActive = it; updateVpnShortcut() }
         clockView.start(clock)
         wallpaper.start()
+        window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener(focusChange)
         working.start()
         tileImages.addListener(showTileImages)
         appearanceSettings.addListener(showAppearance)
@@ -190,7 +210,10 @@ class HomeActivity : Activity() {
         renameDialog?.dismiss()
         groupDialog?.dismiss()
         move.end()
+        graph.vpnStatus.stop()
+        graph.vpnShortcut.removeListener(vpnChanged)
         clockView.stop()
+        window.decorView.viewTreeObserver.removeOnGlobalFocusChangeListener(focusChange)
         wallpaper.stop()
         working.stop()
         tileImages.removeListener(showTileImages)
@@ -261,7 +284,7 @@ class HomeActivity : Activity() {
         shownTheme = theme
         val roles = colorRoles(theme)
         tiles.accent = roles.homeAccent
-        settingsEntry.background = StateListDrawable().apply {
+        for (entry in listOf(settingsEntry, vpnEntry)) entry.background = StateListDrawable().apply {
             addState(intArrayOf(android.R.attr.state_focused), GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
                 setColor(roles.homeAccent)
@@ -297,6 +320,7 @@ class HomeActivity : Activity() {
                 startActivity(TileBannerActivity.intent(this, tile.app.launchable, tiles.placeOf(tile)))
                 true
             }
+            AppAction.TileWallpaper -> chooseTileWallpaper(tile.app)
             AppAction.Placement -> editPlacement(tile.app)
             AppAction.Group -> editGroup(tile.app)
             AppAction.Info -> Handover.toScreen { openAppInfo(tile.app) }
@@ -408,6 +432,22 @@ class HomeActivity : Activity() {
         empty.visibility = View.VISIBLE
     }
 
+    private fun chooseTileWallpaper(app: HomeApp) {
+        val pictures = graph.focusPictures?.read().orEmpty().sortedBy { it.name.lowercase() }
+        val names = arrayOf(getString(R.string.home_tile_wallpaper_default)) + pictures.map { it.name }.toTypedArray()
+        val selected = pictures.indexOfFirst { it.id == app.customization.focusWallpaper } + 1
+        groupDialog?.dismiss()
+        groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_tile_wallpaper)
+            .setSingleChoiceItems(names, selected) { dialog, choice ->
+                val latest = arranged ?: return@setSingleChoiceItems
+                val current = latest.shown.firstOrNull { it.launchable == app.launchable } ?: return@setSingleChoiceItems
+                val picture = if (choice == 0) null else pictures[choice - 1].id
+                customizations.save(latest.withFocusWallpaper(current, picture))
+                wallpaper.focus(picture)
+                dialog.dismiss()
+            }.setNegativeButton(android.R.string.cancel, null).create().also { it.show() }
+    }
+
     /** Explicit row assignment and dimensions, edited with the remote without typing. */
     private fun editPlacement(app: HomeApp) {
         val current = arranged ?: return
@@ -513,6 +553,16 @@ class HomeActivity : Activity() {
         } catch (e: ActivityNotFoundException) {
             refresh()   // uninstalled since the tiles were read: drop its tile
         }
+    }
+
+    private fun updateVpnShortcut() {
+        if (!::vpnEntry.isInitialized) return
+        vpnEntry.setImageResource(if (vpnActive == true) R.drawable.home_vpn_on else R.drawable.home_vpn_off)
+        vpnEntry.contentDescription = getString(when (vpnActive) {
+            true -> R.string.home_vpn_on
+            false -> R.string.home_vpn_off
+            null -> R.string.home_vpn_unknown
+        })
     }
 
     private fun openSettings() {

@@ -122,6 +122,9 @@ class ArrangedApps internal constructor(
         }
     }
 
+    fun withFocusWallpaper(app: HomeApp, picture: PictureId?): Map<LaunchableApp, AppCustomization> =
+        changed(app) { it.copy(focusWallpaper = picture) }
+
     /** A group's tile always includes its own app, and any other installed members, in stored order. */
     fun groupApps(app: HomeApp): List<HomeApp> {
         val installed = (shown + hidden).associateBy { it.launchable }
@@ -140,9 +143,9 @@ class ArrangedApps internal constructor(
      * when no app's tile shows one: nothing to store.
      */
     fun withoutPictures(deleted: Set<PictureId>): Map<LaunchableApp, AppCustomization>? {
-        if (customizations.values.none { it.image?.picture in deleted }) return null
+        if (customizations.values.none { it.image?.picture in deleted || it.focusWallpaper in deleted }) return null
         return customizations.mapValues { (_, customization) ->
-            if (customization.image?.picture in deleted) customization.copy(image = null) else customization
+            customization.copy(image = customization.image?.takeUnless { it.picture in deleted }, focusWallpaper = customization.focusWallpaper?.takeUnless { it in deleted })
         }.filterValues { it != AppCustomization.NONE }
     }
 

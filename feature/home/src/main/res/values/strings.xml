@@ -73,4 +73,9 @@
     <string name="home_placement_choose_row_height">Row height (dp)</string>
     <string name="home_placement_row_up">Move row up</string>
     <string name="home_placement_row_down">Move row down</string>
+    <string name="home_vpn_on">VPN active</string>
+    <string name="home_vpn_off">VPN inactive</string>
+    <string name="home_vpn_unknown">VPN status unknown</string>
+    <string name="home_tile_wallpaper">Tile wallpaper</string>
+    <string name="home_tile_wallpaper_default">Default wallpaper</string>
 </resources>

@@ -30,7 +30,7 @@ jobs:
       - name: Compile debug APK and test domain
         run: ./gradlew :domain:test :app:assembleDebug
       - name: Check configuration persistence
-        run: ./gradlew :platform:testDebugUnitTest --tests 'com.luncher.launcher.apps.PreferencesAppCustomizationsTest'
+        run: ./gradlew :platform:testDebugUnitTest --tests 'com.luncher.launcher.apps.PreferencesAppCustomizationsTest' --tests 'com.luncher.launcher.apps.PreferencesLayoutProfilesTest' --tests 'com.luncher.launcher.apps.PreferencesVpnShortcutTest'
       - uses: actions/upload-artifact@v7
         with:
           name: luncher-shield-debug-apk
