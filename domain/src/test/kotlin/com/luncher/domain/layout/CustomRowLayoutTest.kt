@@ -32,6 +32,19 @@ class CustomRowLayoutTest {
         assertEquals(100, layout.top(2))
     }
 
+    @Test fun `explicit name modes reserve space only where names can show`() {
+        val geometry = com.luncher.domain.appearance.TileGeometry(gapDp = 10, appName = com.luncher.domain.appearance.AppName.OFF)
+        val first = com.luncher.domain.apps.TilePlacement(1, 120, 60, rowAppName = com.luncher.domain.appearance.AppName.ALWAYS)
+        val second = com.luncher.domain.apps.TilePlacement(2, 120, 60, rowAppName = com.luncher.domain.appearance.AppName.OFF)
+        val third = com.luncher.domain.apps.TilePlacement(3, 120, 60)
+        val layout = customRows(listOf(first, second, third), geometry, 1f, 300, 20)!!
+        assertEquals(90, layout.top(1))
+        assertEquals(160, layout.top(2))
+        assertEquals(220, layout.contentHeight)
+        val global = customRows(listOf(first, second, third), geometry.copy(appName = com.luncher.domain.appearance.AppName.WHEN_FOCUSED), 1f, 300, 20)!!
+        assertEquals(240, global.contentHeight)
+    }
+
     @Test fun `uses row and individual tile sizes and spacing`() {
         val layout = CustomRowLayout(listOf(
             CustomRow(100, listOf(CustomRowTile(80, 80, before = 10), CustomRowTile(160, 100)), paddingTop = 5),

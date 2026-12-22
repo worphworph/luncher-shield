@@ -10,9 +10,11 @@ data class CustomRow(
     val paddingBottom: Int = 0,
     val alignment: HorizontalAlignment = HorizontalAlignment.LEFT,
     val paddingLeft: Int = 0,
+    /** Null uses the global row's name room, zero overrides it off. */
+    val nameRoom: Int? = null,
 ) {
     init {
-        require(height > 0 && paddingTop >= 0 && paddingBottom >= 0 && paddingLeft >= 0)
+        require(height > 0 && paddingTop >= 0 && paddingBottom >= 0 && paddingLeft >= 0 && (nameRoom == null || nameRoom >= 0))
     }
 }
 
@@ -40,7 +42,7 @@ class CustomRowLayout(
     private val rowWidths = IntArray(rowCount)
     private val rowStarts = IntArray(rowCount)
     private val rowEnds = IntArray(rowCount)
-    private val nameRoom = nameHeight
+    private val namesByRow = IntArray(rowCount) { rows[it].nameRoom ?: nameHeight }
     private val positions: List<Position>
     private val up: IntArray
     private val down: IntArray
@@ -70,7 +72,7 @@ class CustomRowLayout(
                 left += tile.width + tile.after + gap
             }
             maxWidth = maxOf(maxWidth, rowWidth)
-            top += row.paddingTop + rowHeight + row.paddingBottom + if (row.tiles.isEmpty()) 0 else nameHeight
+            top += row.paddingTop + rowHeight + row.paddingBottom + if (row.tiles.isEmpty()) 0 else namesByRow[rowIndex]
             rowEnds[rowIndex] = top
             if (rowIndex < rows.lastIndex) top += gap
         }
@@ -120,7 +122,7 @@ class CustomRowLayout(
         val available = viewport.coerceAtLeast(0)
         val row = row(index)
         val tileStart = top(index)
-        val tileEnd = tileStart + height(index) + nameRoom
+        val tileEnd = tileStart + height(index) + namesByRow[row]
         val rowStart = rowStarts[row]
         val rowEnd = rowEnds[row]
         val (start, end) = when {

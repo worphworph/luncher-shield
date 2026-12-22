@@ -24,7 +24,8 @@ fun customRows(
         rows += CustomRow(px(row.maxOf { it.rowHeightDp }), row.map {
             CustomRowTile(px(it.widthDp), px(it.heightDp), padding(it.beforeDp), padding(it.afterDp))
         }, paddingTop = padding(row.maxOf { it.rowTopDp }), paddingBottom = padding(row.maxOf { it.rowBottomDp }),
-            alignment = geometry.horizontalAlignment, paddingLeft = padding(row.maxOf { it.rowLeftDp }))
+            alignment = geometry.horizontalAlignment, paddingLeft = padding(row.maxOf { it.rowLeftDp }),
+            nameRoom = if ((row.first().rowAppName ?: geometry.appName) == com.luncher.domain.appearance.AppName.OFF) 0 else nameHeight)
     }
     val automatic = placements.count { it == null }
     if (automatic > 0) {

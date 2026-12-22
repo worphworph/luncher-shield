@@ -65,6 +65,9 @@ class HomeAppsTest {
         val updated = arranged.withRowHeight(tile, first.placement!!.copy(rowHeightDp = 100))
         assertEquals("Cinema", updated.getValue(id("news")).name)
         assertEquals(100, updated.getValue(id("music")).placement!!.rowHeightDp)
+        val names = arranged.withRowHeight(tile, first.placement.copy(rowAppName = com.luncher.domain.appearance.AppName.ALWAYS))
+        assertEquals(com.luncher.domain.appearance.AppName.ALWAYS, names.getValue(id("music")).placement!!.rowAppName)
+        assertEquals(com.luncher.domain.appearance.AppName.ALWAYS, names.getValue(id("news")).placement!!.rowAppName)
     }
 
     @Test

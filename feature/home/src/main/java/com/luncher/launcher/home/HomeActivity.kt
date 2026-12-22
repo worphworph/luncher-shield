@@ -19,6 +19,7 @@ import android.widget.ImageView
 import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import com.luncher.domain.appearance.Appearance
+import com.luncher.domain.appearance.AppName
 import com.luncher.domain.appearance.ThemeAppearance
 import com.luncher.domain.appearance.colorRoles
 import com.luncher.domain.apps.AppAction
@@ -487,6 +488,7 @@ class HomeActivity : Activity() {
             getString(R.string.home_placement_row_bottom, placement.rowBottomDp),
             getString(R.string.home_placement_row_left, placement.rowLeftDp),
             getString(R.string.home_placement_uniform_row),
+            getString(R.string.home_placement_row_names, rowNameLabel(placement.rowAppName)),
         )
         groupDialog?.dismiss()
         groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_menu_placement)
@@ -500,7 +502,7 @@ class HomeActivity : Activity() {
                             savePlacement(app, placement.copy(row = it,
                                 rowHeightDp = target?.rowHeightDp ?: placement.heightDp,
                                 rowTopDp = target?.rowTopDp ?: 0, rowBottomDp = target?.rowBottomDp ?: 0,
-                                rowLeftDp = target?.rowLeftDp ?: 0))
+                                rowLeftDp = target?.rowLeftDp ?: 0, rowAppName = target?.rowAppName))
                         }
                     }
                     1 -> choosePlacement(R.string.home_placement_choose_width, (48..800 step 16).toList(), placement.widthDp) {
@@ -531,6 +533,7 @@ class HomeActivity : Activity() {
                     11 -> choosePlacement(R.string.home_placement_gap, (0..400 step 4).toList(), placement.rowLeftDp) {
                         savePlacement(app, placement.copy(rowLeftDp = it), wholeRow = true)
                     }
+                    13 -> chooseRowNames(app, placement)
                     12 -> {
                         val latest = arranged ?: return@setItems
                         val currentApp = latest.shown.firstOrNull { it.launchable == app.launchable } ?: return@setItems
@@ -547,6 +550,35 @@ class HomeActivity : Activity() {
                 }
             }.setNegativeButton(R.string.home_rename_cancel, null)
             .create().also { it.show() }
+    }
+
+    private fun rowNameLabel(value: AppName?): String = getString(when (value) {
+        null -> R.string.home_row_name_global
+        AppName.OFF -> R.string.home_row_name_off
+        AppName.ALWAYS -> R.string.home_row_name_always
+        AppName.WHEN_FOCUSED -> R.string.home_row_name_focused
+    })
+
+    private fun chooseRowNames(app: HomeApp, placement: TilePlacement) {
+        val options = listOf(null, AppName.WHEN_FOCUSED, AppName.ALWAYS, AppName.OFF)
+        groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_row_name_title)
+            .setSingleChoiceItems(options.map(::rowNameLabel).toTypedArray(), options.indexOf(placement.rowAppName)) { dialog, index ->
+                dialog.dismiss()
+                if (app.customization.placement != null) savePlacement(app, placement.copy(rowAppName = options[index]), wholeRow = true)
+                else if (options[index] != null) {
+                    // Materialize the current automatic grid before assigning a per-row override.
+                    val latest = arranged ?: return@setSingleChoiceItems
+                    val visible = latest.shown
+                    val indexOfApp = visible.indexOfFirst { it.launchable == app.launchable }
+                    if (indexOfApp < 0) return@setSingleChoiceItems
+                    val placements = tiles.automaticPlacements(visible, indexOfApp, options[index]) ?: return@setSingleChoiceItems
+                    val changes = customizations.read().toMutableMap()
+                    for ((id, pos) in placements) {
+                        changes[id] = (changes[id] ?: com.luncher.domain.apps.AppCustomization.NONE).copy(placement = pos)
+                    }
+                    customizations.save(changes)
+                }
+            }.setNegativeButton(android.R.string.cancel, null).create().also { it.show() }
     }
 
     private fun choosePlacement(title: Int, values: List<Int>, selected: Int, save: (Int) -> Unit) {

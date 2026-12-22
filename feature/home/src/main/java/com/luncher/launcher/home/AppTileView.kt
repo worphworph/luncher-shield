@@ -79,6 +79,8 @@ internal class AppTileView(
     var parts: TileParts? = null
         private set
 
+    private val names: AppName get() = app.customization.placement?.rowAppName ?: paints.names
+    private val showsNames: Boolean get() = names != AppName.OFF
     private val banner = bannerFor(app)
 
     /** The picture of the library the user chose for the tile, if any. */
@@ -270,7 +272,7 @@ internal class AppTileView(
         } else if (parts != null) {
             paints.painter.draw(canvas, parts, paints.cornerRadius(height), focus(), isFocused, paints.framed, held)
         }
-        if (paints.showsNames) drawName(canvas)
+        if (showsNames) drawName(canvas)
     }
 
     /** How far the focus has come, 0 to 1, as [focusFade] has it while it runs. */
@@ -282,7 +284,7 @@ internal class AppTileView(
 
     /** The app's name below the tile, whole, or as faded in as the focus has it, with its outline. */
     private fun drawName(canvas: Canvas) {
-        val shown = if (paints.names == AppName.ALWAYS) 1f else focus()
+        val shown = if (names == AppName.ALWAYS) 1f else focus()
         if (shown <= 0f) return
         val paint = paints.namePaint
         val outline = paints.nameOutline
@@ -300,7 +302,7 @@ internal class AppTileView(
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         if (!gainFocus) okHold.cancel()
-        if (paints.names == AppName.WHEN_FOCUSED || parts?.followsFocus == true || (paints.framed && paints.painter.fadeFrame)) {
+        if (names == AppName.WHEN_FOCUSED || parts?.followsFocus == true || (paints.framed && paints.painter.fadeFrame)) {
             // Back the way it came if it's still fading, else in from nothing or out from whole.
             val from = if (focusFade.isRunning) focusFade.animatedValue as Float else if (gainFocus) 0f else 1f
             focusFade.cancel()
@@ -325,7 +327,7 @@ internal class AppTileView(
         // Zoomed around its middle, where the state animator's zoom leaves the pivot.
         val grownX = (width * (FOCUSED_ZOOM - 1) / 2).toInt()
         val grownY = (height * (FOCUSED_ZOOM - 1) / 2).toInt()
-        val bottom = if (paints.showsNames) top + height + paints.nameHeight else top + height + grownY
+        val bottom = if (showsNames) top + height + paints.nameHeight else top + height + grownY
         return PixelBounds(left - grownX, top - grownY, left + width + grownX, bottom)
     }
 

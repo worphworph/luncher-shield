@@ -5,6 +5,8 @@ data class TilePlacement(
     val row: Int, val widthDp: Int, val heightDp: Int, val rowHeightDp: Int = heightDp,
     val beforeDp: Int = 0, val afterDp: Int = 0,
     val rowTopDp: Int = 0, val rowBottomDp: Int = 0, val rowLeftDp: Int = 0,
+    /** Null inherits the global Tiles > App Name setting. */
+    val rowAppName: com.luncher.domain.appearance.AppName? = null,
 ) {
     init {
         require(row in 1..99 && widthDp in 48..800 && heightDp in 32..450 && rowHeightDp in 32..600)

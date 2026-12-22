@@ -44,7 +44,7 @@ class PreferencesLayoutProfiles(private val context: Context) : LayoutProfiles {
                 tile.focusWallpaper?.let { put("focusWallpaper", it.value) }
                 tile.placement?.let { p -> put("placement", JSONObject().put("row", p.row).put("width", p.widthDp)
                     .put("height", p.heightDp).put("rowHeight", p.rowHeightDp).put("before", p.beforeDp)
-                    .put("after", p.afterDp).put("rowTop", p.rowTopDp).put("rowBottom", p.rowBottomDp).put("rowLeft", p.rowLeftDp)) }
+                    .put("after", p.afterDp).put("rowTop", p.rowTopDp).put("rowBottom", p.rowBottomDp).put("rowLeft", p.rowLeftDp).put("rowAppName", p.rowAppName?.name)) }
             })
         }
         return JSONObject().put("format", 1).apply {
@@ -59,7 +59,7 @@ class PreferencesLayoutProfiles(private val context: Context) : LayoutProfiles {
         val tiles = json.getJSONObject("tiles")
         val result = tiles.keys().asSequence().associate { key ->
             val data = tiles.getJSONObject(key)
-            val p = data.optJSONObject("placement")?.let { TilePlacement(it.getInt("row"), it.getInt("width"), it.getInt("height"), it.getInt("rowHeight"), it.optInt("before"), it.optInt("after"), it.optInt("rowTop"), it.optInt("rowBottom"), it.optInt("rowLeft")) }
+            val p = data.optJSONObject("placement")?.let { TilePlacement(it.getInt("row"), it.getInt("width"), it.getInt("height"), it.getInt("rowHeight"), it.optInt("before"), it.optInt("after"), it.optInt("rowTop"), it.optInt("rowBottom"), it.optInt("rowLeft"), AppName.entries.firstOrNull { value -> value.name == it.optString("rowAppName") }) }
             app(key) to LayoutTile(data.opt("name") as? String, p, data.getJSONArray("group").apps(), (data.opt("focusWallpaper") as? String)?.let(::PictureId))
         }
         return LayoutProfile(AppArrangement(json.optJSONArray("order")?.apps(), json.getJSONArray("hidden").apps()), result,

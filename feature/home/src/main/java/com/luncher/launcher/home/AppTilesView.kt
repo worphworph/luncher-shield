@@ -157,6 +157,22 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         invalidate()
     }
 
+    /** Make automatic rows explicit in their displayed order when individual row settings are requested. */
+    fun automaticPlacements(apps: List<com.luncher.domain.apps.HomeApp>, selected: Int, name: com.luncher.domain.appearance.AppName?): Map<com.luncher.domain.apps.LaunchableApp, com.luncher.domain.apps.TilePlacement>? {
+        if (apps.size != childCount || selected !in apps.indices || apps[selected].customization.placement != null || layoutTileCount != childCount) return null
+        val automatic = apps.indices.filter { apps[it].customization.placement == null }.groupBy { tileLayout.top(it) }.toSortedMap().values.toList()
+        val start = apps.mapNotNull { it.customization.placement?.row }.maxOrNull() ?: 0
+        if (start + automatic.size > 99) return null
+        fun dp(px: Int) = (px / pixelsPerDp).toInt()
+        return buildMap {
+            automatic.forEachIndexed { row, indices ->
+                val rowMode = if (selected in indices) name else null
+                for (i in indices) put(apps[i].launchable, com.luncher.domain.apps.TilePlacement(start + row + 1,
+                    dp(tileLayout.width(i)).coerceIn(48,800), dp(tileLayout.height(i)).coerceIn(32,450), rowAppName = rowMode))
+            }
+        }
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val height = MeasureSpec.getSize(heightMeasureSpec)

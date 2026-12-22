@@ -71,7 +71,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
             customization.placement?.let {
                 put(PLACEMENT, JSONObject().put("row", it.row).put("width", it.widthDp)
                     .put("height", it.heightDp).put("rowHeight", it.rowHeightDp)
-                    .put("before", it.beforeDp).put("after", it.afterDp).put("rowTop", it.rowTopDp).put("rowBottom", it.rowBottomDp).put("rowLeft", it.rowLeftDp))
+                    .put("before", it.beforeDp).put("after", it.afterDp).put("rowTop", it.rowTopDp).put("rowBottom", it.rowBottomDp).put("rowLeft", it.rowLeftDp).put("rowAppName", it.rowAppName?.name))
             }
             customization.focusWallpaper?.let { put("focusWallpaper", it.value) }
             val image = customization.image
@@ -113,7 +113,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
                 image = (json.opt(IMAGE) as? JSONObject)?.let(::image),
                 focusWallpaper = (json.opt("focusWallpaper") as? String)?.let(::PictureId),
                 placement = (json.opt(PLACEMENT) as? JSONObject)?.let { p ->
-                    runCatching { TilePlacement(p.getInt("row"), p.getInt("width"), p.getInt("height"), p.getInt("rowHeight"), p.optInt("before"), p.optInt("after"), p.optInt("rowTop"), p.optInt("rowBottom"), p.optInt("rowLeft")) }.getOrNull()
+                    runCatching { TilePlacement(p.getInt("row"), p.getInt("width"), p.getInt("height"), p.getInt("rowHeight"), p.optInt("before"), p.optInt("after"), p.optInt("rowTop"), p.optInt("rowBottom"), p.optInt("rowLeft"), com.luncher.domain.appearance.AppName.entries.firstOrNull { it.name == p.optString("rowAppName") }) }.getOrNull()
                 },
                 groupMembers = (json.opt(GROUP) as? JSONArray)?.let { members ->
                     (0 until members.length()).mapNotNull { (members.opt(it) as? String)?.let(::app) }.distinct()

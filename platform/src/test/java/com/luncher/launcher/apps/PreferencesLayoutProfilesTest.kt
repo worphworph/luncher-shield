@@ -26,11 +26,11 @@ class PreferencesLayoutProfilesTest {
 
     @Test fun `profile survives reopening and portable encoding`() {
         val profiles = PreferencesLayoutProfiles(context)
-        val profile = LayoutProfile(AppArrangement(listOf(a), listOf(b)), mapOf(a to LayoutTile("Films", TilePlacement(3,240,120,140,6,9,25,2),listOf(b))), 8, HorizontalAlignment.LEFT, AppName.OFF)
+        val profile = LayoutProfile(AppArrangement(listOf(a), listOf(b)), mapOf(a to LayoutTile("Films", TilePlacement(3,240,120,140,6,9,25,2,rowAppName = AppName.WHEN_FOCUSED),listOf(b))), 8, HorizontalAlignment.LEFT, AppName.OFF)
         profiles.save("Movies", profile)
         assertEquals(profile, PreferencesLayoutProfiles(context).read("Movies"))
         assertEquals(profile, profiles.decode(profiles.encode(profile)))
-        assertEquals(AppCustomization(name = "Films", placement = TilePlacement(3,240,120,140,6,9,25,2), groupMembers = listOf(b)), profile.applyTo(emptyMap())[a])
+        assertEquals(AppCustomization(name = "Films", placement = TilePlacement(3,240,120,140,6,9,25,2,rowAppName = AppName.WHEN_FOCUSED), groupMembers = listOf(b)), profile.applyTo(emptyMap())[a])
     }
 
     @Test fun `reads only imported rows and installed app bindings from a database`() {

@@ -86,4 +86,10 @@
     <string name="home_placement_gap">Extra space (dp)</string>
     <string name="home_placement_uniform_row">Apply tile size and gaps to entire row</string>
     <string name="home_placement_uniform_confirm">Apply this width, height, left gap and right gap to every tile in the row? Artwork and app assignments will be kept.</string>
+    <string name="home_placement_row_names">Row App Name: %1$s</string>
+    <string name="home_row_name_title">App names for this row</string>
+    <string name="home_row_name_global">Use global setting</string>
+    <string name="home_row_name_off">Off</string>
+    <string name="home_row_name_always">Always</string>
+    <string name="home_row_name_focused">When focused</string>
 </resources>
