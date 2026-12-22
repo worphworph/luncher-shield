@@ -172,6 +172,6 @@ internal class WeatherIcon(private val kind: WeatherKind, private val color: Int
 
     override fun setAlpha(alpha: Int) { opacity = alpha; invalidateSelf() }
     override fun setColorFilter(colorFilter: ColorFilter?) { paint.colorFilter = colorFilter; invalidateSelf() }
-    @Suppress("DEPRECATION")
+    @Deprecated("Required by the legacy Drawable API")
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
