@@ -42,14 +42,17 @@ class SectionAnimationTest {
         assertTrue(b.requestFocus())
         assertTrue("Incoming page starts below viewport", b.translationY > 0)
         val initial = b.translationY
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(200))
-        assertTrue("Incoming page is still moving at 200ms", b.translationY > 0 && b.translationY < initial)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
+        assertTrue(tiles.advanceSectionFrame(200L))
+        assertTrue("Incoming page is still moving at 200ms: ${b.translationY} of $initial", b.translationY > 0 && b.translationY < initial)
+        assertTrue(!tiles.advanceSectionFrame(540L))
         assertEquals(0f, a.translationY, 0.01f)
         assertEquals(0f, b.translationY, 0.01f)
         assertTrue(a.requestFocus())
         assertTrue("Returning page starts above viewport", a.translationY < 0)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(700))
+        val returnInitial = a.translationY
+        assertTrue(tiles.advanceSectionFrame(200L))
+        assertTrue(a.translationY < 0 && a.translationY > returnInitial)
+        assertTrue(!tiles.advanceSectionFrame(540L))
         assertEquals(0f, a.translationY, 0.01f)
         assertEquals(0f, b.translationY, 0.01f)
     }

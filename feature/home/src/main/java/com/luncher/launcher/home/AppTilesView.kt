@@ -2,6 +2,8 @@ package com.luncher.launcher.home
 
 import android.content.Context
 import android.os.SystemClock
+import android.os.Handler
+import android.os.Looper
 import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
@@ -46,17 +48,23 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     // sections happen to have identical scroll targets. It never snapshots a bitmap.
     private var sectionStarted = 0L
     private val sectionInterpolator = android.view.animation.PathInterpolator(0.25f, 0.1f, 0.25f, 1f)
+    private val sectionHandler = Handler(Looper.getMainLooper())
     private val sectionFrame = object : Runnable {
         override fun run() {
-            if (outgoingSection == null) return
-            val elapsed = SystemClock.uptimeMillis() - sectionStarted
-            val progress = (elapsed.toFloat() / SECTION_SCROLL_DURATION_MS).coerceIn(0f, 1f)
-            applySectionProgress(sectionInterpolator.getInterpolation(progress))
-            if (progress < 1f) postOnAnimation(this) else {
-                finishSectionSlide()
-                invalidate()
-            }
+            if (advanceSectionFrame(SystemClock.uptimeMillis() - sectionStarted))
+                sectionHandler.postDelayed(this, 16L)
         }
+    }
+
+    /** Advances the real child transforms from a monotonic elapsed time. */
+    internal fun advanceSectionFrame(elapsed: Long): Boolean {
+        if (outgoingSection == null) return false
+        val progress = (elapsed.toFloat() / SECTION_SCROLL_DURATION_MS).coerceIn(0f, 1f)
+        applySectionProgress(sectionInterpolator.getInterpolation(progress))
+        if (progress < 1f) return true
+        finishSectionSlide()
+        invalidate()
+        return false
     }
     private var sectionDirection = 1
     private var previousSectionScroll = 0
@@ -348,7 +356,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         // inside drawChild, Android also sees their changed position for hardware clipping.
         applySectionProgress(0f)
         sectionStarted = SystemClock.uptimeMillis()
-        postOnAnimation(sectionFrame)
+        sectionHandler.postDelayed(sectionFrame, 16L)
     }
 
     private fun applySectionProgress(progress: Float) {
@@ -370,7 +378,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     }
 
     private fun finishSectionSlide() {
-        removeCallbacks(sectionFrame)
+        sectionHandler.removeCallbacks(sectionFrame)
         outgoingSection = null
         for (i in 0 until childCount) {
             val child = getChildAt(i)
