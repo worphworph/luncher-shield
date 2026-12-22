@@ -47,7 +47,7 @@ data class ColorRoles(
 /** The colors [theme] makes: the accent's tones in the menus and settings, of the theme's mode. */
 fun colorRoles(theme: ThemeAppearance): ColorRoles {
     val accent = theme.accent
-    return when (theme.mode) {
+    val preset = when (theme.mode) {
         ThemeMode.DARK -> ColorRoles(
             screen = 0xFF101418.toInt(),
             surface = 0xFF1C232B.toInt(),
@@ -93,4 +93,20 @@ fun colorRoles(theme: ThemeAppearance): ColorRoles {
             homeAccent = accent.vivid,
         )
     }
+    val custom = theme.customAccent ?: return preset
+    val opaque = custom or 0xFF000000.toInt()
+    // The home accent is the exact selected RGB. Menu tones keep text legible on either theme.
+    fun mix(other: Int, amount: Int): Int {
+        fun channel(shift: Int) = (((opaque ushr shift and 255) * (100 - amount) + (other ushr shift and 255) * amount) / 100) shl shift
+        return 0xFF000000.toInt() or channel(16) or channel(8) or channel(0)
+    }
+    val black = 0xFF000000.toInt()
+    val white = 0xFFFFFFFF.toInt()
+    return if (theme.mode == ThemeMode.DARK) preset.copy(
+        primary = mix(white, 68), onPrimary = black,
+        primaryContainer = mix(black, 72), onPrimaryContainer = white, homeAccent = opaque,
+    ) else preset.copy(
+        primary = mix(black, 68), onPrimary = white,
+        primaryContainer = mix(white, 82), onPrimaryContainer = black, homeAccent = opaque,
+    )
 }

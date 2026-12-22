@@ -84,4 +84,6 @@
     <string name="home_placement_row_bottom">Row bottom gap: %1$d dp</string>
     <string name="home_placement_row_left">Row left margin: %1$d dp</string>
     <string name="home_placement_gap">Extra space (dp)</string>
+    <string name="home_placement_uniform_row">Apply tile size to entire row</string>
+    <string name="home_placement_uniform_confirm">Apply this width and height to every tile in the row? Individual spacing and artwork will be kept.</string>
 </resources>

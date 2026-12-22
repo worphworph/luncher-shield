@@ -6,6 +6,7 @@ import com.luncher.domain.appearance.AppearanceOption
 import com.luncher.domain.appearance.AppearanceSettings
 import com.luncher.domain.appearance.Background
 import com.luncher.domain.appearance.Corners
+import com.luncher.domain.appearance.WallpaperQuality
 import com.luncher.domain.appearance.appearanceOptions
 import com.luncher.domain.options.valueOrDefault
 import com.luncher.domain.pictures.PictureId
@@ -34,14 +35,17 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         current?.let { return it }
         val stored = preferences.all
         val picture = (stored[PICTURE] as? String)?.let(::PictureId)
-        return appearanceOptions().all.fold(Appearance(background = Background(picture = picture))) { appearance, option -> readInto(appearance, option, stored) }
+        return appearanceOptions().all.fold(Appearance(background = Background(picture = picture), wallpaperQuality = WallpaperQuality.entries.firstOrNull { it.name == stored[QUALITY] } ?: WallpaperQuality.FULL_HD)) { appearance, option -> readInto(appearance, option, stored) }
+            .let { appearance -> appearance.copy(theme = appearance.theme.copy(customAccent = (stored[CUSTOM_ACCENT] as? String)?.toIntOrNull())) }
             .also { current = it }
     }
 
     override fun write(appearance: Appearance) {
         current = appearance
-        val editor = preferences.edit()
+        val editor = preferences.edit().putString(QUALITY, appearance.wallpaperQuality.name)
         for (option in appearanceOptions().all) editor.putString(key(option), encode(option.get(appearance)))
+        val custom = appearance.theme.customAccent
+        if (custom == null) editor.remove(CUSTOM_ACCENT) else editor.putString(CUSTOM_ACCENT, custom.toString())
         val picture = appearance.background.picture
         if (picture == null) editor.remove(PICTURE) else editor.putString(PICTURE, picture.value)
         editor.apply()
@@ -77,6 +81,8 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         AppearanceOption.FullBottomRow -> "tile_full_bottom_row"
         AppearanceOption.CornerRadius -> "tile_corner_radius"
         AppearanceOption.FocusFrame -> "tile_focus_frame"
+        AppearanceOption.FrameOpacity -> "tile_frame_opacity"
+        AppearanceOption.FrameFade -> "tile_frame_fade"
         AppearanceOption.AppName -> "tile_app_name"
         AppearanceOption.ClockSide -> "clock_side"
         AppearanceOption.TimeSide -> "time_side"
@@ -97,5 +103,7 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
     private companion object {
         const val FILE = "appearance"
         const val PICTURE = "background_picture"
+        const val QUALITY = "wallpaper_quality"
+        const val CUSTOM_ACCENT = "custom_accent"
     }
 }

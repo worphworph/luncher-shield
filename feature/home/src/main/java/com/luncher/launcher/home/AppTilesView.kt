@@ -104,6 +104,8 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             field = value
             paints.corners = value.corners
             paints.framed = value.focusFrame
+            paints.painter.frameOpacity = value.frameOpacity
+            paints.painter.fadeFrame = value.frameFade
             for (i in 0 until childCount) (getChildAt(i) as AppTileView).restyle()
         }
 
@@ -312,8 +314,13 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         scrollToShow(child.left - paddingLeft, child.right + paddingRight, from, width, maxScrollX())
 
     // The focused tile's name too, below it, while names show.
-    private fun targetScrollY(child: View, from: Int) =
-        scrollToShow(child.top - paddingTop, child.bottom + layouts.nameRoom + paddingBottom, from, height, maxScrollY())
+    private fun targetScrollY(child: View, from: Int): Int {
+        val custom = tileLayout as? CustomRowLayout
+        val index = indexOfChild(child)
+        return if (custom != null && index in 0 until childCount)
+            custom.revealVertically(index, from, height - paddingTop - paddingBottom)
+        else scrollToShow(child.top - paddingTop, child.bottom + layouts.nameRoom + paddingBottom, from, height, maxScrollY())
+    }
 
     /** The scroll position nearest to [from] that shows [start] to [end] within [size], if it fits. */
     private fun scrollToShow(start: Int, end: Int, from: Int, size: Int, max: Int): Int {

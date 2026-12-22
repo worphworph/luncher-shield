@@ -68,6 +68,21 @@ class HomeAppsTest {
     }
 
     @Test
+    fun `uniform row tile size preserves gaps pictures groups and other rows`() {
+        val installed = listOf(app("news"), app("movies"), app("music"))
+        val first = AppCustomization(placement = TilePlacement(1, 320, 192, beforeDp = 12))
+        val second = AppCustomization(name = "Music", placement = TilePlacement(1, 80, 80, beforeDp = 36),
+            groupMembers = listOf(id("movies")))
+        val third = AppCustomization(placement = TilePlacement(2, 160, 90))
+        val arranged = homeApps(installed, launcher, AppArrangement.NONE,
+            mapOf(id("news") to first, id("music") to second, id("movies") to third), Locale.ENGLISH)
+        val updated = arranged.withUniformRowTileSize(arranged.shown.first { it.launchable == id("news") })
+        assertEquals(second.copy(placement = second.placement!!.copy(widthDp = 320, heightDp = 192)), updated.getValue(id("music")))
+        assertEquals(third, updated.getValue(id("movies")))
+        assertEquals(first, updated.getValue(id("news")))
+    }
+
+    @Test
     fun `sorts apps by label`() {
         assertEquals(listOf("Games", "Movies", "News"), shown(listOf(app("news"), app("movies"), app("games"))))
     }

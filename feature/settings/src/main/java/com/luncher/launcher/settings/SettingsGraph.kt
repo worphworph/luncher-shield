@@ -28,6 +28,7 @@ import com.luncher.domain.wallpaper.Wallpaper
  * adapters, and tests with fakes; this module sees the ports only, never an adapter.
  */
 interface SettingsGraph {
+    val wallpaperOptimizer: com.luncher.domain.pictures.WallpaperPreparation? get() = null
     val layoutProfiles: LayoutProfiles get() = NoLayoutProfiles
     val vpnShortcut: VpnShortcut get() = NoVpnShortcut
     val installedApps: InstalledApps

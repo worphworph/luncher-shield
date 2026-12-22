@@ -68,6 +68,8 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
         AppearanceOption.FullBottomRow -> R.string.settings_appearance_full_bottom_row
         AppearanceOption.CornerRadius -> R.string.settings_appearance_corner_radius
         AppearanceOption.FocusFrame -> R.string.settings_appearance_focus_frame
+        AppearanceOption.FrameOpacity -> R.string.settings_appearance_frame_opacity
+        AppearanceOption.FrameFade -> R.string.settings_appearance_frame_fade
         AppearanceOption.AppName -> R.string.settings_appearance_app_name
         AppearanceOption.ShowTime -> R.string.settings_appearance_time
         AppearanceOption.ShowDate -> R.string.settings_appearance_date
@@ -94,6 +96,8 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
             Corners.Pill -> context.getString(R.string.settings_appearance_pill)
         }
         AppearanceOption.FocusFrame -> context.getString(onOff(AppearanceOption.FocusFrame.get(model)))
+        AppearanceOption.FrameOpacity -> context.getString(R.string.settings_appearance_clock_scale, AppearanceOption.FrameOpacity.get(model))
+        AppearanceOption.FrameFade -> context.getString(onOff(AppearanceOption.FrameFade.get(model)))
         AppearanceOption.AppName -> context.getString(appName(AppearanceOption.AppName.get(model)))
         AppearanceOption.ShowTime -> context.getString(shown(AppearanceOption.ShowTime.get(model)))
         AppearanceOption.ShowDate -> context.getString(shown(AppearanceOption.ShowDate.get(model)))
@@ -107,7 +111,7 @@ internal object AppearanceLabels : OptionLabels<Appearance, AppearanceOption<*>>
             DatePlacement.ABOVE -> R.string.settings_appearance_date_above
             DatePlacement.BELOW -> R.string.settings_appearance_date_below
         })
-        AppearanceOption.AccentColor -> context.getString(accent(AppearanceOption.AccentColor.get(model)))
+        AppearanceOption.AccentColor -> if (model.theme.customAccent != null) context.getString(R.string.settings_custom_accent) else context.getString(accent(AppearanceOption.AccentColor.get(model)))
         AppearanceOption.ThemeMode -> context.getString(mode(AppearanceOption.ThemeMode.get(model)))
         AppearanceOption.BackgroundFit -> context.getString(fit(AppearanceOption.BackgroundFit.get(model)))
         AppearanceOption.BackgroundPosition -> context.getString(position(AppearanceOption.BackgroundPosition.get(model)))

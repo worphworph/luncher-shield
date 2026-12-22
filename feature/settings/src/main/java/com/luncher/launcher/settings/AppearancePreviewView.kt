@@ -89,7 +89,10 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
             if (value.topBar != old.topBar) { placeBar(); placeTiles(); styleTiles() }
             if (value.background != old.background) loadWallpaper()
             // The accent's, as the home screen frames its focused tile; the mode isn't the home screen's.
-            if (value.theme.accent != old.theme.accent) focusPaint.color = colorRoles(value.theme).homeAccent
+            if (value.theme != old.theme || value.tileStyle != old.tileStyle) {
+                focusPaint.color = colorRoles(value.theme).homeAccent
+                focusPaint.alpha = 255 * value.tileStyle.frameOpacity / 100
+            }
             if (value.theme != old.theme) edgePaint.color = colorRoles(value.theme).outlineVariant
             invalidate()
         }

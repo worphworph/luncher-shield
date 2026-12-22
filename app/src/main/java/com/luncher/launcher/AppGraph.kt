@@ -64,7 +64,9 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
     protected val appContext: Context = context.applicationContext
 
     override val focusPictures: Pictures get() = pictures
-    override val focusImages: PictureImages<Bitmap> get() = pictureImages
+    private val optimizedWallpapers by lazy { com.luncher.launcher.pictures.OptimizedWallpaperImages(appContext) }
+    override val focusImages: PictureImages<Bitmap> get() = optimizedWallpapers
+    override val wallpaperOptimizer: com.luncher.domain.pictures.WallpaperPreparation get() = optimizedWallpapers
     override val focusJobs: Jobs get() = jobs
     override val focusFrost: WallpaperFrost<Bitmap> by lazy { BlurredWallpaperFrost() }
 

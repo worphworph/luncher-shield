@@ -2,6 +2,7 @@ package com.luncher.launcher.apps
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Color
 import com.luncher.domain.apps.LaunchableApp
 import com.luncher.domain.apps.PreparedTile
 import com.luncher.domain.apps.PreparedTiles
@@ -13,6 +14,7 @@ import com.luncher.domain.apps.TileRead
 import com.luncher.domain.pictures.PreparingCause
 import com.luncher.launcher.images.PixelFiles
 import com.luncher.launcher.pictures.FilePictureImages
+import com.luncher.launcher.pictures.PictureFiles
 import com.luncher.launcher.pictures.WorkingCopies
 import com.luncher.launcher.ui.ScreenSize
 import com.luncher.launcher.ui.TileShapes
@@ -44,11 +46,13 @@ class FilePreparedTiles(
     context: Context,
     private val folder: File = File(context.filesDir, FOLDER),
     copies: File = File(context.filesDir, WorkingCopies.FOLDER),
-    screen: () -> ScreenSize = { context.applicationContext.screenSize() },
+    private val screen: () -> ScreenSize = { context.applicationContext.screenSize() },
 ) : PreparedTiles<Bitmap> {
 
     private val workingCopies = WorkingCopies(copies, context.color(UiR.color.background), screen)
     private val shapes = TileShapes(context)
+    private val originals = File(context.filesDir, "pictures")
+    private val background = context.color(UiR.color.background)
 
     /** For the main thread's reads, whose buffers it reuses; the jobs' writes allocate their own. */
     private val pixelFiles = PixelFiles(MAGIC, FORMAT)
@@ -113,12 +117,12 @@ class FilePreparedTiles(
 
     override fun read(app: LaunchableApp, drawing: TileDrawing): TileRead<Bitmap> {
         var made: Made? = null
-        val images = pixelFiles.readAll(fileOf(app)) { input ->
+        val images = try { pixelFiles.readAll(fileOf(app)) { input ->
             val header = readMade(input)
             if (whyPrepare(header, drawing) != null) return@readAll null
             made = header
             listOfNotNull(PixelFiles.Shape(header.width, header.height), header.band?.let(::maskShape), header.shadow?.let(::maskShape))
-        }
+        } } finally { pixelFiles.releaseReadBuffers(2 * 1024 * 1024) }
         val header = made ?: return TileRead.NotPrepared
         if (images == null) return TileRead.Damaged
         val band = header.band
@@ -151,6 +155,20 @@ class FilePreparedTiles(
     private fun draw(drawing: TileDrawing): Drawn {
         val picture = drawing.picture.value
         val size = drawing.size
+        // The library's thumbnail working copy covers half the screen. Large custom tiles use
+        // their original image at the exact measured tile resolution, preserving transparency.
+        val display = screen()
+        if (size.width > (display.width + 1) / 2 || size.height > (display.height + 1) / 2) {
+            val clear = workingCopies.seeThrough(picture)
+            if (clear != null) {
+                val image = PictureFiles.draw(File(originals, picture), size.width, size.height, drawing.framing,
+                    if (clear) Color.TRANSPARENT else background)
+                if (image != null) {
+                    val shape = if (drawing.withShape(clear)) shapes.make(image) else null
+                    return Drawn.Tile(PreparedTile(image, clear, shape))
+                }
+            }
+        }
         return when (val tile = workingCopies.drawTile(picture, size.width, size.height, drawing.framing)) {
             is WorkingCopies.Tile.Drawn -> {
                 val shape = if (drawing.withShape(tile.seeThrough)) shapes.make(tile.image) else null
@@ -234,6 +252,6 @@ class FilePreparedTiles(
         private const val MAGIC = 0x4C54494C
 
         /** The file format's version: another one isn't prepared, and is made again. */
-        private const val FORMAT = 1
+        private const val FORMAT = 2
     }
 }

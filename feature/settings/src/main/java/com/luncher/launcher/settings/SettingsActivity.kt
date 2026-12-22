@@ -5,6 +5,12 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import com.luncher.domain.appearance.WallpaperQuality
+import com.luncher.domain.jobs.LatestRequest
+import com.luncher.domain.jobs.JobPriority
+import com.luncher.launcher.ui.screenSize
 import android.provider.Settings
 import android.view.View
 import android.widget.ImageView
@@ -30,6 +36,9 @@ import com.luncher.launcher.ui.R as UiR
  */
 class SettingsActivity : Activity() {
 
+    private val main = Handler(Looper.getMainLooper())
+    private val optimizing by lazy { LatestRequest(graph.jobs, JobPriority.PICTURE_LIBRARY) { main.post(it) } }
+    private var optimizeDialog: AlertDialog? = null
     private lateinit var panel: View
     private lateinit var entries: LinearLayout
     private val theme by lazy { ScreenTheme(graph.appearanceSettings) { panel.stylePanel(it) } }
@@ -52,6 +61,9 @@ class SettingsActivity : Activity() {
 
     override fun onStop() {
         super.onStop()
+        optimizing.stop()
+        optimizeDialog?.dismiss()
+        optimizeDialog = null
         theme.stop()
     }
 
@@ -71,6 +83,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> R.string.settings_appearance
         SettingsEntry.Vpn -> R.string.settings_vpn
         SettingsEntry.Layouts -> R.string.settings_layouts
+        SettingsEntry.OptimizeWallpapers -> R.string.settings_optimize_wallpapers
         SettingsEntry.SystemSettings -> R.string.settings_system
     }
 
@@ -79,12 +92,13 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> UiR.drawable.icon_palette
         SettingsEntry.Vpn -> UiR.drawable.icon_tv
         SettingsEntry.Layouts -> UiR.drawable.icon_folder
+        SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_image
         SettingsEntry.SystemSettings -> UiR.drawable.icon_tv
     }
 
     /** At the entry's end: a screen of Luncher's, or another app. */
     private fun end(entry: SettingsEntry): Int = when (entry) {
-        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts -> UiR.drawable.icon_chevron
+        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_chevron
         SettingsEntry.SystemSettings -> UiR.drawable.icon_open
     }
 
@@ -93,7 +107,65 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> openOwnPanel(Intent(this, AppearanceActivity::class.java))
         SettingsEntry.Vpn -> chooseVpn()
         SettingsEntry.Layouts -> showLayouts()
+        SettingsEntry.OptimizeWallpapers -> optimizeWallpapers()
         SettingsEntry.SystemSettings -> openSystemSettings()
+    }
+
+    /** Choose a full-color display resolution and prebuild each imported image one at a time.
+     * New pictures are optimized automatically when first used as a tile wallpaper. */
+    private fun optimizeWallpapers() {
+        val options = WallpaperQuality.entries
+        val labels = options.map { getString(when (it) {
+            WallpaperQuality.FULL_HD -> R.string.settings_optimize_full_hd
+            WallpaperQuality.HD -> R.string.settings_optimize_hd
+            WallpaperQuality.NATIVE -> R.string.settings_optimize_native
+        }) }
+        val appearance = graph.appearanceSettings.read()
+        AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
+            .setSingleChoiceItems(labels.toTypedArray(), options.indexOf(appearance.wallpaperQuality)) { dialog, which ->
+                dialog.dismiss()
+                val quality = options[which]
+                val current = graph.appearanceSettings.read()
+                graph.appearanceSettings.write(current.copy(wallpaperQuality = quality))
+                prepareWallpapers(quality)
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun prepareWallpapers(quality: WallpaperQuality) {
+        val images = graph.wallpaperOptimizer ?: return
+        val pictures = graph.pictures.read()
+        if (pictures.isEmpty()) {
+            Toast.makeText(this, R.string.settings_optimize_empty, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val screen = screenSize()
+        val (width,height) = quality.size(screen.width,screen.height)
+        var index = 0
+        var succeeded = 0
+        val dialog = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
+            .setMessage(getString(R.string.settings_optimize_progress, 1, pictures.size))
+            .setCancelable(false)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> optimizing.stop(); optimizeDialog = null }.show()
+        optimizeDialog = dialog
+        fun next() {
+            if (optimizeDialog !== dialog) return
+            if (index == pictures.size) {
+                optimizeDialog = null
+                dialog.dismiss()
+                Toast.makeText(this, getString(R.string.settings_optimize_done, succeeded, pictures.size), Toast.LENGTH_LONG).show()
+                return
+            }
+            dialog.setMessage(getString(R.string.settings_optimize_progress, index + 1, pictures.size))
+            val picture = pictures[index]
+            optimizing.load({ stopped ->
+                images.prepare(picture.id, width, height, stopped)
+            }) { ok ->
+                if (ok) succeeded++
+                index++
+                next()
+            }
+        }
+        next()
     }
 
     private fun chooseVpn() {

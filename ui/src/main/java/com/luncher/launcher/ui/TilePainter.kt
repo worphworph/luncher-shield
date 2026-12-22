@@ -72,6 +72,10 @@ class TilePainter(context: Context) {
             focusFrame.color = value
         }
 
+    /** User-adjustable opacity and optional focus fade for the accent frame. */
+    var frameOpacity: Int = 100
+    var fadeFrame: Boolean = false
+
     /** How far below the picture its shape's shadow falls, once focused. */
     private val shadowDrop = context.resources.getDimension(R.dimen.tile_shape_shadow_drop)
 
@@ -192,7 +196,7 @@ class TilePainter(context: Context) {
         }
         if (band != null && framed && !held && focus > 0f) {
             maskPaint.color = accent
-            maskPaint.alpha = (focus * OPAQUE).toInt()
+            maskPaint.alpha = (focus * OPAQUE * frameOpacity / 100f).toInt()
             // The band is a blur's soft edge: laid on a few times, it's as clear as a frame.
             repeat(BAND_COATS) { canvas.drawBitmap(band.image, band.matrix, maskPaint) }
         }
@@ -203,7 +207,7 @@ class TilePainter(context: Context) {
         }
         val frame = when {
             held -> heldFrame
-            focused && framed && parts.castsOutlineShadow -> focusFrame
+            (focused || (fadeFrame && focus > 0f)) && framed && parts.castsOutlineShadow -> focusFrame
             else -> null
         }
         if (frame != null) {
@@ -211,7 +215,10 @@ class TilePainter(context: Context) {
             val inset = frame.strokeWidth / 2
             frameBounds.set(inset, inset, bounds.right - inset, bounds.bottom - inset)
             val frameRadius = (radius - inset).coerceAtLeast(0f)
+            val previousAlpha = frame.alpha
+            if (!held) frame.alpha = (previousAlpha * frameOpacity / 100f * if (fadeFrame) focus else 1f).toInt().coerceIn(0,255)
             canvas.drawRoundRect(frameBounds, frameRadius, frameRadius, frame)
+            frame.alpha = previousAlpha
         }
     }
 

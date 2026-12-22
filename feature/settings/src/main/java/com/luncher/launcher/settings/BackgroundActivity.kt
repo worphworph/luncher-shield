@@ -290,13 +290,14 @@ class BackgroundActivity : Activity() {
         if (!draft.changed()) return finish()
         val screen = screenSize()
         val background = draft.value
+        val (w,h) = settings.read().wallpaperQuality.size(screen.width, screen.height)
         if (background.picture == null) {
-            wallpaper.save(background, screen.width, screen.height) {}
+            wallpaper.save(background, w, h) {}
             return finish()
         }
         val saving = saving ?: WorkingDialog(this, theme.roles).also { saving = it }
         saving.show(getString(R.string.settings_background_applying))
-        wallpaper.save(background, screen.width, screen.height) {
+        wallpaper.save(background, w, h) {
             saving.close { if (!isDestroyed) finish() }
         }
     }

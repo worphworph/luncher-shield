@@ -7,6 +7,7 @@ import com.luncher.domain.appearance.Appearance
 import com.luncher.domain.appearance.AppearanceOption
 import com.luncher.domain.appearance.Corners
 import com.luncher.domain.appearance.DatePlacement
+import com.luncher.domain.appearance.WallpaperQuality
 import com.luncher.domain.appearance.HorizontalAlignment
 import com.luncher.domain.appearance.Side
 import com.luncher.domain.appearance.TileGeometry
@@ -59,6 +60,8 @@ class PreferencesAppearanceSettingsTest {
         "tile_full_bottom_row" to "false",
         "tile_corner_radius" to "16",
         "tile_focus_frame" to "false",
+        "tile_frame_opacity" to "100",
+        "tile_frame_fade" to "false",
         "tile_app_name" to "WHEN_FOCUSED",
         "clock_side" to "RIGHT",
         "time_side" to "RIGHT",
@@ -68,6 +71,7 @@ class PreferencesAppearanceSettingsTest {
         "date_scale" to "75",
         "top_bar_icon_scale" to "125",
         "date_position" to "BELOW",
+        "wallpaper_quality" to "FULL_HD",
         "background_fit" to "STRETCH",
         "background_position" to "LEFT",
         "background_dim" to "40",
@@ -101,6 +105,15 @@ class PreferencesAppearanceSettingsTest {
         store(stored - "time_scale" - "date_scale" - "top_bar_icon_scale" - "date_position")
         assertEquals(changed.copy(topBar = changed.topBar.copy(timeScale = 100, dateScale = 100,
             iconScale = 100, datePlacement = DatePlacement.INLINE)), PreferencesAppearanceSettings(context).read())
+    }
+
+    @Test
+    fun `wallpaper quality persists and an old configuration defaults to full HD`() {
+        store(stored - "wallpaper_quality")
+        assertEquals(WallpaperQuality.FULL_HD, PreferencesAppearanceSettings(context).read().wallpaperQuality)
+        val changedQuality = changed.copy(wallpaperQuality = WallpaperQuality.HD)
+        PreferencesAppearanceSettings(context).write(changedQuality)
+        assertEquals(changedQuality, PreferencesAppearanceSettings(context).read())
     }
 
     @Test

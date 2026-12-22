@@ -32,3 +32,9 @@ Long-press a tile and choose **Tile wallpaper** to assign an existing library pi
 Tile wallpaper opens a list of thumbnails from the app media folder and existing library. Choosing a file imports it automatically and assigns it, without changing the global wallpaper. Default wallpaper clears the override.
 
 Row and size now controls tile left/right extra gaps and whole-row top/bottom extra gaps and left margin. Profiles persist these values; moving a tile to a different existing row adopts that row’s geometry. Appearance > Time and date separately scales time and date, centers the clock block, places the date above or below the time, and sizes both action icons together. No build has yet been tested on a Shield.
+
+## Fourth prototype: memory, navigation and appearance
+
+Optimize wallpapers prepares lossless display-sized copies of imported pictures, Full HD / HD / native screen resolution. Original pictures stay intact. The disk cache is capped; the home screen never keeps every wallpaper decoded. Large tile banners use the original at their actual tile size; resizing automatically prepares a new banner. Temporary decode buffers are released after large reads. Returning to a row now accounts for its top gap. The VPN icon is monochrome, and a tile's width and height can be copied across its row while preserving its other settings. Theme offers a custom HSV accent, with independent focus-frame opacity and optional fade.
+
+Version 1.0.2 uses the same package ID. CI builds a debug APK for testing; delivery copies are signed off-runner with the user's stable private key. Never add signing keys or passwords to this repository.

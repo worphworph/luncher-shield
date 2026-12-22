@@ -12,4 +12,6 @@ data class TileStyle(
      * casts a soft shadow, as if lifted off the screen. It zooms as much either way.
      */
     val focusFrame: Boolean = true,
+    val frameOpacity: Int = 100,
+    val frameFade: Boolean = false,
 )

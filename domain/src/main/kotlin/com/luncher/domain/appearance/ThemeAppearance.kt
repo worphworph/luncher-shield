@@ -9,6 +9,7 @@ package com.luncher.domain.appearance
 data class ThemeAppearance(
     val accent: AccentColor = AccentColor.ORANGE,
     val mode: ThemeMode = ThemeMode.DARK,
+    val customAccent: Int? = null,
 )
 
 /** Whether the menus and the settings are dark or light. */

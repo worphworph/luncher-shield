@@ -74,6 +74,19 @@ sealed interface AppearanceOption<T> : Option<Appearance, AppearanceContext, T> 
             model.copy(tileStyle = model.tileStyle.copy(focusFrame = value))
     }
 
+    data object FrameOpacity : AppearanceOption<Int> {
+        override val values = (0..100 step 10).toList()
+        override fun get(model: Appearance) = model.tileStyle.frameOpacity
+        override fun set(model: Appearance, value: Int) = model.copy(tileStyle = model.tileStyle.copy(frameOpacity = value))
+        override fun appliesTo(model: Appearance, context: AppearanceContext) = model.tileStyle.focusFrame
+    }
+    data object FrameFade : AppearanceOption<Boolean> {
+        override val values = listOf(false, true)
+        override fun get(model: Appearance) = model.tileStyle.frameFade
+        override fun set(model: Appearance, value: Boolean) = model.copy(tileStyle = model.tileStyle.copy(frameFade = value))
+        override fun appliesTo(model: Appearance, context: AppearanceContext) = model.tileStyle.focusFrame
+    }
+
     /** Whether the app names show below the tiles: never, the focused one's, or every one. */
     data object AppName : AppearanceOption<Name> {
         override val values: List<Name> = Name.entries
@@ -145,7 +158,7 @@ sealed interface AppearanceOption<T> : Option<Appearance, AppearanceContext, T> 
         override val values: List<Accent> = Accent.entries
         override fun get(model: Appearance) = model.theme.accent
         override fun set(model: Appearance, value: Accent) =
-            model.copy(theme = model.theme.copy(accent = value))
+            model.copy(theme = model.theme.copy(accent = value, customAccent = null))
     }
 
     /** Whether the menus and settings are dark or light; the home screen stays as it is. */

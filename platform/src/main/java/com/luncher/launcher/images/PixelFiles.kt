@@ -74,6 +74,13 @@ internal class PixelFiles(private val magic: Int, private val format: Int) {
         }
     }
 
+    /** Release scratch arrays after large image reads; keep only useful small reusable buffers. */
+    fun releaseReadBuffers(maxRetained: Int = 0) {
+        if (packed.size > maxRetained) packed = ByteArray(0)
+        if (pixels.size > maxRetained) pixels = ByteArray(0)
+        inflater.reset()
+    }
+
     /** The next image of [input], of [shape], or null if it isn't whole. */
     private fun readImage(input: DataInputStream, fileLength: Long, shape: Shape): Bitmap? {
         val length = input.readInt()

@@ -60,6 +60,26 @@ class CustomRowLayoutTest {
         assertEquals(0, layout.left(2))
     }
 
+    @Test fun `returning to a first row restores its large top gap`() {
+        val layout = CustomRowLayout(listOf(
+            CustomRow(180, listOf(CustomRowTile(300, 180)), paddingTop = 144),
+            CustomRow(90, listOf(CustomRowTile(100, 90))),
+            CustomRow(180, listOf(CustomRowTile(200, 180))),
+        ), width = 480, gap = 10)
+        val bottom = layout.revealVertically(2, 0, 360)
+        assertEquals(0, layout.revealVertically(0, bottom, 360))
+        assertEquals(144, layout.top(0))
+    }
+
+    @Test fun `row taller than viewport can still reveal focused tile`() {
+        val layout = CustomRowLayout(listOf(
+            CustomRow(100, listOf(CustomRowTile(200, 100)), paddingTop = 400),
+            CustomRow(100, listOf(CustomRowTile(200, 100))),
+        ), width = 480, gap = 10)
+        val bottom = layout.revealVertically(1, 0, 180)
+        assertEquals(400, layout.revealVertically(0, bottom, 180))
+    }
+
     @Test fun `focus follows nearest centre across rows and skips empty rows`() {
         val layout = CustomRowLayout(listOf(
             CustomRow(50, listOf(CustomRowTile(50, 50), CustomRowTile(150, 50))),

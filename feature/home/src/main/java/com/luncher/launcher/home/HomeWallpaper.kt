@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.view.animation.AccelerateDecelerateInterpolator
 import com.luncher.domain.appearance.Background
+import com.luncher.domain.appearance.WallpaperQuality
 import com.luncher.domain.jobs.JobPriority
 import com.luncher.domain.jobs.Jobs
 import com.luncher.domain.jobs.LatestRequest
@@ -25,8 +26,6 @@ import com.luncher.launcher.ui.TileFrost
 import com.luncher.launcher.ui.color
 import com.luncher.launcher.ui.screenSize
 import com.luncher.launcher.ui.R as UiR
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /** The stored normal background, with an optional transient focused tile wallpaper. */
 internal class HomeWallpaper(
@@ -45,6 +44,7 @@ internal class HomeWallpaper(
     private var pending: Runnable? = null
     private var focused: PictureId? = null
     private var visible = false
+    private var quality = WallpaperQuality.FULL_HD
     private var baseImage: Bitmap? = null
     private var baseFrost: Bitmap? = null
     private var foreground: FocusFrame? = null
@@ -70,9 +70,17 @@ internal class HomeWallpaper(
         display(baseImage, baseFrost, animate = false)
     }
 
-    fun show(background: Background) {
+    fun show(background: Background, quality: WallpaperQuality = WallpaperQuality.FULL_HD) {
+        val changed = this.quality != quality
+        this.quality = quality
         val screen = activity.screenSize()
-        wallpaper.show(background, screen.width, screen.height)
+        val (w, h) = quality.size(screen.width, screen.height)
+        wallpaper.show(background, w, h)
+        if (changed && focused != null) {
+            val picture = focused
+            focused = null
+            focus(picture)
+        }
     }
 
     /** Debounce rapid D-pad moves, decode only the latest result, and never accumulate a bitmap cache. */
@@ -87,9 +95,7 @@ internal class HomeWallpaper(
         }
         pending = Runnable {
             val screen = activity.screenSize()
-            val scale = min(1f, min(1920f / screen.width.coerceAtLeast(1), 1080f / screen.height.coerceAtLeast(1)))
-            val width = (screen.width * scale).roundToInt().coerceAtLeast(1)
-            val height = (screen.height * scale).roundToInt().coerceAtLeast(1)
+            val (width,height) = quality.size(screen.width, screen.height)
             loader.load({ stopped ->
                 val image = focusImages.render(picture, width, height, PictureStyle(), stopped)
                 if (image == null || stopped()) null else FocusFrame(image, focusFrost?.frost(image))
@@ -129,7 +135,7 @@ internal class HomeWallpaper(
         shownFrost = frost
         shownDrawable = next
         if (pictureChanged) onPicture(image != null)
-        onFrost(if (image != null && frost != null) TileFrost(frost, image.width, image.height) else null)
+        onFrost(if (image != null && frost != null) activity.screenSize().let { TileFrost(frost, it.width, it.height) } else null)
         if (!fade) {
             activity.window.setBackgroundDrawable(next)
             return

@@ -38,13 +38,13 @@ class FileStoredWallpaper(context: Context, private val file: File = File(contex
     override fun drawing(): WallpaperDrawing? = pixelFiles.header(file, ::readDrawing)
 
     override fun read(drawing: WallpaperDrawing): DrawnWallpaper<Bitmap>? {
-        val images = pixelFiles.readAll(file) { input ->
+        val images = try { pixelFiles.readAll(file) { input ->
             if (readDrawing(input) != drawing) return@readAll null
             val frostWidth = input.readInt()
             val frostHeight = input.readInt()
             if (frostWidth <= 0 || frostHeight <= 0) return@readAll null
             listOf(PixelFiles.Shape(drawing.width, drawing.height), PixelFiles.Shape(frostWidth, frostHeight))
-        } ?: return null
+        } } finally { pixelFiles.releaseReadBuffers() } ?: return null
         return DrawnWallpaper(images[0], images[1])
     }
 

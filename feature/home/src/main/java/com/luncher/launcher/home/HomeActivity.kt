@@ -269,7 +269,7 @@ class HomeActivity : Activity() {
         tiles.tileGeometry = appearance.tileGeometry
         tiles.tileStyle = appearance.tileStyle
         topBar.appearance = appearance.topBar
-        wallpaper.show(appearance.background)
+        wallpaper.show(appearance.background, appearance.wallpaperQuality)
         showTheme(appearance.theme)
         // Another tile size: the pictures prepared for it.
         prepareTiles()
@@ -455,6 +455,7 @@ class HomeActivity : Activity() {
             getString(R.string.home_placement_row_top, placement.rowTopDp),
             getString(R.string.home_placement_row_bottom, placement.rowBottomDp),
             getString(R.string.home_placement_row_left, placement.rowLeftDp),
+            getString(R.string.home_placement_uniform_row),
         )
         groupDialog?.dismiss()
         groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_menu_placement)
@@ -498,6 +499,19 @@ class HomeActivity : Activity() {
                     }
                     11 -> choosePlacement(R.string.home_placement_gap, (0..400 step 4).toList(), placement.rowLeftDp) {
                         savePlacement(app, placement.copy(rowLeftDp = it), wholeRow = true)
+                    }
+                    12 -> {
+                        val latest = arranged ?: return@setItems
+                        val currentApp = latest.shown.firstOrNull { it.launchable == app.launchable } ?: return@setItems
+                        if (currentApp.customization.placement != null) {
+                            groupDialog = AlertDialog.Builder(this).setMessage(R.string.home_placement_uniform_confirm)
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .setPositiveButton(android.R.string.ok) { _, _ ->
+                                    val updated = arranged ?: return@setPositiveButton
+                                    updated.shown.firstOrNull { it.launchable == app.launchable }
+                                        ?.let { customizations.save(updated.withUniformRowTileSize(it)) }
+                                }.create().also { it.show() }
+                        } else savePlacement(app, placement)
                     }
                 }
             }.setNegativeButton(R.string.home_rename_cancel, null)

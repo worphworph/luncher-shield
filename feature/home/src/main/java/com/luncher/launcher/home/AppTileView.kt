@@ -300,7 +300,7 @@ internal class AppTileView(
     override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
         super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
         if (!gainFocus) okHold.cancel()
-        if (paints.names == AppName.WHEN_FOCUSED || parts?.followsFocus == true) {
+        if (paints.names == AppName.WHEN_FOCUSED || parts?.followsFocus == true || (paints.framed && paints.painter.fadeFrame)) {
             // Back the way it came if it's still fading, else in from nothing or out from whole.
             if (focusFade.isRunning || !gainFocus) focusFade.reverse() else focusFade.start()
         }

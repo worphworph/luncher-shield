@@ -38,6 +38,9 @@ class CustomRowLayout(
 
     val rowCount: Int = rows.size
     private val rowWidths = IntArray(rowCount)
+    private val rowStarts = IntArray(rowCount)
+    private val rowEnds = IntArray(rowCount)
+    private val nameRoom = nameHeight
     private val positions: List<Position>
     private val up: IntArray
     private val down: IntArray
@@ -50,6 +53,7 @@ class CustomRowLayout(
         var maxWidth = width
         var top = 0
         rows.forEachIndexed { rowIndex, row ->
+            rowStarts[rowIndex] = top
             val rowWidth = row.paddingLeft + row.tiles.sumOf { it.before + it.width + it.after } +
                 gap * (row.tiles.size - 1).coerceAtLeast(0)
             rowWidths[rowIndex] = maxOf(width, rowWidth)
@@ -67,6 +71,7 @@ class CustomRowLayout(
             }
             maxWidth = maxOf(maxWidth, rowWidth)
             top += row.paddingTop + rowHeight + row.paddingBottom + if (row.tiles.isEmpty()) 0 else nameHeight
+            rowEnds[rowIndex] = top
             if (rowIndex < rows.lastIndex) top += gap
         }
         positions = placements
@@ -106,6 +111,30 @@ class CustomRowLayout(
             else -> from
         }
         return offset.coerceIn(0, maxRowScroll(row(index), available))
+    }
+
+    /** Reveal a whole row (including its explicit spacing) when it fits. Returning to the
+     * first row restores the top of the content, not just the first tile's top edge. For a row
+     * taller than the viewport, the selected tile remains the fallback. */
+    fun revealVertically(index: Int, from: Int, viewport: Int): Int {
+        val available = viewport.coerceAtLeast(0)
+        val row = row(index)
+        val tileStart = top(index)
+        val tileEnd = tileStart + height(index) + nameRoom
+        val rowStart = rowStarts[row]
+        val rowEnd = rowEnds[row]
+        val (start, end) = when {
+            rowEnd - rowStart <= available -> rowStart to rowEnd
+            tileEnd - rowStart <= available -> rowStart to tileEnd
+            else -> tileStart to tileEnd
+        }
+        val target = when {
+            row == 0 && end <= available -> 0
+            start < from -> start
+            end > from + available -> end - available
+            else -> from
+        }
+        return target.coerceIn(0, (contentHeight - available).coerceAtLeast(0))
     }
 
     private fun centreTwice(index: Int): Int = 2 * left(index) + width(index)

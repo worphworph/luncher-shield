@@ -13,4 +13,5 @@ data class Appearance(
     val topBar: TopBarAppearance = TopBarAppearance(),
     val background: Background = Background(),
     val theme: ThemeAppearance = ThemeAppearance(),
+    val wallpaperQuality: WallpaperQuality = WallpaperQuality.FULL_HD,
 )

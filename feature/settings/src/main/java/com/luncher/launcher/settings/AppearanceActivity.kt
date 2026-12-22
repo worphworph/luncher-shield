@@ -1,6 +1,10 @@
 package com.luncher.launcher.settings
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.graphics.Color
+import android.widget.SeekBar
+import com.luncher.domain.appearance.colorRoles
 import android.app.Dialog
 import android.content.Intent
 import android.os.Bundle
@@ -74,7 +78,17 @@ class AppearanceActivity : Activity() {
                 AppearanceRow(option, AppearanceLabels, view, { appearance }, { AppearanceContext.UNKNOWN }, ::change)
             }
             this.rows += rows
-            groups += Group(header, group.topic, rows.map { it.view })
+            val groupViews = rows.map { it.view }.toMutableList()
+            if (group.topic == AppearanceTopic.THEME) {
+                val custom = layoutInflater.inflate(R.layout.settings_appearance_group, options, false)
+                custom.findViewById<TextView>(R.id.settings_group_title).setText(R.string.settings_custom_accent)
+                custom.findViewById<ImageView>(R.id.settings_group_icon).setImageResource(UiR.drawable.icon_palette)
+                custom.findViewById<ImageView>(R.id.settings_group_arrow).setImageResource(UiR.drawable.icon_chevron)
+                custom.setOnClickListener { chooseCustomAccent() }
+                options.addView(custom)
+                groupViews += custom
+            }
+            groups += Group(header, group.topic, groupViews)
         }
         findViewById<View>(R.id.settings_appearance_background).setOnClickListener {
             startActivity(Intent(this, BackgroundActivity::class.java))
@@ -146,6 +160,57 @@ class AppearanceActivity : Activity() {
             ),
             Badge.Kind.DANGER to UiR.drawable.icon_reset,
         ).apply { show() }
+    }
+
+    /** Three D-pad adjustable ranges cover all HSV colors; the swatch changes as they move. */
+    private fun chooseCustomAccent() {
+        val hsv = FloatArray(3)
+        Color.colorToHSV(colorRoles(appearance.theme).homeAccent, hsv)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (24 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding, padding, padding)
+        }
+        val sample = View(this)
+        panel.addView(sample, LinearLayout.LayoutParams(-1, (48 * resources.displayMetrics.density).toInt()))
+        val hex = TextView(this)
+        panel.addView(hex)
+        fun redraw() {
+            val color = Color.HSVToColor(hsv)
+            sample.setBackgroundColor(color)
+            hex.text = String.format(java.util.Locale.ROOT, "#%06X", color and 0xFFFFFF)
+        }
+        val labels = listOf(R.string.settings_accent_hue, R.string.settings_accent_saturation, R.string.settings_accent_brightness)
+        for (i in labels.indices) {
+            val label = TextView(this)
+            label.setText(labels[i])
+            panel.addView(label)
+            val slider = SeekBar(this)
+            slider.max = if (i == 0) 359 else 100
+            slider.progress = (if (i == 0) hsv[i] else hsv[i] * 100).toInt()
+            slider.keyProgressIncrement = 1
+            slider.isFocusable = true
+            slider.contentDescription = getString(labels[i])
+            slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    hsv[i] = if (i == 0) progress.toFloat() else progress / 100f
+                    redraw()
+                }
+            })
+            panel.addView(slider, LinearLayout.LayoutParams(-1,-2))
+        }
+        redraw()
+        dialog?.dismiss()
+        dialog = AlertDialog.Builder(this).setTitle(R.string.settings_custom_accent).setView(panel)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton(R.string.settings_accent_preset) { _, _ ->
+                change(appearance.copy(theme = appearance.theme.copy(customAccent = null)))
+            }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                change(appearance.copy(theme = appearance.theme.copy(customAccent = Color.HSVToColor(hsv))))
+            }.create().also { it.show() }
     }
 
     private fun change(appearance: Appearance) {

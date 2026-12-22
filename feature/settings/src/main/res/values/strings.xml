@@ -425,4 +425,18 @@
     <string name="settings_appearance_date_above">Above time</string>
     <string name="settings_appearance_date_below">Below time</string>
     <string name="settings_appearance_icon_scale">Settings and VPN icon size</string>
+    <string name="settings_optimize_wallpapers">Optimize wallpapers</string>
+    <string name="settings_optimize_full_hd">Full HD (1080p) · balanced</string>
+    <string name="settings_optimize_hd">HD (720p) · less RAM</string>
+    <string name="settings_optimize_native">Screen resolution · maximum detail</string>
+    <string name="settings_optimize_empty">No imported pictures. New pictures are optimized when used.</string>
+    <string name="settings_optimize_progress">Preparing picture %1$d of %2$d…</string>
+    <string name="settings_optimize_done">Prepared %1$d of %2$d pictures. Originals unchanged.</string>
+    <string name="settings_appearance_frame_opacity">Frame opacity</string>
+    <string name="settings_appearance_frame_fade">Frame fade animation</string>
+    <string name="settings_custom_accent">Custom accent color</string>
+    <string name="settings_accent_hue">Hue</string>
+    <string name="settings_accent_saturation">Saturation</string>
+    <string name="settings_accent_brightness">Brightness</string>
+    <string name="settings_accent_preset">Use preset</string>
 </resources>
