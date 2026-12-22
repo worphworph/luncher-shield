@@ -92,4 +92,10 @@
     <string name="home_row_name_off">Off</string>
     <string name="home_row_name_always">Always</string>
     <string name="home_row_name_focused">When focused</string>
+    <string name="home_placement_center_section">Start screen section here: %1$s</string>
+    <string name="home_center_section_title">Start a new centered screen section</string>
+    <string name="home_center_section_on">On — separate centered section</string>
+    <string name="home_section_top">New section · Top</string>
+    <string name="home_section_center">New section · Center</string>
+    <string name="home_section_bottom">New section · Bottom</string>
 </resources>

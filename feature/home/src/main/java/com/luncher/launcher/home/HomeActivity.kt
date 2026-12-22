@@ -20,6 +20,7 @@ import android.widget.Toast
 import android.window.OnBackInvokedDispatcher
 import com.luncher.domain.appearance.Appearance
 import com.luncher.domain.appearance.AppName
+import com.luncher.domain.appearance.VerticalAlignment
 import com.luncher.domain.appearance.ThemeAppearance
 import com.luncher.domain.appearance.colorRoles
 import com.luncher.domain.apps.AppAction
@@ -489,6 +490,7 @@ class HomeActivity : Activity() {
             getString(R.string.home_placement_row_left, placement.rowLeftDp),
             getString(R.string.home_placement_uniform_row),
             getString(R.string.home_placement_row_names, rowNameLabel(placement.rowAppName)),
+            getString(R.string.home_placement_center_section, if (placement.centerSection) sectionAlignmentLabel(placement.sectionAlignment) else getString(R.string.home_row_name_off)),
         )
         groupDialog?.dismiss()
         groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_menu_placement)
@@ -502,7 +504,7 @@ class HomeActivity : Activity() {
                             savePlacement(app, placement.copy(row = it,
                                 rowHeightDp = target?.rowHeightDp ?: placement.heightDp,
                                 rowTopDp = target?.rowTopDp ?: 0, rowBottomDp = target?.rowBottomDp ?: 0,
-                                rowLeftDp = target?.rowLeftDp ?: 0, rowAppName = target?.rowAppName))
+                                rowLeftDp = target?.rowLeftDp ?: 0, rowAppName = target?.rowAppName, centerSection = target?.centerSection ?: false, sectionAlignment = target?.sectionAlignment ?: VerticalAlignment.CENTER))
                         }
                     }
                     1 -> choosePlacement(R.string.home_placement_choose_width, (48..800 step 16).toList(), placement.widthDp) {
@@ -534,6 +536,7 @@ class HomeActivity : Activity() {
                         savePlacement(app, placement.copy(rowLeftDp = it), wholeRow = true)
                     }
                     13 -> chooseRowNames(app, placement)
+                    14 -> chooseSection(app, placement)
                     12 -> {
                         val latest = arranged ?: return@setItems
                         val currentApp = latest.shown.firstOrNull { it.launchable == app.launchable } ?: return@setItems
@@ -550,6 +553,30 @@ class HomeActivity : Activity() {
                 }
             }.setNegativeButton(R.string.home_rename_cancel, null)
             .create().also { it.show() }
+    }
+
+    private fun sectionAlignmentLabel(value: VerticalAlignment): String = getString(when (value) {
+        VerticalAlignment.TOP -> R.string.home_section_top
+        VerticalAlignment.CENTER -> R.string.home_section_center
+        VerticalAlignment.BOTTOM -> R.string.home_section_bottom
+    })
+
+    private fun chooseSection(app: HomeApp, placement: TilePlacement) {
+        val values = listOf(null, VerticalAlignment.TOP, VerticalAlignment.CENTER, VerticalAlignment.BOTTOM)
+        groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_center_section_title)
+            .setSingleChoiceItems(values.map { if (it == null) getString(R.string.home_row_name_off) else sectionAlignmentLabel(it) }.toTypedArray(), if (placement.centerSection) values.indexOf(placement.sectionAlignment) else 0) { dialog, index ->
+                dialog.dismiss()
+                val alignment = values[index]
+                if (app.customization.placement != null) savePlacement(app, placement.copy(centerSection = alignment != null, sectionAlignment = alignment ?: VerticalAlignment.CENTER), wholeRow = true)
+                else if (alignment != null) {
+                    val latest = arranged ?: return@setSingleChoiceItems
+                    val i = latest.shown.indexOfFirst { it.launchable == app.launchable }
+                    val positions = tiles.automaticPlacements(latest.shown, i, null, centerSection = true, sectionAlignment = alignment) ?: return@setSingleChoiceItems
+                    val changes = customizations.read().toMutableMap()
+                    for ((id, pos) in positions) changes[id] = (changes[id] ?: com.luncher.domain.apps.AppCustomization.NONE).copy(placement = pos)
+                    customizations.save(changes)
+                }
+            }.setNegativeButton(android.R.string.cancel, null).create().also { it.show() }
     }
 
     private fun rowNameLabel(value: AppName?): String = getString(when (value) {

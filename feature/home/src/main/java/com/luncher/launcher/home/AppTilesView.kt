@@ -42,6 +42,8 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     private val rowScroller = Scroller(context)
     private var rowOffsets = IntArray(0)
     private var scrollingRow = -1
+    private var activeSection: IntRange? = null
+    private var outgoingSection: IntRange? = null
 
     /** What every tile draws with: give it to each new tile. */
     val paints = TilePaints(context)
@@ -158,7 +160,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     }
 
     /** Make automatic rows explicit in their displayed order when individual row settings are requested. */
-    fun automaticPlacements(apps: List<com.luncher.domain.apps.HomeApp>, selected: Int, name: com.luncher.domain.appearance.AppName?): Map<com.luncher.domain.apps.LaunchableApp, com.luncher.domain.apps.TilePlacement>? {
+    fun automaticPlacements(apps: List<com.luncher.domain.apps.HomeApp>, selected: Int, name: com.luncher.domain.appearance.AppName?, centerSection: Boolean = false, sectionAlignment: com.luncher.domain.appearance.VerticalAlignment = com.luncher.domain.appearance.VerticalAlignment.CENTER): Map<com.luncher.domain.apps.LaunchableApp, com.luncher.domain.apps.TilePlacement>? {
         if (apps.size != childCount || selected !in apps.indices || apps[selected].customization.placement != null || layoutTileCount != childCount) return null
         val automatic = apps.indices.filter { apps[it].customization.placement == null }.groupBy { tileLayout.top(it) }.toSortedMap().values.toList()
         val start = apps.mapNotNull { it.customization.placement?.row }.maxOrNull() ?: 0
@@ -168,7 +170,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             automatic.forEachIndexed { row, indices ->
                 val rowMode = if (selected in indices) name else null
                 for (i in indices) put(apps[i].launchable, com.luncher.domain.apps.TilePlacement(start + row + 1,
-                    dp(tileLayout.width(i)).coerceIn(48,800), dp(tileLayout.height(i)).coerceIn(32,450), rowAppName = rowMode))
+                    dp(tileLayout.width(i)).coerceIn(48,800), dp(tileLayout.height(i)).coerceIn(32,450), rowAppName = rowMode, centerSection = centerSection && selected in indices, sectionAlignment = sectionAlignment))
             }
         }
     }
@@ -224,6 +226,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         // Tiles may have moved or gone: show the focused one at once, without animating.
         scroller.forceFinished(true)
         val focused = focusedChild
+        updateSection(focused)
         if (focused != null) {
             if (custom != null) revealRow(focused, animate = false)
             scrollTo(if (custom == null) targetScrollX(focused, scrollX) else 0, targetScrollY(focused, scrollY))
@@ -258,10 +261,11 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         val fromY = if (scroller.isFinished) scrollY else scroller.finalY
         val custom = tileLayout is CustomRowLayout
         if (custom) revealRow(child, animate = true)
+        val sectionChanged = updateSection(child, animate = true)
         val dx = if (custom) -scrollX else targetScrollX(child, fromX) - scrollX
         val dy = targetScrollY(child, fromY) - scrollY
-        if (dx == 0 && dy == 0) return
-        scroller.startScroll(scrollX, scrollY, dx, dy, SCROLL_DURATION_MS)
+        if (dx == 0 && dy == 0) { outgoingSection = null; invalidate(); return }
+        scroller.startScroll(scrollX, scrollY, dx, dy, if (sectionChanged) SECTION_SCROLL_DURATION_MS else SCROLL_DURATION_MS)
         postInvalidateOnAnimation()
     }
 
@@ -287,6 +291,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             scrollTo(scroller.currX, scroller.currY)
             postInvalidateOnAnimation()
         }
+        if (scroller.isFinished && outgoingSection != null) { outgoingSection = null; invalidate() }
     }
 
     /** Move just the focused row sideways, leaving every other row at its own offset. */
@@ -329,12 +334,34 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     private fun targetScrollX(child: View, from: Int) =
         scrollToShow(child.left - paddingLeft, child.right + paddingRight, from, width, maxScrollX())
 
+    private fun updateSection(child: View?, animate: Boolean = false): Boolean {
+        val custom = tileLayout as? CustomRowLayout
+        val index = indexOfChild(child)
+        val next = if (custom != null && index in 0 until childCount) custom.sectionRows(index) else null
+        val changed = activeSection != next
+        if (changed) {
+            outgoingSection = if (animate && next != null) activeSection else null
+            activeSection = next
+            invalidate()
+        } else if (!animate) outgoingSection = null
+        return changed
+    }
+
+    // Hiding other sections only affects drawing. D-pad focus continues to traverse every row.
+    override fun drawChild(canvas: android.graphics.Canvas, child: View, drawingTime: Long): Boolean {
+        val section = activeSection
+        val custom = tileLayout as? CustomRowLayout
+        val index = indexOfChild(child)
+        if (section != null && custom != null && index in 0 until layoutTileCount && custom.row(index) !in section && outgoingSection?.contains(custom.row(index)) != true) return false
+        return super.drawChild(canvas, child, drawingTime)
+    }
+
     // The focused tile's name too, below it, while names show.
     private fun targetScrollY(child: View, from: Int): Int {
         val custom = tileLayout as? CustomRowLayout
         val index = indexOfChild(child)
         return if (custom != null && index in 0 until childCount)
-            custom.revealVertically(index, from, height - paddingTop - paddingBottom)
+            custom.revealSection(index, from, height - paddingTop - paddingBottom) ?: custom.revealVertically(index, from, height - paddingTop - paddingBottom)
         else scrollToShow(child.top - paddingTop, child.bottom + layouts.nameRoom + paddingBottom, from, height, maxScrollY())
     }
 
@@ -354,5 +381,6 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
 
     private companion object {
         const val SCROLL_DURATION_MS = 200
+        const val SECTION_SCROLL_DURATION_MS = 320
     }
 }

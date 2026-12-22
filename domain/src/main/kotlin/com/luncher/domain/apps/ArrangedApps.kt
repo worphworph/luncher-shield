@@ -103,7 +103,7 @@ class ArrangedApps internal constructor(
         withPlacement(app, placement).mapValues { (_, customization) ->
             val current = customization.placement
             if (current?.row == placement.row) customization.copy(placement = current.copy(rowHeightDp = placement.rowHeightDp, rowTopDp = placement.rowTopDp,
-                rowBottomDp = placement.rowBottomDp, rowLeftDp = placement.rowLeftDp, rowAppName = placement.rowAppName))
+                rowBottomDp = placement.rowBottomDp, rowLeftDp = placement.rowLeftDp, rowAppName = placement.rowAppName, centerSection = placement.centerSection, sectionAlignment = placement.sectionAlignment))
             else customization
         }
 

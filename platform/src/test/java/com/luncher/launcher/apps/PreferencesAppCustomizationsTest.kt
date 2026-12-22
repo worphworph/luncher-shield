@@ -54,7 +54,7 @@ class PreferencesAppCustomizationsTest {
     @Test
     fun `keeps custom row and group through a new preferences reader`() {
         val changed = mapOf(movies to AppCustomization(name = "Cinema", image = beach,
-            groupMembers = listOf(news, music), placement = TilePlacement(2, 240, 120, 150, rowAppName = com.luncher.domain.appearance.AppName.ALWAYS)))
+            groupMembers = listOf(news, music), placement = TilePlacement(2, 240, 120, 150, rowAppName = com.luncher.domain.appearance.AppName.ALWAYS, centerSection = true, sectionAlignment = com.luncher.domain.appearance.VerticalAlignment.TOP)))
         PreferencesAppCustomizations(context).save(changed)
         assertEquals(changed, PreferencesAppCustomizations(context).read())
     }

@@ -45,6 +45,42 @@ class CustomRowLayoutTest {
         assertEquals(240, global.contentHeight)
     }
 
+    @Test fun `centers the marked row and every following row as a section`() {
+        val layout = CustomRowLayout(listOf(
+            CustomRow(192, List(6) { CustomRowTile(320, 192) }),
+            CustomRow(80, listOf(CustomRowTile(120,80)), paddingTop = 144, centerSection = true),
+            CustomRow(80, listOf(CustomRowTile(120,80)))
+        ), 800, 10)
+        assertNull(layout.sectionStart(0))
+        assertEquals(1, layout.sectionStart(6))
+        assertEquals(1, layout.sectionStart(7))
+        // Top is 192 + 10 + 144 = 346. Section height 170, centered in 400 leaves 115 above/below.
+        assertEquals(231, layout.revealSection(6, 0, 400))
+        assertEquals(231, layout.revealSection(7, 231, 400))
+        assertEquals(346, layout.revealSection(6, 0, 100))
+        assertEquals(416, layout.revealSection(7, 346, 100))
+        val threeSections = CustomRowLayout(listOf(
+            CustomRow(100, listOf(CustomRowTile(120,100))),
+            CustomRow(60, listOf(CustomRowTile(120,60)), centerSection = true),
+            CustomRow(60, listOf(CustomRowTile(120,60))),
+            CustomRow(80, listOf(CustomRowTile(120,80)), centerSection = true)
+        ), 800, 10)
+        assertEquals(0..0, threeSections.sectionRows(0))
+        assertEquals(1..2, threeSections.sectionRows(1))
+        assertEquals(1..2, threeSections.sectionRows(2))
+        assertEquals(3..3, threeSections.sectionRows(3))
+        // First section unmodified, second (130 high) centered; third separately.
+        assertEquals(0, threeSections.revealSection(0, 0, 300))
+        assertEquals(25, threeSections.revealSection(1, 0, 300))
+        assertEquals(140, threeSections.revealSection(3, 25, 300))
+        val aligned = CustomRowLayout(listOf(
+            CustomRow(100, listOf(CustomRowTile(120,100)), centerSection = true, sectionAlignment = com.luncher.domain.appearance.VerticalAlignment.TOP),
+            CustomRow(100, listOf(CustomRowTile(120,100)), centerSection = true, sectionAlignment = com.luncher.domain.appearance.VerticalAlignment.BOTTOM)
+        ),800,10)
+        assertEquals(0, aligned.revealSection(0,0,300))
+        assertEquals(-90, aligned.revealSection(1,0,300))
+    }
+
     @Test fun `uses row and individual tile sizes and spacing`() {
         val layout = CustomRowLayout(listOf(
             CustomRow(100, listOf(CustomRowTile(80, 80, before = 10), CustomRowTile(160, 100)), paddingTop = 5),

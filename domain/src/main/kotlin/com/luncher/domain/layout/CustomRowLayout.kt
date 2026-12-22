@@ -12,6 +12,8 @@ data class CustomRow(
     val paddingLeft: Int = 0,
     /** Null uses the global row's name room, zero overrides it off. */
     val nameRoom: Int? = null,
+    val centerSection: Boolean = false,
+    val sectionAlignment: com.luncher.domain.appearance.VerticalAlignment = com.luncher.domain.appearance.VerticalAlignment.CENTER,
 ) {
     init {
         require(height > 0 && paddingTop >= 0 && paddingBottom >= 0 && paddingLeft >= 0 && (nameRoom == null || nameRoom >= 0))
@@ -43,6 +45,9 @@ class CustomRowLayout(
     private val rowStarts = IntArray(rowCount)
     private val rowEnds = IntArray(rowCount)
     private val namesByRow = IntArray(rowCount) { rows[it].nameRoom ?: nameHeight }
+    private val sectionStarts = BooleanArray(rowCount) { rows[it].centerSection }
+    private val sectionAlignment = rows.map { it.sectionAlignment }
+    private val rowContentStarts = IntArray(rowCount)
     private val positions: List<Position>
     private val up: IntArray
     private val down: IntArray
@@ -56,6 +61,7 @@ class CustomRowLayout(
         var top = 0
         rows.forEachIndexed { rowIndex, row ->
             rowStarts[rowIndex] = top
+            rowContentStarts[rowIndex] = top + row.paddingTop
             val rowWidth = row.paddingLeft + row.tiles.sumOf { it.before + it.width + it.after } +
                 gap * (row.tiles.size - 1).coerceAtLeast(0)
             rowWidths[rowIndex] = maxOf(width, rowWidth)
@@ -113,6 +119,37 @@ class CustomRowLayout(
             else -> from
         }
         return offset.coerceIn(0, maxRowScroll(row(index), available))
+    }
+
+    /** Each marker begins a new viewport section; the default first section stays unchanged. */
+    fun sectionRows(index: Int): IntRange? {
+        if (sectionStarts.none { it }) return null
+        val row = row(index)
+        val start = (row downTo 0).firstOrNull { sectionStarts[it] } ?: 0
+        val end = ((row + 1)..rowCount - 1).firstOrNull { sectionStarts[it] }?.minus(1) ?: (rowCount - 1)
+        return start..end
+    }
+
+    fun sectionStart(index: Int): Int? = sectionRows(index)?.first?.takeIf { sectionStarts[it] }
+
+    /** Center this whole section when it fits. Otherwise scroll only within its boundaries. */
+    fun revealSection(index: Int, from: Int, viewport: Int): Int? {
+        val section = sectionRows(index) ?: return null
+        val marked = sectionStarts[section.first]
+        val top = if (marked) rowContentStarts[section.first] else rowStarts[section.first]
+        val end = rowEnds[section.last]
+        val room = viewport.coerceAtLeast(0)
+        val remaining = end - top
+        if (remaining <= room) {
+            val spare = room - remaining
+            return if (!marked) top else top - when (sectionAlignment[section.first]) {
+                com.luncher.domain.appearance.VerticalAlignment.TOP -> 0
+                com.luncher.domain.appearance.VerticalAlignment.CENTER -> spare / 2
+                com.luncher.domain.appearance.VerticalAlignment.BOTTOM -> spare
+            }
+        }
+        if (marked && row(index) == section.first) return top
+        return revealVertically(index, from, room).coerceIn(top, (end - room).coerceAtLeast(top))
     }
 
     /** Reveal a whole row (including its explicit spacing) when it fits. Returning to the
