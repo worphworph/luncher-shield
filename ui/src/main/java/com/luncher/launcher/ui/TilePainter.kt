@@ -204,6 +204,7 @@ class TilePainter(context: Context) {
         }
         when {
             resting != null -> fill(canvas, resting, radius)
+            radius == 0f && image.width == parts.displayWidth && image.height == parts.displayHeight -> canvas.drawBitmap(image, 0f, 0f, imagePaint)
             radius == 0f -> canvas.drawBitmap(image, null, bounds, imagePaint)
             else -> fill(canvas, parts.shader, radius)
         }

@@ -191,6 +191,17 @@ class TilePainterTest {
         assertEquals(1, passes(painter.parts(logo, look = TileLook(TileBackdrop.DARK_GLASS)), 16f, focus = 0f))
     }
 
+    @Test
+    fun `a reduced banner still draws in the same number of passes`() {
+        val small = Bitmap.createScaledBitmap(logo, 150, 85, true)
+        val parts = painter.parts(small, seeThrough = true, look = TileLook(TileBackdrop.LIGHT_GLASS),
+            displayWidth = 300, displayHeight = 170)
+        for (radius in listOf(0f,16f)) {
+            assertEquals(1, passes(parts, radius, focus = 0f))
+            assertEquals(3, passes(parts, radius, focus = 0.5f))
+        }
+    }
+
     private fun passes(parts: TileParts, radius: Float, focus: Float): Int {
         val canvas = CountingCanvas(Bitmap.createBitmap(300, 170, Bitmap.Config.ARGB_8888))
         painter.draw(canvas, parts, radius, focus, focused = focus > 0f, framed = true, held = false)
@@ -362,6 +373,11 @@ private class CountingCanvas(bitmap: Bitmap) : Canvas(bitmap) {
     override fun drawBitmap(bitmap: Bitmap, left: Float, top: Float, paint: Paint?) {
         draws++
         super.drawBitmap(bitmap, left, top, paint)
+    }
+
+    override fun drawBitmap(bitmap: Bitmap, src: Rect?, dst: RectF, paint: Paint?) {
+        draws++
+        super.drawBitmap(bitmap, src, dst, paint)
     }
 
     override fun drawBitmap(bitmap: Bitmap, matrix: Matrix, paint: Paint?) {
