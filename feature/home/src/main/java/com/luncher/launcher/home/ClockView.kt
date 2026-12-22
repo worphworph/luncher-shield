@@ -78,6 +78,7 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
             setTextSize(TypedValue.COMPLEX_UNIT_PX, baseDateSize)
             setTextColor(time.currentTextColor)
             setSingleLine(true)
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
             isFocusable = false
             visibility = View.GONE
         }
@@ -127,17 +128,16 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-        val minLeft = paddingLeft + weatherSpace()
-        val maxLeft = (width - paddingRight - contentWidth()).coerceAtLeast(minLeft)
-        // When the clock is centered, position the weather immediately left of it without
-        // moving the time unless the left-hand logo and narrow available room require it.
+        val minLeft = paddingLeft
+        val maxLeft = (width - paddingRight - weatherSpace() - contentWidth()).coerceAtLeast(minLeft)
+        // Weather is directly after the clock/date block; keep the clock centered when space allows.
         val left = when {
             centered -> ((width - contentWidth()) / 2 + centerOffset).coerceIn(minLeft, maxLeft)
             atRight -> maxLeft
             else -> minLeft
         }
         if (weatherWidth > 0) {
-            val x = left - weatherSpace()
+            val x = left + contentWidth() + (if (showTime || showDate) gap else 0)
             val y = paddingTop + (height - paddingTop - paddingBottom - weather.measuredHeight) / 2
             weather.layout(x, y, x + weatherWidth, y + weather.measuredHeight)
         } else {
@@ -171,8 +171,8 @@ internal class ClockView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         val icon = WeatherIcon(forecast?.kind ?: WeatherKind.UNKNOWN, time.currentTextColor).apply {
             setBounds(0, 0, size, size)
         }
-        weather.setCompoundDrawables(icon, null, null, null)
-        weather.compoundDrawablePadding = gap / 3
+        weather.setCompoundDrawables(null, icon, null, null)
+        weather.compoundDrawablePadding = gap / 5
         weather.contentDescription = "${location.label}: ${weather.text} · Open-Meteo"
         requestLayout()
     }

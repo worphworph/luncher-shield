@@ -29,6 +29,7 @@ import com.luncher.domain.wallpaper.Wallpaper
  */
 interface SettingsGraph {
     val wallpaperOptimizer: com.luncher.domain.pictures.WallpaperPreparation? get() = null
+    val originalsBackup: com.luncher.domain.pictures.OriginalsBackup<Uri>? get() = null
     val layoutProfiles: LayoutProfiles get() = NoLayoutProfiles
     val vpnShortcut: VpnShortcut get() = NoVpnShortcut
     val installedApps: InstalledApps

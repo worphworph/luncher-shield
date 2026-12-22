@@ -38,6 +38,7 @@ internal class TilePaints(context: Context) {
      * rows room for names never drawn.
      */
     var names: AppName = TileGeometry().appName
+    var bannerQuality = com.luncher.domain.appearance.BannerQuality.FULL
 
     /** Whether any tile shows its name ([names]): the rows leave room for it then. */
     val showsNames: Boolean get() = names != AppName.OFF

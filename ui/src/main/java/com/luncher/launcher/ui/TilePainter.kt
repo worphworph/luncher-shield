@@ -116,6 +116,8 @@ class TilePainter(context: Context) {
         seeThrough: Boolean = false,
         shape: ShapeMasks<Bitmap>? = null,
         look: TileLook = TileLook(),
+        displayWidth: Int = image.width,
+        displayHeight: Int = image.height,
     ): TileParts {
         // Frosted is drawn as light glass at rest while the screen has no frost.
         val glass = when {
@@ -124,7 +126,7 @@ class TilePainter(context: Context) {
             look.backdrop == TileBackdrop.NONE -> null
             else -> lightGlass
         }
-        return TileParts(image, seeThrough, if (seeThrough && look.focus == TileFocusShape.SHAPE) shape else null, look.backdrop, glass)
+        return TileParts(image, seeThrough, if (seeThrough && look.focus == TileFocusShape.SHAPE) shape else null, look.backdrop, glass, displayWidth, displayHeight)
     }
 
     /**
@@ -174,7 +176,7 @@ class TilePainter(context: Context) {
         zoom: Float = 1f,
     ) {
         val image = parts.image
-        bounds.set(0f, 0f, image.width.toFloat(), image.height.toFloat())
+        bounds.set(0f, 0f, parts.displayWidth.toFloat(), parts.displayHeight.toFloat())
         val band = parts.band
         val shadow = parts.shadow
         val frost = frost.takeIf { parts.frosted }
@@ -202,7 +204,7 @@ class TilePainter(context: Context) {
         }
         when {
             resting != null -> fill(canvas, resting, radius)
-            radius == 0f -> canvas.drawBitmap(image, 0f, 0f, null)
+            radius == 0f -> canvas.drawBitmap(image, null, bounds, imagePaint)
             else -> fill(canvas, parts.shader, radius)
         }
         val frame = when {
@@ -212,6 +214,11 @@ class TilePainter(context: Context) {
         }
         if (frame != null) {
             // The line's middle runs half its width inside the edge, its corners as much tighter.
+            val previousWidth = frame.strokeWidth
+            if (!held && fadeFrame) {
+                val glow = kotlin.math.sin(Math.PI * focus.coerceIn(0f, 1f)).toFloat()
+                frame.strokeWidth = previousWidth * (1f + 0.65f * glow)
+            }
             val inset = frame.strokeWidth / 2
             frameBounds.set(inset, inset, bounds.right - inset, bounds.bottom - inset)
             val frameRadius = (radius - inset).coerceAtLeast(0f)
@@ -219,6 +226,7 @@ class TilePainter(context: Context) {
             if (!held) frame.alpha = (previousAlpha * frameOpacity / 100f * if (fadeFrame) focus else 1f).toInt().coerceIn(0,255)
             canvas.drawRoundRect(frameBounds, frameRadius, frameRadius, frame)
             frame.alpha = previousAlpha
+            frame.strokeWidth = previousWidth
         }
     }
 
@@ -354,11 +362,16 @@ class TileParts internal constructor(
     backdrop: TileBackdrop,
     /** The see-through picture's glass at its resting strength, as a shader; none without glass. */
     restingGlass: Shader?,
+    val displayWidth: Int = image.width,
+    val displayHeight: Int = image.height,
 ) {
+    private val imageScaleX = displayWidth.toFloat() / image.width
+    private val imageScaleY = displayHeight.toFloat() / image.height
     internal val shader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
         // On API 36 a bitmap inside a ComposeShader is sampled without the paint's filtering; the
         // shader can be told itself from API 33. The same as the paint's for the picture alone.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) filterMode = BitmapShader.FILTER_MODE_LINEAR
+        if (imageScaleX != 1f || imageScaleY != 1f) setLocalMatrix(Matrix().apply { setScale(imageScaleX, imageScaleY) })
     }
 
     /**
@@ -371,8 +384,8 @@ class TileParts internal constructor(
     internal val backdrop: TileBackdrop? = if (seeThrough) backdrop else null
 
     /** The masks of the picture's shape, placed on the tile at its scale. */
-    internal val band = shape?.band?.let(::PlacedMask)
-    internal val shadow = shape?.shadow?.let(::PlacedMask)
+    internal val band = shape?.band?.let { PlacedMask(it, imageScaleX, imageScaleY) }
+    internal val shadow = shape?.shadow?.let { PlacedMask(it, imageScaleX, imageScaleY) }
 
     /**
      * Whether a lifted tile casts Android's shadow of its outline, and a framed one has the frame
@@ -423,10 +436,11 @@ class TileFrost(val image: Bitmap, width: Int, height: Int) {
 }
 
 /** A mask of a picture's shape, at half the tile's scale, and the [matrix] that draws it in place at the tile's. */
-internal class PlacedMask(mask: TileMask<Bitmap>) {
+internal class PlacedMask(mask: TileMask<Bitmap>, scaleX: Float = 1f, scaleY: Float = 1f) {
     val image: Bitmap = mask.image
     val matrix = Matrix().apply {
         setScale(TileShapes.SCALE.toFloat(), TileShapes.SCALE.toFloat())
         postTranslate((mask.left * TileShapes.SCALE).toFloat(), (mask.top * TileShapes.SCALE).toFloat())
+        postScale(scaleX, scaleY)
     }
 }

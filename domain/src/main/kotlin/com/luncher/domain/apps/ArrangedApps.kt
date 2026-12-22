@@ -55,6 +55,22 @@ class ArrangedApps internal constructor(
         return ArrangedApps(shown, hidden, stored.copy(order = stored.order ?: emptyList()), customizations, byName, byLabel)
     }
 
+    /** Apply explicit placement changes and the current visible order together. */
+    fun withMovedTiles(order: List<HomeApp>, placements: Map<LaunchableApp, TilePlacement>): ArrangedApps {
+        require(order.size == shown.size && order.map { it.launchable }.toSet() == shown.map { it.launchable }.toSet())
+        val updated = customizations.toMutableMap()
+        val visible = order.map { app ->
+            val placement = placements[app.launchable] ?: return@map app
+            val customization = app.customization.copy(placement = placement)
+            updated[app.launchable] = customization
+            app.copy(customization = customization)
+        }
+        return ArrangedApps(visible, hidden, stored.copy(order = stored.order ?: emptyList()), updated, byName, byLabel)
+    }
+
+    /** Snapshot for committing a move that changed both row assignments and ordering. */
+    fun moveCustomizations(): Map<LaunchableApp, AppCustomization> = customizations
+
     /**
      * All apps by the device's label, each with whether it's hidden: the list where the user hides
      * and shows them, which names each app by its real name.
@@ -70,11 +86,11 @@ class ArrangedApps internal constructor(
      */
     fun tileDrawings(size: TileSize): Map<LaunchableApp, TileDrawing> = tileDrawings { size }
 
-    fun tileDrawings(size: (HomeApp) -> TileSize): Map<LaunchableApp, TileDrawing> {
+    fun tileDrawings(quality: com.luncher.domain.appearance.BannerQuality = com.luncher.domain.appearance.BannerQuality.FULL, size: (HomeApp) -> TileSize): Map<LaunchableApp, TileDrawing> {
         val drawings = LinkedHashMap<LaunchableApp, TileDrawing>()
         for (app in shown.asSequence() + hidden.asSequence()) {
             val banner = bannerFor(app) as? Banner.Picture ?: continue
-            drawings[app.launchable] = banner.drawing(size(app))
+            drawings[app.launchable] = banner.drawing(size(app), quality)
         }
         return drawings
     }

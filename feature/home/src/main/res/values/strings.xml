@@ -98,4 +98,7 @@
     <string name="home_section_top">New section · Top</string>
     <string name="home_section_center">New section · Center</string>
     <string name="home_section_bottom">New section · Bottom</string>
+    <string name="home_move_size_title">Tile size when moving between rows</string>
+    <string name="home_move_fit">Match destination row size and gaps</string>
+    <string name="home_move_keep">Keep tile size and gaps</string>
 </resources>

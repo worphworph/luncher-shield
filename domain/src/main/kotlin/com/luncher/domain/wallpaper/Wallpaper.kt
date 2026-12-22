@@ -145,6 +145,27 @@ class Wallpaper<Image>(
         clear()
     }
 
+    /** Delete the stored derived background, retaining the assigned original and current display. */
+    fun clearPreparedCopy() {
+        drawing.stop()
+        saving = false
+        shown = Unknown
+        jobs.run(JobPriority.WALLPAPER) { stored.delete() }
+    }
+
+    /** Force a new background rendering from its original without changing appearance settings. */
+    fun rebuild(background: Background, width: Int, height: Int) {
+        val wanted = wallpaperDrawing(background, width, height) ?: return
+        val previous = state
+        drawing.stop()
+        saving = false
+        shown = wanted
+        draw(wanted, keepIfGone = true) { result ->
+            if (result != null) set(ready(result))
+            else { shown = Unknown; set(previous) }
+        }
+    }
+
     /** Calls [listener] on the main thread whenever [state] changes. */
     fun addListener(listener: () -> Unit) {
         listeners += listener

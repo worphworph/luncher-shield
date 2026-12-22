@@ -126,6 +126,14 @@ class PreferencesAppearanceSettingsTest {
     }
 
     @Test
+    fun `banner quality persists but defaults to full for existing installations`() {
+        assertEquals(com.luncher.domain.appearance.BannerQuality.FULL, PreferencesAppearanceSettings(context).read().bannerQuality)
+        val appearance = changed.copy(bannerQuality = com.luncher.domain.appearance.BannerQuality.ECONOMY)
+        PreferencesAppearanceSettings(context).write(appearance)
+        assertEquals(appearance, PreferencesAppearanceSettings(context).read())
+    }
+
+    @Test
     fun `writes in the stored format`() {
         PreferencesAppearanceSettings(context).write(changed)
 

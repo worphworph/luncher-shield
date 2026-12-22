@@ -49,6 +49,17 @@ class TilePainterTest {
         }
 
     @Test
+    fun `reduced size banner fills the whole display tile without changing transparency`() {
+        val mini = Bitmap.createBitmap(150,85,Bitmap.Config.ARGB_8888)
+        for (x in 60 until 90) for (y in 30 until 55) mini.setPixel(x,y,Color.RED)
+        val parts = painter.parts(mini, seeThrough = true, look = TileLook(TileBackdrop.NONE), displayWidth = 300, displayHeight = 170)
+        val out = drawn(parts, 0f, framed = false)
+        assertEquals(Color.RED, out.getPixel(150,85))
+        assertEquals(0, Color.alpha(out.getPixel(290,85)))
+        assertEquals(0, Color.alpha(out.getPixel(10,85)))
+    }
+
+    @Test
     fun `the glass is as strong as the focus came, between its resting and its focused strength`() {
         val strengths = mapOf(
             TileBackdrop.LIGHT_GLASS to (TilePainter.LIGHT_GLASS to TilePainter.LIGHT_GLASS_FOCUSED),

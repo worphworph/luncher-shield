@@ -121,6 +121,21 @@ class PreparedTileImages<Image>(
         return true
     }
 
+    /** Remove derived banner files only. The next prepare checks every drawing again. */
+    fun clearPrepared(done: () -> Unit) {
+        jobs.run(JobPriority.PICTURE_SCREENS) {
+            tiles.deleteAllBut(emptySet())
+            onMain {
+                checked = null
+                givenUp.clear()
+                givenUpCopies.clear()
+                remadeTiles.clear()
+                remadeCopies.clear()
+                done()
+            }
+        }
+    }
+
     /** [app]'s tile shows no picture any more: what's kept of it is deleted, and it isn't prepared. */
     fun forget(app: LaunchableApp) {
         jobs.run(JobPriority.PICTURE_SCREENS) { tiles.delete(app) }

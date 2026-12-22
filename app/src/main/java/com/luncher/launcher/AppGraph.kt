@@ -120,7 +120,19 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
 
     override val pictures: Pictures by lazy { library }
 
-    override val pictureImport: PictureImport<Uri> by lazy { library }
+    override val originalsBackup: com.luncher.domain.pictures.OriginalsBackup<Uri> by lazy {
+        com.luncher.launcher.pictures.ExternalOriginalsBackup(appContext, jobs, outsideCalls, { pictures.read() })
+    }
+
+    override val pictureImport: PictureImport<Uri> by lazy {
+        object : PictureImport<Uri> {
+            override fun add(source: Uri, copying: () -> Unit, done: (com.luncher.domain.pictures.ImportResult) -> Unit): com.luncher.domain.jobs.Cancellable =
+                library.add(source, copying) { result ->
+                    if (result is com.luncher.domain.pictures.ImportResult.Added) originalsBackup.imported(result.picture)
+                    done(result)
+                }
+        }
+    }
 
     /** The shared pictures being added, through [pictureImport]: one for the process, which every window after a share shows. */
     override val receivedPictures: ReceivedPictures<Uri> by lazy { ReceivedPictures(pictureImport) }

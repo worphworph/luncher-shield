@@ -458,4 +458,21 @@
     <string name="settings_optimize_not_cached">Not cached for this quality</string>
     <string name="settings_optimize_original">Original: %1$s</string>
     <string name="settings_optimize_copy">Copy: %1$s</string>
+    <string name="settings_graphics_optimization">Graphics optimization</string>
+    <string name="settings_wallpaper_quality">Wallpaper quality: %1$s</string>
+    <string name="settings_rebuild_wallpapers">Rebuild all assigned wallpapers</string>
+    <string name="settings_wallpaper_details">Wallpaper details</string>
+    <string name="settings_banner_quality">Tile banner quality: %1$s</string>
+    <string name="settings_rebuild_banners">Rebuild all tile banners</string>
+    <string name="settings_banner_details">Tile banner details</string>
+    <string name="settings_clear_banners">Clear all optimized banner copies</string>
+    <string name="settings_banner_preparing">Rebuilding banner copies from the library. Tile sizes stay unchanged.</string>
+    <string name="settings_banner_full">Full detail</string>
+    <string name="settings_banner_balanced">Balanced</string>
+    <string name="settings_banner_economy">Economy</string>
+    <string name="settings_banner_minimum">Minimum memory</string>
+    <string name="settings_banner_display_size">Displayed tile: %1$s</string>
+    <string name="settings_bitmap_ram">Decoded bitmap (estimated RAM): %1$s</string>
+    <string name="settings_optimize_sd">540p · minimum RAM</string>
+    <string name="settings_optimize_qhd">1440p · high detail</string>
 </resources>

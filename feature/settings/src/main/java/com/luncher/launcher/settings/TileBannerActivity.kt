@@ -301,9 +301,9 @@ class TileBannerActivity : Activity() {
         resolution.visibility = if (picture == null) View.GONE else View.VISIBLE
         if (picture != null) {
             val size = homeTileSize(settings.read().tileGeometry, app.customization.placement)
-            val drawing = com.luncher.domain.apps.TileDrawing(picture.id, draft.value.framing, draft.value.look.focus, size)
+            val drawing = com.luncher.domain.apps.TileDrawing(picture.id, draft.value.framing, draft.value.look.focus, size, settings.read().bannerQuality)
             val ready = graph.preparedTiles.whyPrepare(app.launchable, drawing) == null
-            resolution.text = getString(if (ready) R.string.settings_banner_pixels_ready else R.string.settings_banner_pixels_pending, picture.width, picture.height, size.width, size.height)
+            resolution.text = getString(if (ready) R.string.settings_banner_pixels_ready else R.string.settings_banner_pixels_pending, picture.width, picture.height, drawing.renderSize.width, drawing.renderSize.height)
         }
         list.markChosen(draft.value.picture)
         val any = library.pictures.isNotEmpty()
@@ -349,7 +349,7 @@ class TileBannerActivity : Activity() {
             tileImages.forget(launchable)
             return finish()
         }
-        val drawing = banner.drawing(homeTileSize(settings.read().tileGeometry, this.app.customization.placement))
+        val drawing = banner.drawing(homeTileSize(settings.read().tileGeometry, this.app.customization.placement), settings.read().bannerQuality)
         val waits = tileImages.save(launchable, drawing) { saving?.close { if (!isDestroyed) finish() } }
         if (!waits) return finish()
         val saving = saving ?: WorkingDialog(this, theme.roles).also { saving = it }

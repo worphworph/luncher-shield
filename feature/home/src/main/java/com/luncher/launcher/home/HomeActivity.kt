@@ -163,6 +163,8 @@ class HomeActivity : Activity() {
             title = findViewById(R.id.home_move_title),
             hint = findViewById(R.id.home_move_hint),
             arrangements,
+            customizations,
+            onPreview = { preview -> show(preview.shown) },
             onEnd = ::movingEnded,
         )
         // A home activity must not finish on Back: Back only ends moving an app. From Android 16
@@ -263,7 +265,7 @@ class HomeActivity : Activity() {
      */
     private fun prepareTiles() {
         val arranged = arranged ?: return
-        tileImages.prepare(arranged.tileDrawings { homeTileSize(tiles.tileGeometry, it.customization.placement) })
+        tileImages.prepare(arranged.tileDrawings(appearanceSettings.read().bannerQuality) { homeTileSize(tiles.tileGeometry, it.customization.placement) })
         followTileImages()
     }
 
@@ -299,6 +301,7 @@ class HomeActivity : Activity() {
     private fun show(appearance: Appearance) {
         tiles.tileGeometry = appearance.tileGeometry
         tiles.tileStyle = appearance.tileStyle
+        tiles.paints.bannerQuality = appearance.bannerQuality
         topBar.appearance = appearance.topBar
         showLogo(appearance.topBar)
         wallpaper.show(appearance.background, appearance.wallpaperQuality)
@@ -341,7 +344,16 @@ class HomeActivity : Activity() {
     private fun act(action: AppAction, tile: AppTileView) {
         val arranged = arranged ?: return
         when (action) {
-            AppAction.Move -> move.start(arranged, tile)
+            AppAction.Move -> {
+                groupDialog?.dismiss()
+                groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_move_size_title)
+                    .setItems(arrayOf(getString(R.string.home_move_fit), getString(R.string.home_move_keep))) { _, which ->
+                        val latest = this.arranged ?: return@setItems
+                        val currentTile = (0 until tiles.childCount).map { tiles.getChildAt(it) as AppTileView }
+                            .firstOrNull { it.app.launchable == tile.app.launchable } ?: return@setItems
+                        move.start(latest, currentTile, fit = which == 0)
+                    }.setNegativeButton(android.R.string.cancel, null).create().also { it.show() }
+            }
             // Stored, and shown as any change of the arrangement is (showArrangement).
             AppAction.Hide -> arrangements.save(arranged.hide(tile.app).arrangement)
             AppAction.Rename -> askName(tile.app)

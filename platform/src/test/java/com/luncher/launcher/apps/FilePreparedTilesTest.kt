@@ -112,6 +112,21 @@ class FilePreparedTilesTest {
     }
 
     @Test
+    fun `economy quality stores fewer actual pixels without changing expected tile geometry`() {
+        val logo = logo()
+        val drawing = drawing(logo, focus = TileFocusShape.SHAPE)
+            .copy(quality = com.luncher.domain.appearance.BannerQuality.ECONOMY)
+        assertEquals(TilePreparing.DONE, tiles.prepare(movies, drawing))
+        val result = ready(movies, drawing)
+        assertEquals(154, result.image.width)
+        assertEquals(86, result.image.height)
+        assertTrue(result.seeThrough)
+        assertEquals(0, Color.alpha(result.image.getPixel(0, 0)))
+        assertEquals(TileSize(307,172), drawing.size)
+        assertEquals(PreparingCause.SCREEN_CHANGED, tiles.whyPrepare(movies, drawing.copy(quality = com.luncher.domain.appearance.BannerQuality.FULL)))
+    }
+
+    @Test
     fun `reads a tile with neither its copy nor its original, decoding nothing`() {
         val wide = wide()
         tiles.prepare(movies, drawing(wide))
@@ -215,7 +230,7 @@ class FilePreparedTilesTest {
     @Test
     fun `a tile prepared by another version of the drawing, or from copies of another format, is outdated`() {
         val wide = wide()
-        val header = 4 * 2 + 2 + wide.value.length + 4 * 4   // magic, format; the picture's id; fit, position, width, height
+        val header = 4 * 2 + 2 + wide.value.length + 4 * 6   // magic, format; the picture's id; fit, position, display width/height and decoded width/height
         for ((at, value) in listOf(header to FilePictureImages.DRAWING + 1, header + 4 to 99)) {
             tiles.prepare(movies, drawing(wide))
             val bytes = fileOf(movies).readBytes()

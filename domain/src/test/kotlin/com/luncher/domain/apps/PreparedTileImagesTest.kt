@@ -74,6 +74,20 @@ class PreparedTileImagesTest {
     }
 
     @Test
+    fun `clearing derived banners lets the same drawings rebuild without altering picture copies`() {
+        keptAlready(all())
+        tiles.prepare(all())
+        runAll()
+        var completed = false
+        tiles.clearPrepared { completed = true; tiles.prepare(all()) }
+        runAll()
+        assertTrue(completed)
+        assertEquals(all(), kept.kept)
+        assertEquals(all().toList(), kept.prepared)
+        assertEquals(emptyList<PictureId>(), copies.prepared)
+    }
+
+    @Test
     fun `prepares those that aren't, one job each, the copy first where it isn't, saying why until the last is done`() {
         keptAlready(mapOf(news to drawing(sunset)))
         copies.missing += sea

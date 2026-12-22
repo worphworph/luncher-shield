@@ -44,6 +44,8 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     private var scrollingRow = -1
     private var activeSection: IntRange? = null
     private var outgoingSection: IntRange? = null
+    private var layoutGeneration = 0
+    private var laidOutGeneration = -1
 
     /** What every tile draws with: give it to each new tile. */
     val paints = TilePaints(context)
@@ -189,6 +191,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             val placements = if (placementsChanged) (0 until childCount).map { (getChildAt(it) as? AppTileView)?.app?.customization?.placement } else layoutPlacements
             val custom = customRows(placements, tileGeometry, pixelsPerDp, tilesWidth, paints.nameHeight)
             tileLayout = custom ?: layouts.tiles(childCount, tilesWidth, tilesHeight)
+            layoutGeneration++
             rowScroller.forceFinished(true)
             scrollingRow = -1
             if (custom == null) rowOffsets = IntArray(0)
@@ -223,9 +226,26 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             val top = paddingTop + tileLayout.top(i)
             getChildAt(i).layout(left, top, left + tileLayout.width(i), top + tileLayout.height(i))
         }
-        // Tiles may have moved or gone: show the focused one at once, without animating.
-        scroller.forceFinished(true)
+        // Keep a running section scroll across innocuous relayouts (e.g. a wallpaper refresh).
+        val sameLayout = laidOutGeneration == layoutGeneration && !changed
+        laidOutGeneration = layoutGeneration
         val focused = focusedChild
+        if (sameLayout && focused != null && custom != null) {
+            val priorSection = activeSection
+            val changedSection = updateSection(focused, animate = true)
+            val destination = targetScrollY(focused, if (scroller.isFinished) scrollY else scroller.finalY)
+            if (changedSection && priorSection != null && activeSection != null && destination != scrollY) {
+                scroller.startScroll(0, scrollY, 0, destination - scrollY, SECTION_SCROLL_DURATION_MS)
+                postInvalidateOnAnimation()
+                return
+            }
+            if (!scroller.isFinished && destination == scroller.finalY) {
+                postInvalidateOnAnimation()
+                return
+            }
+        }
+        // Geometry really changed: keep the focused tile visible without a stale animation.
+        scroller.forceFinished(true)
         updateSection(focused)
         if (focused != null) {
             if (custom != null) revealRow(focused, animate = false)
@@ -381,6 +401,6 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
 
     private companion object {
         const val SCROLL_DURATION_MS = 200
-        const val SECTION_SCROLL_DURATION_MS = 320
+        const val SECTION_SCROLL_DURATION_MS = 520
     }
 }

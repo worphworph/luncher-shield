@@ -283,7 +283,7 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
             making = null
             return showOwn(app, banners)
         }
-        val drawing = TileDrawing(picture, choice.framing, choice.look.focus, tileSize)
+        val drawing = TileDrawing(picture, choice.framing, choice.look.focus, tileSize, appearance?.bannerQuality ?: com.luncher.domain.appearance.BannerQuality.FULL)
         if (serves(drawing)) {
             loading.stop()
             making = null
@@ -328,7 +328,7 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
         val tile = tile ?: return
         val look = choice.look
         if (parts != null && look == partsLook) return
-        parts = painter.parts(tile.image, tile.seeThrough, tile.shape, look)
+        parts = painter.parts(tile.image, tile.seeThrough, tile.shape, look, tileSize.width, tileSize.height)
         partsLook = look
         restyleTiles()
     }

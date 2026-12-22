@@ -24,7 +24,7 @@ sealed interface Banner {
     data class Picture(val picture: PictureId, val framing: Framing, val look: TileLook, val own: Own) : Banner {
 
         /** What this tile's picture is prepared from, for a tile of [size]. */
-        fun drawing(size: TileSize): TileDrawing = TileDrawing(picture, framing, look.focus, size)
+        fun drawing(size: TileSize, quality: com.luncher.domain.appearance.BannerQuality = com.luncher.domain.appearance.BannerQuality.FULL): TileDrawing = TileDrawing(picture, framing, look.focus, size, quality)
     }
 }
 

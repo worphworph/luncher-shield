@@ -8,6 +8,9 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import com.luncher.domain.appearance.WallpaperQuality
+import com.luncher.domain.appearance.BannerQuality
+import com.luncher.domain.apps.homeApps
+import com.luncher.launcher.ui.homeTileSize
 import com.luncher.domain.jobs.LatestRequest
 import com.luncher.domain.jobs.JobPriority
 import com.luncher.launcher.ui.screenSize
@@ -39,6 +42,7 @@ class SettingsActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private val optimizing by lazy { LatestRequest(graph.jobs, JobPriority.PICTURE_LIBRARY) { main.post(it) } }
     private var optimizeDialog: AlertDialog? = null
+    private var bannerListener: (() -> Unit)? = null
     private lateinit var panel: View
     private lateinit var entries: LinearLayout
     private val theme by lazy { ScreenTheme(graph.appearanceSettings) { panel.stylePanel(it) } }
@@ -62,6 +66,8 @@ class SettingsActivity : Activity() {
     override fun onStop() {
         super.onStop()
         optimizing.stop()
+        bannerListener?.let(graph.preparedTileImages::removeListener)
+        bannerListener = null
         optimizeDialog?.dismiss()
         optimizeDialog = null
         theme.stop()
@@ -83,7 +89,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> R.string.settings_appearance
         SettingsEntry.Vpn -> R.string.settings_vpn
         SettingsEntry.Layouts -> R.string.settings_layouts
-        SettingsEntry.OptimizeWallpapers -> R.string.settings_optimize_wallpapers
+        SettingsEntry.OptimizeWallpapers -> R.string.settings_graphics_optimization
         SettingsEntry.SystemSettings -> R.string.settings_system
     }
 
@@ -107,9 +113,139 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> openOwnPanel(Intent(this, AppearanceActivity::class.java))
         SettingsEntry.Vpn -> chooseVpn()
         SettingsEntry.Layouts -> showLayouts()
-        SettingsEntry.OptimizeWallpapers -> optimizeWallpapers()
+        SettingsEntry.OptimizeWallpapers -> graphicsOptimization()
         SettingsEntry.SystemSettings -> openSystemSettings()
     }
+
+    private fun assignedWallpapers(): List<com.luncher.domain.pictures.Picture> {
+        val appearance = graph.appearanceSettings.read()
+        val ids = graph.appCustomizations.read().values.mapNotNull { it.focusWallpaper }.toSet() + listOfNotNull(appearance.background.picture)
+        return graph.pictures.read().filter { it.id in ids }
+    }
+
+    private fun bannerLabel(quality: BannerQuality): String = "${quality.percent}% " + getString(when (quality) {
+        BannerQuality.FULL -> R.string.settings_banner_full
+        BannerQuality.BALANCED -> R.string.settings_banner_balanced
+        BannerQuality.ECONOMY -> R.string.settings_banner_economy
+        BannerQuality.MINIMUM -> R.string.settings_banner_minimum
+    })
+
+    private fun graphicsOptimization() {
+        optimizeDialog?.dismiss()
+        val appearance = graph.appearanceSettings.read()
+        val actions = arrayOf(
+            getString(R.string.settings_wallpaper_quality, qualityLabel(appearance.wallpaperQuality)),
+            getString(R.string.settings_rebuild_wallpapers),
+            getString(R.string.settings_wallpaper_details),
+            getString(R.string.settings_optimize_clear_all),
+            getString(R.string.settings_banner_quality, bannerLabel(appearance.bannerQuality)),
+            getString(R.string.settings_rebuild_banners),
+            getString(R.string.settings_banner_details),
+            getString(R.string.settings_clear_banners),
+            getString(R.string.settings_originals_backup)
+        )
+        optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_graphics_optimization)
+            .setItems(actions) { _, index ->
+                optimizeDialog = null
+                when (index) {
+                    0 -> chooseWallpaperQuality()
+                    1 -> prepareWallpapers(appearance.wallpaperQuality, assignedWallpapers(), clearAll = true)
+                    2 -> optimizeWallpapers()
+                    3 -> clearWallpaperCopies(null)
+                    4 -> chooseBannerQuality()
+                    5 -> rebuildBanners(appearance.bannerQuality)
+                    6 -> bannerDetails()
+                    7 -> clearBanners()
+                    8 -> showOriginalsBackup()
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun bannerDrawings(quality: BannerQuality): Map<com.luncher.domain.apps.LaunchableApp, com.luncher.domain.apps.TileDrawing> {
+        val geometry = graph.appearanceSettings.read().tileGeometry
+        val arranged = homeApps(graph.installedApps.tvApps(), packageName, graph.appArrangements.read(), graph.appCustomizations.read(), java.util.Locale.getDefault())
+        return arranged.tileDrawings(quality) { homeTileSize(geometry, it.customization.placement) }
+    }
+
+    private fun chooseBannerQuality() {
+        val options = BannerQuality.entries
+        optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_banner_details)
+            .setSingleChoiceItems(options.map(::bannerLabel).toTypedArray(), options.indexOf(graph.appearanceSettings.read().bannerQuality)) { dialog, index ->
+                dialog.dismiss()
+                rebuildBanners(options[index])
+            }.setNegativeButton(android.R.string.cancel) { _, _ -> graphicsOptimization() }.show()
+    }
+
+    private fun rebuildBanners(quality: BannerQuality) {
+        val progress = AlertDialog.Builder(this).setTitle(R.string.settings_banner_details)
+            .setMessage(R.string.settings_rebuild_banners).setCancelable(false).show()
+        optimizeDialog = progress
+        graph.preparedTileImages.clearPrepared {
+            val appearance = graph.appearanceSettings.read()
+            graph.appearanceSettings.write(appearance.copy(bannerQuality = quality))
+            val drawings = bannerDrawings(quality)
+            val coordinator = graph.preparedTileImages
+            coordinator.prepare(drawings)
+            if (optimizeDialog !== progress) return@clearPrepared
+            fun finishWhenReady() {
+                if (optimizeDialog !== progress) return
+                val active = drawings.keys.count(coordinator::preparing)
+                if (active > 0) {
+                    progress.setMessage(getString(R.string.settings_optimize_progress, (drawings.size - active + 1).coerceAtMost(drawings.size), drawings.size))
+                    return
+                }
+                bannerListener?.let(coordinator::removeListener)
+                bannerListener = null
+                progress.dismiss()
+                optimizeDialog = null
+                val ready = drawings.count { (app,drawing) -> graph.preparedTiles.whyPrepare(app,drawing) == null }
+                Toast.makeText(this, getString(R.string.settings_optimize_done, ready, drawings.size), Toast.LENGTH_LONG).show()
+                graphicsOptimization()
+            }
+            bannerListener?.let(coordinator::removeListener)
+            bannerListener = ::finishWhenReady
+            coordinator.addListener(checkNotNull(bannerListener))
+            finishWhenReady()
+        }
+    }
+
+    private fun clearBanners() {
+        optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_clear_banners)
+            .setMessage(R.string.settings_optimize_clear_confirm)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> graphicsOptimization() }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                graph.preparedTileImages.clearPrepared {
+                    if (!isFinishing && !isDestroyed) graphicsOptimization()
+                }
+            }.show()
+    }
+
+    private fun bannerDetails() {
+        val quality = graph.appearanceSettings.read().bannerQuality
+        val drawings = bannerDrawings(quality).entries.toList()
+        val pics = graph.pictures.read().associateBy { it.id }
+        val names = graph.installedApps.tvApps().associate { it.launchable to it.label }
+        fun status(entry: Map.Entry<com.luncher.domain.apps.LaunchableApp, com.luncher.domain.apps.TileDrawing>): String {
+            val d = entry.value
+            return if (graph.preparedTiles.whyPrepare(entry.key, d) == null) "${d.renderSize.width} × ${d.renderSize.height} px"
+            else getString(R.string.settings_optimize_not_cached)
+        }
+        val labels = drawings.map { entry -> "${names[entry.key] ?: entry.key.packageName} · ${status(entry)}" }
+        optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_banner_details).setItems(labels.toTypedArray()) { _, index ->
+            val entry = drawings[index]
+            val d = entry.value
+            val picture = pics[d.picture]
+            val message = listOfNotNull(picture?.name, picture?.let { getString(R.string.settings_optimize_original, "${it.width} × ${it.height} px") },
+                getString(R.string.settings_banner_display_size, "${d.size.width} × ${d.size.height} px"),
+                getString(R.string.settings_optimize_copy, status(entry)),
+                getString(R.string.settings_bitmap_ram, formatMiB(d.renderSize.width.toLong() * d.renderSize.height * 4))
+            ).joinToString("\n\n")
+            optimizeDialog = AlertDialog.Builder(this).setTitle(names[entry.key] ?: entry.key.packageName).setMessage(message)
+                .setPositiveButton(android.R.string.ok) { _, _ -> bannerDetails() }.show()
+        }.setNegativeButton(android.R.string.cancel) { _, _ -> graphicsOptimization() }.show()
+    }
+
+    private fun formatMiB(bytes: Long) = String.format(java.util.Locale.ROOT, "%.1f MiB", bytes / (1024.0 * 1024))
 
     /** Manage disk copies separately from original library images and tile banners. */
     private fun optimizeWallpapers() {
@@ -130,46 +266,38 @@ class SettingsActivity : Activity() {
         }) { copies ->
             if (optimizeDialog !== waiting) return@load
             waiting.dismiss()
-            fun mib(bytes: Long) = String.format(java.util.Locale.ROOT, "%.1f MiB", bytes / (1024.0 * 1024))
-            val entries = listOf(
-                getString(R.string.settings_optimize_quality, qualityLabel(quality)),
-                getString(R.string.settings_optimize_all_used, used.size),
-                getString(R.string.settings_optimize_clear_all)
-            ) + pictures.zip(copies).map { (picture, copy) ->
-                val original = "${picture.width} × ${picture.height} px, ${mib(picture.bytes)}"
-                val prepared = if (copy == null) getString(R.string.settings_optimize_not_cached)
-                    else "${copy.width} × ${copy.height} px, ${mib(copy.bytes)} · ${mib(copy.width.toLong() * copy.height * 4)} decoded"
-                "${picture.name}${if (picture.id in used) " · " + getString(R.string.settings_optimize_in_use) else ""}\n" +
-                    getString(R.string.settings_optimize_original, original) + "\n" + getString(R.string.settings_optimize_copy, prepared)
+            val entries = pictures.zip(copies).map { (picture, copy) ->
+                val name = picture.name.take(44)
+                val prepared = if (copy == null) getString(R.string.settings_optimize_not_cached) else "${copy.width} × ${copy.height} px"
+                "$name\n${picture.width} × ${picture.height} → $prepared"
             }
-            optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
+            optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_wallpaper_details)
                 .setItems(entries.toTypedArray()) { _, index ->
-                    optimizeDialog = null
-                    when (index) {
-                        0 -> chooseWallpaperQuality()
-                        1 -> prepareWallpapers(quality, pictures.filter { it.id in used })
-                        2 -> clearWallpaperCopies(null)
-                        else -> {
-                            val picture = pictures[index - 3]
-                            optimizeDialog = AlertDialog.Builder(this).setTitle(picture.name)
-                                .setItems(arrayOf(getString(R.string.settings_optimize_prepare_one), getString(R.string.settings_optimize_clear_one))) { _, action ->
-                                    optimizeDialog = null
-                                    if (action == 0) prepareWallpapers(quality, listOf(picture)) else clearWallpaperCopies(picture.id)
-                                }.setNegativeButton(android.R.string.cancel) { _, _ -> optimizeWallpapers() }.show()
-                        }
-                    }
-                }.setNegativeButton(android.R.string.cancel, null).show()
+                    val picture = pictures[index]
+                    val copy = copies[index]
+                    val message = listOf(
+                        getString(R.string.settings_optimize_original, "${picture.width} × ${picture.height} px, ${formatMiB(picture.bytes)}"),
+                        getString(R.string.settings_optimize_copy, if (copy == null) getString(R.string.settings_optimize_not_cached) else "${copy.width} × ${copy.height} px, ${formatMiB(copy.bytes)}"),
+                        getString(R.string.settings_bitmap_ram, if (copy == null) "—" else formatMiB(copy.width.toLong() * copy.height * 4))
+                    ).joinToString("\n\n")
+                    optimizeDialog = AlertDialog.Builder(this).setTitle(picture.name).setMessage(message)
+                        .setNegativeButton(android.R.string.cancel) { _, _ -> optimizeWallpapers() }
+                        .setNeutralButton(R.string.settings_optimize_clear_one) { _, _ -> clearWallpaperCopies(picture.id) }
+                        .setPositiveButton(R.string.settings_optimize_prepare_one) { _, _ -> prepareWallpapers(quality, listOf(picture)) }.show()
+                }.setNegativeButton(android.R.string.cancel) { _, _ -> graphicsOptimization() }.show()
         }
     }
 
     private fun qualityLabel(quality: WallpaperQuality): String = getString(when (quality) {
         WallpaperQuality.FULL_HD -> R.string.settings_optimize_full_hd
         WallpaperQuality.HD -> R.string.settings_optimize_hd
+        WallpaperQuality.SD -> R.string.settings_optimize_sd
+        WallpaperQuality.QHD -> R.string.settings_optimize_qhd
         WallpaperQuality.NATIVE -> R.string.settings_optimize_native
     })
 
     private fun chooseWallpaperQuality() {
-        val options = WallpaperQuality.entries
+        val options = listOf(WallpaperQuality.NATIVE, WallpaperQuality.QHD, WallpaperQuality.FULL_HD, WallpaperQuality.HD, WallpaperQuality.SD)
         val current = graph.appearanceSettings.read().wallpaperQuality
         optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
             .setSingleChoiceItems(options.map(::qualityLabel).toTypedArray(), options.indexOf(current)) { dialog, index ->
@@ -177,7 +305,7 @@ class SettingsActivity : Activity() {
                 graph.appearanceSettings.write(graph.appearanceSettings.read().copy(wallpaperQuality = options[index]))
                 val appearance = graph.appearanceSettings.read()
                 val used = graph.appCustomizations.read().values.mapNotNull { it.focusWallpaper }.toSet() + listOfNotNull(appearance.background.picture)
-                prepareWallpapers(options[index], graph.pictures.read().filter { it.id in used })
+                prepareWallpapers(options[index], graph.pictures.read().filter { it.id in used }, clearAll = true)
             }.setNegativeButton(android.R.string.cancel) { _, _ -> optimizeWallpapers() }.show()
     }
 
@@ -187,11 +315,12 @@ class SettingsActivity : Activity() {
             .setMessage(R.string.settings_optimize_clear_confirm)
             .setNegativeButton(android.R.string.cancel) { _, _ -> optimizeWallpapers() }
             .setPositiveButton(android.R.string.ok) { _, _ ->
+                if (picture == null || graph.appearanceSettings.read().background.picture == picture) graph.wallpaper.clearPreparedCopy()
                 optimizing.load({ if (!it()) images.clearCopies(picture) }) { optimizeWallpapers() }
             }.show()
     }
 
-    private fun prepareWallpapers(quality: WallpaperQuality, pictures: List<com.luncher.domain.pictures.Picture>) {
+    private fun prepareWallpapers(quality: WallpaperQuality, pictures: List<com.luncher.domain.pictures.Picture>, clearAll: Boolean = false) {
         val images = graph.wallpaperOptimizer ?: return
         if (pictures.isEmpty()) {
             Toast.makeText(this, R.string.settings_optimize_empty, Toast.LENGTH_SHORT).show()
@@ -200,6 +329,8 @@ class SettingsActivity : Activity() {
         }
         val screen = screenSize()
         val (width,height) = quality.size(screen.width,screen.height)
+        val background = graph.appearanceSettings.read().background
+        if (clearAll || pictures.any { it.id == background.picture }) graph.wallpaper.rebuild(background, width, height)
         var index = 0
         var succeeded = 0
         val dialog = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
@@ -218,13 +349,13 @@ class SettingsActivity : Activity() {
             }
             dialog.setMessage(getString(R.string.settings_optimize_progress, index + 1, pictures.size))
             val picture = pictures[index]
-            optimizing.load({ stopped -> images.prepare(picture.id, width, height, stopped) }) { ok ->
+            optimizing.load({ stopped -> if (!stopped()) { images.clearCopies(picture.id); images.prepare(picture.id, width, height, stopped) } else false }) { ok ->
                 if (ok) succeeded++
                 index++
                 next()
             }
         }
-        next()
+        if (clearAll) optimizing.load({ stopped -> if (!stopped()) images.clearCopies() }) { next() } else next()
     }
 
     private fun chooseVpn() {
@@ -318,6 +449,7 @@ class SettingsActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (handleOriginalsBackupResult(requestCode, resultCode, data)) return
         if (resultCode != RESULT_OK || requestCode !in listOf(IMPORT_SCL, IMPORT_PROFILE, EXPORT_PROFILE)) return
         val uri = data?.data ?: return
         val profile = if (requestCode == EXPORT_PROFILE) currentLayout() else null

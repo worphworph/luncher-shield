@@ -3,6 +3,8 @@ package com.luncher.launcher.home
 import android.view.KeyEvent
 import android.view.View
 import com.luncher.domain.apps.AppArrangements
+import com.luncher.domain.apps.AppCustomizations
+import com.luncher.domain.arrange.RowMoveSession
 import com.luncher.domain.apps.ArrangedApps
 import com.luncher.domain.arrange.MoveSession
 import com.luncher.domain.layout.Direction
@@ -24,11 +26,14 @@ internal class MoveMode(
     private val title: View,
     private val hint: View,
     private val arrangements: AppArrangements,
+    private val customizations: AppCustomizations,
+    private val onPreview: (ArrangedApps) -> Unit,
     /** Called when the mode ends, with the apps as the user left them. */
     private val onEnd: (ArrangedApps) -> Unit,
 ) {
 
     private var session: MoveSession? = null
+    private var rowSession: RowMoveSession? = null
     private var heldTile: AppTileView? = null
 
     /** Whether an OK press started during the mode; only its release counts. */
@@ -37,9 +42,12 @@ internal class MoveMode(
     val active: Boolean get() = session != null
 
     /** Starts the mode, holding [tile]'s app, one of [arranged]'s shown apps, which the tiles show. */
-    fun start(arranged: ArrangedApps, tile: AppTileView) {
+    fun start(arranged: ArrangedApps, tile: AppTileView, fit: Boolean) {
         if (active) return
         session = MoveSession(arranged, tile.app, tiles.movesFor(arranged.shown.size))
+        val automaticIndex = arranged.shown.indexOfFirst { it.customization.placement == null }
+        val automatic = if (automaticIndex < 0) emptyMap() else tiles.automaticPlacements(arranged.shown, automaticIndex, null)
+        rowSession = automatic?.let { RowMoveSession(arranged, tile.app.launchable, fit, it) }
         heldTile = tile
         for (view in normalBar) view.visibility = View.GONE
         title.visibility = View.VISIBLE
@@ -80,9 +88,12 @@ internal class MoveMode(
      */
     fun end() {
         val session = session ?: return
-        val arranged = session.arranged()
+        val rows = rowSession
+        val arranged = if (rows?.moved == true) rows.arranged else session.arranged()
         // Stored while still on: the home screen's listener then knows the tiles show it already.
-        if (session.moved) arrangements.save(arranged.arrangement)
+        if (rows?.moved == true) customizations.save(arranged.moveCustomizations())
+        if (session.moved || rows?.moved == true) arrangements.save(arranged.arrangement)
+        rowSession = null
         this.session = null
         heldTile?.held = false
         heldTile = null
@@ -93,6 +104,17 @@ internal class MoveMode(
     }
 
     private fun move(session: MoveSession, direction: Direction) {
+        val rows = rowSession
+        if (rows != null) {
+            if (rows.move(direction)) {
+                heldTile?.held = false
+                onPreview(rows.arranged)
+                heldTile = tiles.getChildAt(rows.heldIndex) as? AppTileView
+                heldTile?.requestFocus()
+                heldTile?.held = true
+            }
+            return
+        }
         val from = session.heldIndex
         if (session.move(direction)) tiles.moveTile(from, session.heldIndex)
     }

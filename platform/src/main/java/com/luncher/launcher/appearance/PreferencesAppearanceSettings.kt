@@ -36,6 +36,7 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         val stored = preferences.all
         val picture = (stored[PICTURE] as? String)?.let(::PictureId)
         return appearanceOptions().all.fold(Appearance(background = Background(picture = picture), wallpaperQuality = WallpaperQuality.entries.firstOrNull { it.name == stored[QUALITY] } ?: WallpaperQuality.FULL_HD)) { appearance, option -> readInto(appearance, option, stored) }
+            .let { appearance -> appearance.copy(bannerQuality = com.luncher.domain.appearance.BannerQuality.entries.firstOrNull { it.name == stored[BANNER_QUALITY] } ?: com.luncher.domain.appearance.BannerQuality.FULL) }
             .let { appearance -> appearance.copy(theme = appearance.theme.copy(customAccent = (stored[CUSTOM_ACCENT] as? String)?.toIntOrNull())) }
             .let { a -> a.copy(topBar = a.topBar.copy(
                 logoPicture = (stored[LOGO] as? String)?.let(::PictureId),
@@ -48,6 +49,7 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
     override fun write(appearance: Appearance) {
         current = appearance
         val editor = preferences.edit().putString(QUALITY, appearance.wallpaperQuality.name)
+        if (appearance.bannerQuality == com.luncher.domain.appearance.BannerQuality.FULL) editor.remove(BANNER_QUALITY) else editor.putString(BANNER_QUALITY, appearance.bannerQuality.name)
         for (option in appearanceOptions().all) editor.putString(key(option), encode(option.get(appearance)))
         val custom = appearance.theme.customAccent
         if (custom == null) editor.remove(CUSTOM_ACCENT) else editor.putString(CUSTOM_ACCENT, custom.toString())
@@ -113,6 +115,7 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         const val FILE = "appearance"
         const val PICTURE = "background_picture"
         const val QUALITY = "wallpaper_quality"
+        const val BANNER_QUALITY = "banner_quality"
         const val CUSTOM_ACCENT = "custom_accent"
         const val LOGO = "header_logo_picture"
         const val LOGO_WIDTH = "header_logo_width"

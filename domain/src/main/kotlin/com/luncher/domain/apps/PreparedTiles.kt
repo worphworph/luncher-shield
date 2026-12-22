@@ -12,7 +12,9 @@ import com.luncher.domain.pictures.PreparingCause
  * shape is prepared too ([withShape]). The tile's backdrop isn't in it: it's drawn live, so
  * changing it prepares nothing.
  */
-data class TileDrawing(val picture: PictureId, val framing: Framing, val focus: TileFocusShape, val size: TileSize) {
+data class TileDrawing(val picture: PictureId, val framing: Framing, val focus: TileFocusShape, val size: TileSize,
+    val quality: com.luncher.domain.appearance.BannerQuality = com.luncher.domain.appearance.BannerQuality.FULL) {
+    val renderSize: TileSize get() = quality.size(size)
 
     /**
      * Whether a tile of this drawing is prepared with its picture's shape ([PreparedTile.shape]):

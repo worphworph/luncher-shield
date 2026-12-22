@@ -67,6 +67,8 @@ class FilePreparedTiles(
         val position: Int,
         val width: Int,
         val height: Int,
+        val pixelWidth: Int,
+        val pixelHeight: Int,
         val drawing: Int,
         val copies: Int,
         val seeThrough: Boolean,
@@ -121,7 +123,7 @@ class FilePreparedTiles(
             val header = readMade(input)
             if (whyPrepare(header, drawing) != null) return@readAll null
             made = header
-            listOfNotNull(PixelFiles.Shape(header.width, header.height), header.band?.let(::maskShape), header.shadow?.let(::maskShape))
+            listOfNotNull(PixelFiles.Shape(header.pixelWidth, header.pixelHeight), header.band?.let(::maskShape), header.shadow?.let(::maskShape))
         } } finally { pixelFiles.releaseReadBuffers(2 * 1024 * 1024) }
         val header = made ?: return TileRead.NotPrepared
         if (images == null) return TileRead.Damaged
@@ -154,11 +156,11 @@ class FilePreparedTiles(
      */
     private fun draw(drawing: TileDrawing): Drawn {
         val picture = drawing.picture.value
-        val size = drawing.size
+        val size = drawing.renderSize
         // The library's thumbnail working copy covers half the screen. Large custom tiles use
         // their original image at the exact measured tile resolution, preserving transparency.
         val display = screen()
-        if (size.width > (display.width + 1) / 2 || size.height > (display.height + 1) / 2) {
+        if (drawing.quality != com.luncher.domain.appearance.BannerQuality.FULL || size.width > (display.width + 1) / 2 || size.height > (display.height + 1) / 2) {
             val clear = workingCopies.seeThrough(picture)
             if (clear != null) {
                 val image = PictureFiles.draw(File(originals, picture), size.width, size.height, drawing.framing,
@@ -194,7 +196,7 @@ class FilePreparedTiles(
         ) {
             return PreparingCause.OUTDATED
         }
-        return if (made.width == drawing.size.width && made.height == drawing.size.height) null else PreparingCause.SCREEN_CHANGED
+        return if (made.width == drawing.size.width && made.height == drawing.size.height && made.pixelWidth == drawing.renderSize.width && made.pixelHeight == drawing.renderSize.height) null else PreparingCause.SCREEN_CHANGED
     }
 
     private fun maskShape(placed: Placed) = PixelFiles.Shape(placed.width, placed.height, Bitmap.Config.ALPHA_8)
@@ -205,13 +207,15 @@ class FilePreparedTiles(
         val position = input.readInt()
         val width = input.readInt()
         val height = input.readInt()
+        val pixelWidth = input.readInt()
+        val pixelHeight = input.readInt()
         val drawing = input.readInt()
         val copies = input.readInt()
         val seeThrough = input.readBoolean()
         val shape = input.readBoolean()
         val band = if (shape) readPlaced(input) else null
         val shadow = if (shape) readPlaced(input) else null
-        return Made(picture, fit, position, width, height, drawing, copies, seeThrough, band, shadow)
+        return Made(picture, fit, position, width, height, pixelWidth, pixelHeight, drawing, copies, seeThrough, band, shadow)
     }
 
     private fun readPlaced(input: DataInputStream) = Placed(input.readInt(), input.readInt(), input.readInt(), input.readInt())
@@ -223,6 +227,8 @@ class FilePreparedTiles(
         output.writeInt(drawing.framing.position.ordinal)
         output.writeInt(drawing.size.width)
         output.writeInt(drawing.size.height)
+        output.writeInt(tile.image.width)
+        output.writeInt(tile.image.height)
         output.writeInt(FilePictureImages.DRAWING)
         output.writeInt(WorkingCopies.FORMAT)
         output.writeBoolean(tile.seeThrough)
@@ -252,6 +258,6 @@ class FilePreparedTiles(
         private const val MAGIC = 0x4C54494C
 
         /** The file format's version: another one isn't prepared, and is made again. */
-        private const val FORMAT = 2
+        private const val FORMAT = 3
     }
 }

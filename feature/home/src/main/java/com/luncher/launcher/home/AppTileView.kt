@@ -244,11 +244,11 @@ internal class AppTileView(
      * the app's own image; none while the tile has no size.
      */
     private fun render(w: Int, h: Int) {
-        val prepared = if (w > 0 && h > 0) picture?.let { tiles.read(app.launchable, it.drawing(TileSize(w, h))) } else null
+        val prepared = if (w > 0 && h > 0) picture?.let { tiles.read(app.launchable, it.drawing(TileSize(w, h), paints.bannerQuality)) } else null
         waitsForPicture = picture != null && prepared == null && tiles.preparing(app.launchable)
         parts = when {
             w <= 0 || h <= 0 -> null
-            prepared != null -> paints.painter.parts(prepared.image, prepared.seeThrough, prepared.shape, picture!!.look)
+            prepared != null -> paints.painter.parts(prepared.image, prepared.seeThrough, prepared.shape, picture!!.look, w, h)
             else -> paints.painter.parts(images.render(app, own, w, h))
         }
     }
@@ -306,7 +306,7 @@ internal class AppTileView(
             // Back the way it came if it's still fading, else in from nothing or out from whole.
             val from = if (focusFade.isRunning) focusFade.animatedValue as Float else if (gainFocus) 0f else 1f
             focusFade.cancel()
-            focusFade.duration = if (paints.painter.fadeFrame) 350L else resources.getInteger(android.R.integer.config_shortAnimTime).toLong()
+            focusFade.duration = if (paints.painter.fadeFrame) 550L else resources.getInteger(android.R.integer.config_shortAnimTime).toLong()
             focusFade.setFloatValues(from, if (gainFocus) 1f else 0f)
             focusFade.start()
         }

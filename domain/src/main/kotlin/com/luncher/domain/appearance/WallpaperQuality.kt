@@ -7,6 +7,8 @@ import kotlin.math.roundToInt
 enum class WallpaperQuality(val maxWidth: Int, val maxHeight: Int) {
     FULL_HD(1920, 1080),
     HD(1280, 720),
+    SD(960, 540),
+    QHD(2560, 1440),
     NATIVE(16384, 16384);
 
     fun size(width: Int, height: Int): Pair<Int, Int> {
