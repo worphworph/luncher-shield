@@ -16,6 +16,8 @@ sealed interface SettingsEntry {
     /** Selects the VPN application shortcut. */
     data object Vpn : SettingsEntry
 
+    data object Notifications : SettingsEntry
+
     /** Save, restore or import a home screen layout. */
     data object Layouts : SettingsEntry
 

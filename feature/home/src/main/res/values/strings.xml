@@ -104,4 +104,7 @@
     <string name="home_delete_folder">Delete folder tile</string>
     <string name="home_delete_folder_confirm">Delete this folder tile? The applications inside will stay installed.</string>
     <string name="home_group_main_app">%1$s (main app)</string>
+    <string name="home_notifications">Notifications</string>
+    <string name="home_notification_dismiss">Dismiss notification</string>
+    <string name="home_notification_back">Back to notifications</string>
 </resources>

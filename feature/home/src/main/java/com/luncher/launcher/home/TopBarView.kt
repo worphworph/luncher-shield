@@ -52,7 +52,7 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
         val settingsAtLeft = TopBarItem.SETTINGS in layout.left
         val size = resources.getDimensionPixelSize(R.dimen.home_settings_size) * appearance.iconScale / 100
         val padding = resources.getDimensionPixelSize(R.dimen.home_settings_padding) * appearance.iconScale / 100
-        for (id in intArrayOf(R.id.home_settings, R.id.home_vpn)) {
+        for (id in intArrayOf(R.id.home_notifications, R.id.home_settings, R.id.home_vpn)) {
             findViewById<View>(id).apply {
                 layoutParams = layoutParams.apply { width = size; height = size }
                 setPadding(padding, padding, padding, padding)

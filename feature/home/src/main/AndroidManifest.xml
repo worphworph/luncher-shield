@@ -6,6 +6,14 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <application android:supportsRtl="true">
+        <service android:name=".HomeNotificationListener"
+            android:exported="false"
+            android:label="@string/home_notifications"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
 
         <!-- How the home screen behaves; what makes it the device's home screen and a TV app (its
              intent filters) is the app's to declare, in its manifest, which the build merges with

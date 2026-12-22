@@ -505,4 +505,6 @@
     <string name="settings_date_weight">Date weight</string>
     <string name="settings_folder_font">App list font</string>
     <string name="settings_folder_weight">App list font weight</string>
+    <string name="settings_notifications">Notification access</string>
+    <string name="settings_notifications_unavailable">Notification access settings are unavailable on this device.</string>
 </resources>

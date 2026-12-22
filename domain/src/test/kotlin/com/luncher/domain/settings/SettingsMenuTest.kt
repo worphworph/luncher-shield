@@ -8,7 +8,7 @@ class SettingsMenuTest {
     @Test
     fun `lists Luncher's own settings, then the system settings`() {
         assertEquals(
-            listOf(SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.SystemSettings),
+            listOf(SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Notifications, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.SystemSettings),
             settingsMenu(),
         )
     }

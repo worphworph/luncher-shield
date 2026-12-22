@@ -77,6 +77,9 @@ class HomeActivity : Activity() {
     private lateinit var clockView: ClockView
     private lateinit var settingsEntry: View
     private lateinit var vpnEntry: ImageView
+    private lateinit var notificationsEntry: ImageView
+    private var notificationsDialog: AlertDialog? = null
+    private val notificationsChanged: () -> Unit = { updateNotifications() }
     private val vpnChanged: () -> Unit = { updateVpnShortcut() }
     private var vpnActive: Boolean? = null
     private lateinit var empty: TextView
@@ -153,6 +156,8 @@ class HomeActivity : Activity() {
         clockView = findViewById(R.id.home_clock)
         settingsEntry = findViewById(R.id.home_settings)
         settingsEntry.setOnClickListener { openSettings() }
+        notificationsEntry = findViewById(R.id.home_notifications)
+        notificationsEntry.setOnClickListener { showNotifications() }
         vpnEntry = findViewById(R.id.home_vpn)
         vpnEntry.setOnClickListener {
             val app = graph.vpnShortcut.read()
@@ -165,7 +170,7 @@ class HomeActivity : Activity() {
         working = HomeWorking(this, graph.wallpaper, tileImages)
         move = MoveMode(
             tiles,
-            normalBar = listOf(clockView, settingsEntry, vpnEntry, findViewById<View>(R.id.home_logo)),
+            normalBar = listOf(clockView, notificationsEntry, settingsEntry, vpnEntry, findViewById<View>(R.id.home_logo)),
             title = findViewById(R.id.home_move_title),
             hint = findViewById(R.id.home_move_hint),
             arrangements,
@@ -199,6 +204,7 @@ class HomeActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        HomeNotifications.addListener(notificationsChanged)
         graph.vpnShortcut.addListener(vpnChanged)
         updateVpnShortcut()
         graph.vpnStatus.start { vpnActive = it; updateVpnShortcut() }
@@ -222,6 +228,9 @@ class HomeActivity : Activity() {
         menu?.dismiss()
         renameDialog?.dismiss()
         groupDialog?.dismiss()
+        HomeNotifications.removeListener(notificationsChanged)
+        notificationsDialog?.dismiss()
+        notificationsDialog = null
         move.end()
         graph.vpnStatus.stop()
         graph.vpnShortcut.removeListener(vpnChanged)
@@ -245,6 +254,7 @@ class HomeActivity : Activity() {
         menu?.dismiss()
         renameDialog?.dismiss()
         groupDialog?.dismiss()
+        notificationsDialog?.dismiss()
         move.end()
     }
 
@@ -340,7 +350,7 @@ class HomeActivity : Activity() {
         val key = Triple(color, opacity, animated)
         if (key == iconFocusStyle) return
         iconFocusStyle = key
-        for (entry in listOf(settingsEntry, vpnEntry)) {
+        for (entry in listOf(notificationsEntry, settingsEntry, vpnEntry)) {
             entry.background = IconFocusPulse(color, opacity, animated)
         }
     }
@@ -447,6 +457,7 @@ class HomeActivity : Activity() {
     /** Moving an app ended: the tiles show [arranged] already, unless apps changed meanwhile. */
     private fun movingEnded(arranged: ArrangedApps) {
         topBar.restoreLogo()
+        updateNotifications()
         this.arranged = arranged
         shown = arranged.shown
         if (appsChangedWhileMoving) {
@@ -766,6 +777,42 @@ class HomeActivity : Activity() {
         } catch (e: ActivityNotFoundException) {
             refresh()   // uninstalled since the tiles were read: drop its tile
         }
+    }
+
+    private fun updateNotifications() {
+        val active = HomeNotifications.read()
+        val visible = active.isNotEmpty() && !move.active
+        if (!visible && notificationsEntry.isFocused) settingsEntry.requestFocus()
+        notificationsEntry.visibility = if (visible) View.VISIBLE else View.GONE
+        if (active.isEmpty()) {
+            notificationsDialog?.dismiss()
+            notificationsDialog = null
+        }
+    }
+
+    private fun showNotifications() {
+        val active = HomeNotifications.read()
+        if (active.isEmpty()) return
+        notificationsDialog?.dismiss()
+        notificationsDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.home_notifications)
+            .setItems(active.map { listOf(it.app, it.title).filter(String::isNotBlank).joinToString(" — ") }.toTypedArray()) { _, index ->
+                showNotification(active[index].key)
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showNotification(key: String) {
+        val item = HomeNotifications.read().firstOrNull { it.key == key } ?: return
+        val builder = AlertDialog.Builder(this)
+            .setTitle(item.app)
+            .setMessage(listOf(item.title, item.text).filter(String::isNotBlank).joinToString("\n\n"))
+            .setNegativeButton(R.string.home_notification_back) { _, _ -> showNotifications() }
+        if (item.clearable) builder.setPositiveButton(R.string.home_notification_dismiss) { _, _ ->
+            HomeNotifications.dismiss(item.key)
+        }
+        notificationsDialog = builder.show()
     }
 
     private fun updateVpnShortcut() {
