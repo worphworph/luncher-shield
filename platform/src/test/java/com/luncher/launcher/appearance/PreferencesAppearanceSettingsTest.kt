@@ -6,6 +6,7 @@ import com.luncher.domain.appearance.AppName
 import com.luncher.domain.appearance.Appearance
 import com.luncher.domain.appearance.AppearanceOption
 import com.luncher.domain.appearance.Corners
+import com.luncher.domain.appearance.DatePlacement
 import com.luncher.domain.appearance.HorizontalAlignment
 import com.luncher.domain.appearance.Side
 import com.luncher.domain.appearance.TileGeometry
@@ -45,7 +46,7 @@ class PreferencesAppearanceSettingsTest {
             appName = AppName.WHEN_FOCUSED,
         ),
         TileStyle(Corners.Radius(16), focusFrame = false),
-        TopBarAppearance(clockSide = Side.RIGHT, timeSide = Side.RIGHT, showTime = true, showDate = false),
+        TopBarAppearance(clockSide = Side.RIGHT, timeSide = Side.RIGHT, showTime = true, showDate = false, timeScale = 150, dateScale = 75, iconScale = 125, datePlacement = DatePlacement.BELOW),
         Background(PictureId("0123456789abcdef0123456789abcdef"), Framing(Fit.STRETCH, PicturePosition.LEFT), 40, Blur.LIGHT),
         ThemeAppearance(AccentColor.TEAL, ThemeMode.LIGHT),
     )
@@ -63,6 +64,10 @@ class PreferencesAppearanceSettingsTest {
         "time_side" to "RIGHT",
         "show_time" to "true",
         "show_date" to "false",
+        "time_scale" to "150",
+        "date_scale" to "75",
+        "top_bar_icon_scale" to "125",
+        "date_position" to "BELOW",
         "background_fit" to "STRETCH",
         "background_position" to "LEFT",
         "background_dim" to "40",
@@ -89,6 +94,13 @@ class PreferencesAppearanceSettingsTest {
         store(stored)
 
         assertEquals(changed, PreferencesAppearanceSettings(context).read())
+    }
+
+    @Test
+    fun `reads layouts from before the clock scale options without changing their placement`() {
+        store(stored - "time_scale" - "date_scale" - "top_bar_icon_scale" - "date_position")
+        assertEquals(changed.copy(topBar = changed.topBar.copy(timeScale = 100, dateScale = 100,
+            iconScale = 100, datePlacement = DatePlacement.INLINE)), PreferencesAppearanceSettings(context).read())
     }
 
     @Test
