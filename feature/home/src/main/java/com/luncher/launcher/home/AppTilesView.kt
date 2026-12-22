@@ -7,6 +7,9 @@ import android.view.ViewGroup
 import android.widget.Scroller
 import com.luncher.domain.appearance.TileGeometry
 import com.luncher.domain.appearance.TileStyle
+import com.luncher.domain.apps.TilePlacement
+import com.luncher.domain.layout.CustomRowLayout
+import com.luncher.domain.layout.customRows
 import com.luncher.domain.layout.Direction
 import com.luncher.domain.layout.TileFocus
 import com.luncher.domain.layout.TileLayout
@@ -36,6 +39,9 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
 
     private val pixelsPerDp = resources.displayMetrics.density
     private val scroller = Scroller(context)
+    private val rowScroller = Scroller(context)
+    private var rowOffsets = IntArray(0)
+    private var scrollingRow = -1
 
     /** What every tile draws with: give it to each new tile. */
     val paints = TilePaints(context)
@@ -113,6 +119,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     private var layoutHeight = 0
     private var layoutTileCount = 0
     private var layoutGeometry = tileGeometry
+    private var layoutPlacements: List<TilePlacement?> = emptyList()
 
     /** Where the D-pad takes the focus among the tiles as [tileLayout] places them: made with it. */
     private var tileFocus: TileFocus = layouts.focus(childCount, width = 0)
@@ -127,7 +134,14 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     }
 
     /** How tiles move among [tileCount] of them, in the arrangement this view shows them in. */
-    fun movesFor(tileCount: Int): TileMoves = layouts.moves(tileCount, width - paddingLeft - paddingRight)
+    fun movesFor(tileCount: Int): TileMoves {
+        val custom = tileLayout as? CustomRowLayout ?: return layouts.moves(tileCount, width - paddingLeft - paddingRight)
+        // Row changes are explicit tile settings; Move keeps the order within each row.
+        return object : TileMoves by custom {
+            override fun indexToward(index: Int, direction: Direction): Int? =
+                custom.indexToward(index, direction)?.takeIf { custom.row(it) == custom.row(index) }
+        }
+    }
 
     /** Moves the tile at [from] to [to], the others shifting to make room. Focus stays on it. */
     fun moveTile(from: Int, to: Int) {
@@ -146,19 +160,32 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val tilesWidth = width - paddingLeft - paddingRight
         val tilesHeight = height - paddingTop - paddingBottom
+        val placementsChanged = layoutPlacements.size != childCount || (0 until childCount).any {
+            layoutPlacements[it] != (getChildAt(it) as? AppTileView)?.app?.customization?.placement
+        }
         if (tilesWidth != layoutWidth || tilesHeight != layoutHeight || childCount != layoutTileCount ||
-            tileGeometry != layoutGeometry
+            tileGeometry != layoutGeometry || placementsChanged
         ) {
-            tileLayout = layouts.tiles(childCount, tilesWidth, tilesHeight)
-            tileFocus = layouts.focus(childCount, tilesWidth)
+            val placements = if (placementsChanged) (0 until childCount).map { (getChildAt(it) as? AppTileView)?.app?.customization?.placement } else layoutPlacements
+            val custom = customRows(placements, tileGeometry, pixelsPerDp, tilesWidth, paints.nameHeight)
+            tileLayout = custom ?: layouts.tiles(childCount, tilesWidth, tilesHeight)
+            rowScroller.forceFinished(true)
+            scrollingRow = -1
+            if (custom == null) rowOffsets = IntArray(0)
+            else if (placementsChanged || rowOffsets.size != custom.rowCount) rowOffsets = IntArray(custom.rowCount)
+            for (row in rowOffsets.indices) rowOffsets[row] = rowOffsets[row].coerceIn(0, custom!!.maxRowScroll(row, tilesWidth))
+            tileFocus = if (custom == null) layouts.focus(childCount, tilesWidth) else TileFocus(custom, childCount)
+            layoutPlacements = placements
             layoutWidth = tilesWidth
             layoutHeight = tilesHeight
             layoutTileCount = childCount
             layoutGeometry = tileGeometry
         }
-        val tileWidth = MeasureSpec.makeMeasureSpec(tileLayout.tileWidth, MeasureSpec.EXACTLY)
-        val tileHeight = MeasureSpec.makeMeasureSpec(tileLayout.tileHeight, MeasureSpec.EXACTLY)
-        for (i in 0 until childCount) getChildAt(i).measure(tileWidth, tileHeight)
+        for (i in 0 until childCount) {
+            val tileWidth = MeasureSpec.makeMeasureSpec(tileLayout.width(i), MeasureSpec.EXACTLY)
+            val tileHeight = MeasureSpec.makeMeasureSpec(tileLayout.height(i), MeasureSpec.EXACTLY)
+            getChildAt(i).measure(tileWidth, tileHeight)
+        }
         setMeasuredDimension(width, height)
     }
 
@@ -168,16 +195,20 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         origin[0] = placeInWindow[0] - scrollX
         origin[1] = placeInWindow[1] - scrollY
         if (changed) placesChanged()
+        val custom = tileLayout as? CustomRowLayout
+        rowScroller.forceFinished(true)
+        scrollingRow = -1
         for (i in 0 until childCount) {
-            val left = paddingLeft + tileLayout.left(i)
+            val left = paddingLeft + tileLayout.left(i) - if (custom == null) 0 else rowOffsets[custom.row(i)]
             val top = paddingTop + tileLayout.top(i)
-            getChildAt(i).layout(left, top, left + tileLayout.tileWidth, top + tileLayout.tileHeight)
+            getChildAt(i).layout(left, top, left + tileLayout.width(i), top + tileLayout.height(i))
         }
         // Tiles may have moved or gone: show the focused one at once, without animating.
         scroller.forceFinished(true)
         val focused = focusedChild
         if (focused != null) {
-            scrollTo(targetScrollX(focused, scrollX), targetScrollY(focused, scrollY))
+            if (custom != null) revealRow(focused, animate = false)
+            scrollTo(if (custom == null) targetScrollX(focused, scrollX) else 0, targetScrollY(focused, scrollY))
         } else {
             scrollTo(scrollX.coerceIn(0, maxScrollX()), scrollY.coerceIn(0, maxScrollY()))
         }
@@ -193,7 +224,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         }
         val index = indexOfChild(focused)
         // Until the next measure, tiles added or removed, or a new geometry, aren't in tileFocus yet.
-        val current = childCount == layoutTileCount && tileGeometry == layoutGeometry
+        val current = childCount == layoutTileCount && tileGeometry == layoutGeometry && (tileLayout !is CustomRowLayout || !isLayoutRequested)
         if (arrow != null && index >= 0 && current) {
             // The focused tile itself where the focus stays, which moves nothing.
             tileFocus.toward(index, arrow)?.let { return getChildAt(it) }
@@ -207,7 +238,9 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         // From where a running scroll is heading, so fast key presses don't fall behind.
         val fromX = if (scroller.isFinished) scrollX else scroller.finalX
         val fromY = if (scroller.isFinished) scrollY else scroller.finalY
-        val dx = targetScrollX(child, fromX) - scrollX
+        val custom = tileLayout is CustomRowLayout
+        if (custom) revealRow(child, animate = true)
+        val dx = if (custom) -scrollX else targetScrollX(child, fromX) - scrollX
         val dy = targetScrollY(child, fromY) - scrollY
         if (dx == 0 && dy == 0) return
         scroller.startScroll(scrollX, scrollY, dx, dy, SCROLL_DURATION_MS)
@@ -228,9 +261,50 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     }
 
     override fun computeScroll() {
+        if (scrollingRow >= 0 && rowScroller.computeScrollOffset()) {
+            applyRowOffset(scrollingRow, rowScroller.currX)
+            postInvalidateOnAnimation()
+        }
         if (scroller.computeScrollOffset()) {
             scrollTo(scroller.currX, scroller.currY)
             postInvalidateOnAnimation()
+        }
+    }
+
+    /** Move just the focused row sideways, leaving every other row at its own offset. */
+    private fun revealRow(child: View, animate: Boolean) {
+        val custom = tileLayout as? CustomRowLayout ?: return
+        val index = indexOfChild(child)
+        if (index !in 0 until childCount) return
+        val row = custom.row(index)
+        if (scrollingRow >= 0 && scrollingRow != row && !rowScroller.isFinished) {
+            applyRowOffset(scrollingRow, rowScroller.finalX)
+            rowScroller.forceFinished(true)
+        }
+        val current = rowOffsets[row]
+        val from = if (scrollingRow == row && !rowScroller.isFinished) rowScroller.finalX else current
+        val target = custom.reveal(index, from, width - paddingLeft - paddingRight)
+        scrollingRow = row
+        if (target == current || !animate) {
+            rowScroller.forceFinished(true)
+            applyRowOffset(row, target)
+        } else {
+            rowScroller.startScroll(current, 0, target - current, 0, SCROLL_DURATION_MS)
+            postInvalidateOnAnimation()
+        }
+    }
+
+    private fun applyRowOffset(row: Int, offset: Int) {
+        val custom = tileLayout as? CustomRowLayout ?: return
+        if (row !in rowOffsets.indices) return
+        val delta = rowOffsets[row] - offset
+        if (delta == 0) return
+        rowOffsets[row] = offset
+        for (index in 0 until childCount) {
+            if (custom.row(index) != row) continue
+            val tile = getChildAt(index) as AppTileView
+            tile.offsetLeftAndRight(delta)
+            tile.placeChanged()
         }
     }
 
@@ -251,7 +325,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         return scroll.coerceIn(0, max)
     }
 
-    private fun maxScrollX() = (paddingLeft + tileLayout.contentWidth + paddingRight - width).coerceAtLeast(0)
+    private fun maxScrollX() = if (tileLayout is CustomRowLayout) 0 else (paddingLeft + tileLayout.contentWidth + paddingRight - width).coerceAtLeast(0)
 
     private fun maxScrollY() = (paddingTop + tileLayout.contentHeight + paddingBottom - height).coerceAtLeast(0)
 

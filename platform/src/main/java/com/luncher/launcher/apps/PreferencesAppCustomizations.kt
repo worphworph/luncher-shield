@@ -8,10 +8,12 @@ import com.luncher.domain.apps.TileBackdrop
 import com.luncher.domain.apps.TileFocusShape
 import com.luncher.domain.apps.TileImage
 import com.luncher.domain.apps.TileLook
+import com.luncher.domain.apps.TilePlacement
 import com.luncher.domain.pictures.Fit
 import com.luncher.domain.pictures.Framing
 import com.luncher.domain.pictures.PictureId
 import com.luncher.domain.pictures.PicturePosition
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -61,6 +63,15 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
     private fun encode(customization: AppCustomization): String =
         JSONObject().apply {
             customization.name?.let { put(NAME, it) }
+            if (customization.groupMembers.isNotEmpty()) {
+                val members = JSONArray()
+                for (member in customization.groupMembers) members.put("${member.packageName}/${member.activityName}")
+                put(GROUP, members)
+            }
+            customization.placement?.let {
+                put(PLACEMENT, JSONObject().put("row", it.row).put("width", it.widthDp)
+                    .put("height", it.heightDp).put("rowHeight", it.rowHeightDp))
+            }
             val image = customization.image
             val picture = image?.picture
             if (picture != null) {
@@ -95,7 +106,16 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
     private fun customization(value: String): AppCustomization? =
         try {
             val json = JSONObject(value)
-            AppCustomization(name = json.opt(NAME) as? String, image = (json.opt(IMAGE) as? JSONObject)?.let(::image))
+            AppCustomization(
+                name = json.opt(NAME) as? String,
+                image = (json.opt(IMAGE) as? JSONObject)?.let(::image),
+                placement = (json.opt(PLACEMENT) as? JSONObject)?.let { p ->
+                    runCatching { TilePlacement(p.getInt("row"), p.getInt("width"), p.getInt("height"), p.getInt("rowHeight")) }.getOrNull()
+                },
+                groupMembers = (json.opt(GROUP) as? JSONArray)?.let { members ->
+                    (0 until members.length()).mapNotNull { (members.opt(it) as? String)?.let(::app) }.distinct()
+                }.orEmpty(),
+            )
         } catch (e: JSONException) {
             null
         }
@@ -112,6 +132,8 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
     private companion object {
         const val FILE = "app_customizations"
         const val NAME = "name"
+        const val GROUP = "group"
+        const val PLACEMENT = "placement"
         const val IMAGE = "image"
         const val PICTURE = "picture"
         const val FIT = "fit"

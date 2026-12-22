@@ -41,7 +41,8 @@ class ArrangedApps internal constructor(
      */
     fun show(app: HomeApp): ArrangedApps {
         require(app in hidden) { "not hidden: ${app.launchable}" }
-        val shown = if (stored.order == null) (shown + app).sortedWith(byName) else shown + app
+        val shown = (if (stored.order == null) (shown + app).sortedWith(byName) else shown + app)
+            .sortedBy { it.customization.placement?.row ?: Int.MAX_VALUE }
         return ArrangedApps(shown, hidden - app, stored, customizations, byName, byLabel)
     }
 
@@ -67,11 +68,13 @@ class ArrangedApps internal constructor(
      * apps' first, then the hidden ones', so showing an app again needs nothing prepared. What's
      * prepared and kept for them ([PreparedTileImages]).
      */
-    fun tileDrawings(size: TileSize): Map<LaunchableApp, TileDrawing> {
+    fun tileDrawings(size: TileSize): Map<LaunchableApp, TileDrawing> = tileDrawings { size }
+
+    fun tileDrawings(size: (HomeApp) -> TileSize): Map<LaunchableApp, TileDrawing> {
         val drawings = LinkedHashMap<LaunchableApp, TileDrawing>()
         for (app in shown.asSequence() + hidden.asSequence()) {
             val banner = bannerFor(app) as? Banner.Picture ?: continue
-            drawings[app.launchable] = banner.drawing(size)
+            drawings[app.launchable] = banner.drawing(size(app))
         }
         return drawings
     }
@@ -90,6 +93,45 @@ class ArrangedApps internal constructor(
      */
     fun withImage(app: HomeApp, image: TileImage?): Map<LaunchableApp, AppCustomization> =
         changed(app) { it.copy(image = image?.takeIf { image.picture != null }) }
+
+    /** Assign or clear a tile's explicit row/size, preserving its other settings. */
+    fun withPlacement(app: HomeApp, placement: TilePlacement?): Map<LaunchableApp, AppCustomization> =
+        changed(app) { it.copy(placement = placement) }
+
+    /** Changing a row height applies to all currently configured tiles in that row. */
+    fun withRowHeight(app: HomeApp, placement: TilePlacement): Map<LaunchableApp, AppCustomization> =
+        withPlacement(app, placement).mapValues { (_, customization) ->
+            val current = customization.placement
+            if (current?.row == placement.row) customization.copy(placement = current.copy(rowHeightDp = placement.rowHeightDp))
+            else customization
+        }
+
+    /** Swap neighboring explicit rows, preserving every tile's size, image, and group. */
+    fun moveRow(row: Int, towardTop: Boolean): Map<LaunchableApp, AppCustomization>? {
+        val rows = shown.mapNotNull { it.customization.placement?.row }.distinct().sorted()
+        val index = rows.indexOf(row)
+        if (index < 0) return null
+        val other = rows.getOrNull(index + if (towardTop) -1 else 1) ?: return null
+        return customizations.mapValues { (_, customization) ->
+            val placement = customization.placement
+            when (placement?.row) {
+                row -> customization.copy(placement = placement.copy(row = other))
+                other -> customization.copy(placement = placement.copy(row = row))
+                else -> customization
+            }
+        }
+    }
+
+    /** A group's tile always includes its own app, and any other installed members, in stored order. */
+    fun groupApps(app: HomeApp): List<HomeApp> {
+        val installed = (shown + hidden).associateBy { it.launchable }
+        return listOf(app) + app.customization.groupMembers.distinct().filter { it != app.launchable }
+            .mapNotNull(installed::get)
+    }
+
+    /** Set the apps offered by a tile without changing its image, name, or visibility. */
+    fun withGroup(app: HomeApp, members: List<LaunchableApp>): Map<LaunchableApp, AppCustomization> =
+        changed(app) { it.copy(groupMembers = members.distinct().filter { member -> member != app.launchable }) }
 
     /**
      * What to store of what the user set for the apps once the pictures [deleted] are gone: every

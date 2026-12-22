@@ -157,6 +157,7 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
     fun show(app: HomeApp, choice: TileImage) {
         this.app = app
         this.choice = choice
+        appearance?.let { updateTileSize(it) }
         load()
     }
 
@@ -169,13 +170,20 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
         painter.accent = roles.homeAccent
         edgePaint.color = roles.outlineVariant
         framed = appearance.tileStyle.focusFrame
-        tileSize = context.homeTileSize(appearance.tileGeometry)
-        radius = appearance.tileStyle.corners.pixels(tileSize.height, pixelsPerDp)
-        place = TilePlace.on(found, tileSize, screen.width, screen.height)
+        updateTileSize(appearance)
         if (old == null || appearance.background != old.background) showWallpaper()
         requestLayout()
         restyleTiles()
         load()
+    }
+
+    private fun updateTileSize(appearance: Appearance) {
+        val newSize = context.homeTileSize(appearance.tileGeometry, app?.customization?.placement)
+        val changed = newSize != tileSize
+        tileSize = newSize
+        radius = appearance.tileStyle.corners.pixels(tileSize.height, pixelsPerDp)
+        place = TilePlace.on(found, tileSize, screen.width, screen.height)
+        if (changed) requestLayout()
     }
 
     /** Follows the wallpaper, and draws the tile that wasn't made, if one wasn't: as the screen starts. */
@@ -197,7 +205,7 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
      * around it, at the home tile's size, and [gap] between them.
      */
     fun shape(): ScreenSize {
-        val size = context.homeTileSize(appearance?.tileGeometry ?: return ScreenSize(2, 1))
+        val size = context.homeTileSize(appearance?.tileGeometry ?: return ScreenSize(2, 1), app?.customization?.placement)
         val panelWidth = (size.width * FOCUSED_TILE_ZOOM).roundToInt() + 2 * room
         val panelHeight = (size.height * FOCUSED_TILE_ZOOM).roundToInt() + 2 * room
         return ScreenSize(2 * panelWidth + gap, panelHeight)

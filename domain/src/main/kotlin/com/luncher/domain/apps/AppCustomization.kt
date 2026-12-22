@@ -10,6 +10,10 @@ data class AppCustomization(
     val name: String? = null,
     /** The picture the app's tile shows, always with a picture; null: the app's own banner. */
     val image: TileImage? = null,
+    /** Additional apps offered when this tile is opened. Empty retains direct launch. */
+    val groupMembers: List<LaunchableApp> = emptyList(),
+    /** Null preserves the automatically laid out grid for this app. */
+    val placement: TilePlacement? = null,
 ) {
     companion object {
         /** Nothing set: the app as the device reports it. */

@@ -340,7 +340,7 @@ class TileBannerActivity : Activity() {
             tileImages.forget(launchable)
             return finish()
         }
-        val drawing = banner.drawing(homeTileSize(settings.read().tileGeometry))
+        val drawing = banner.drawing(homeTileSize(settings.read().tileGeometry, this.app.customization.placement))
         val waits = tileImages.save(launchable, drawing) { saving?.close { if (!isDestroyed) finish() } }
         if (!waits) return finish()
         val saving = saving ?: WorkingDialog(this, theme.roles).also { saving = it }

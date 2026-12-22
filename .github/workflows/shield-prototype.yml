@@ -1,0 +1,38 @@
+name: Shield prototype APK
+
+on:
+  push:
+    branches: [shield-prototype]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shield-prototype-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  debug-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+      - name: Compile debug APK and test domain
+        run: ./gradlew :domain:test :app:assembleDebug
+      - name: Check configuration persistence
+        run: ./gradlew :platform:testDebugUnitTest --tests 'com.luncher.launcher.apps.PreferencesAppCustomizationsTest'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: luncher-shield-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

@@ -2,6 +2,7 @@ package com.luncher.launcher.home
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
@@ -21,6 +22,7 @@ import com.luncher.domain.appearance.colorRoles
 import com.luncher.domain.apps.AppAction
 import com.luncher.domain.apps.ArrangedApps
 import com.luncher.domain.apps.HomeApp
+import com.luncher.domain.apps.TilePlacement
 import com.luncher.domain.apps.MAX_APP_NAME
 import com.luncher.domain.apps.appActions
 import com.luncher.domain.apps.appName
@@ -109,7 +111,9 @@ class HomeActivity : Activity() {
     private var animations = 0
     private val ownAnimations = Runnable { window.setWindowAnimations(animations) }
 
-    private val openApp = View.OnClickListener { open((it as AppTileView).app) }
+    private var groupDialog: AlertDialog? = null
+
+    private val openApp = View.OnClickListener { openTile((it as AppTileView).app) }
 
     private val openMenu = View.OnLongClickListener {
         val arranged = arranged ?: return@OnLongClickListener false
@@ -184,6 +188,7 @@ class HomeActivity : Activity() {
         // dialog, and ends moving.
         menu?.dismiss()
         renameDialog?.dismiss()
+        groupDialog?.dismiss()
         move.end()
         clockView.stop()
         wallpaper.stop()
@@ -200,6 +205,7 @@ class HomeActivity : Activity() {
         super.onNewIntent(intent)
         menu?.dismiss()
         renameDialog?.dismiss()
+        groupDialog?.dismiss()
         move.end()
     }
 
@@ -226,7 +232,7 @@ class HomeActivity : Activity() {
      */
     private fun prepareTiles() {
         val arranged = arranged ?: return
-        tileImages.prepare(arranged.tileDrawings(homeTileSize(tiles.tileGeometry)))
+        tileImages.prepare(arranged.tileDrawings { homeTileSize(tiles.tileGeometry, it.customization.placement) })
         followTileImages()
     }
 
@@ -291,6 +297,8 @@ class HomeActivity : Activity() {
                 startActivity(TileBannerActivity.intent(this, tile.app.launchable, tiles.placeOf(tile)))
                 true
             }
+            AppAction.Placement -> editPlacement(tile.app)
+            AppAction.Group -> editGroup(tile.app)
             AppAction.Info -> Handover.toScreen { openAppInfo(tile.app) }
         }
     }
@@ -398,6 +406,101 @@ class HomeActivity : Activity() {
             getString(R.string.home_all_hidden, getString(SettingsR.string.settings_title), getString(SettingsR.string.settings_hide_apps))
         }
         empty.visibility = View.VISIBLE
+    }
+
+    /** Explicit row assignment and dimensions, edited with the remote without typing. */
+    private fun editPlacement(app: HomeApp) {
+        val current = arranged ?: return
+        val geometry = appearanceSettings.read().tileGeometry
+        val width = geometry.tileWidthDp.coerceIn(48, 800)
+        val placement = app.customization.placement ?: TilePlacement(1, width, (width * 9 / 16).coerceIn(32, 450))
+        val labels = arrayOf(
+            getString(R.string.home_placement_row, placement.row),
+            getString(R.string.home_placement_width, placement.widthDp),
+            getString(R.string.home_placement_height, placement.heightDp),
+            getString(R.string.home_placement_row_height, placement.rowHeightDp),
+            getString(R.string.home_placement_reset),
+            getString(R.string.home_placement_row_up),
+            getString(R.string.home_placement_row_down),
+        )
+        groupDialog?.dismiss()
+        groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_menu_placement)
+            .setItems(labels) { _, which ->
+                when (which) {
+                    0 -> {
+                        val max = current.shown.maxOfOrNull { it.customization.placement?.row ?: 0 } ?: 0
+                        choosePlacement(R.string.home_placement_choose_row, (1..(max + 1).coerceIn(1, 99)).toList(), placement.row) {
+                            savePlacement(app, placement.copy(row = it))
+                        }
+                    }
+                    1 -> choosePlacement(R.string.home_placement_choose_width, (48..800 step 16).toList(), placement.widthDp) {
+                        savePlacement(app, placement.copy(widthDp = it))
+                    }
+                    2 -> choosePlacement(R.string.home_placement_choose_height, (32..450 step 16).toList(), placement.heightDp) {
+                        savePlacement(app, placement.copy(heightDp = it))
+                    }
+                    3 -> choosePlacement(R.string.home_placement_choose_row_height, (32..600 step 16).toList(), placement.rowHeightDp) {
+                        savePlacement(app, placement.copy(rowHeightDp = it), wholeRow = true)
+                    }
+                    4 -> savePlacement(app, null)
+                    5, 6 -> app.customization.placement?.let { selected ->
+                        arranged?.moveRow(selected.row, towardTop = which == 5)?.let(customizations::save)
+                    }
+                }
+            }.setNegativeButton(R.string.home_rename_cancel, null)
+            .create().also { it.show() }
+    }
+
+    private fun choosePlacement(title: Int, values: List<Int>, selected: Int, save: (Int) -> Unit) {
+        val options = (values + selected).distinct().sorted()
+        groupDialog = AlertDialog.Builder(this).setTitle(title)
+            .setSingleChoiceItems(options.map(Int::toString).toTypedArray(), options.indexOf(selected)) { dialog, which ->
+                dialog.dismiss()
+                save(options[which])
+            }.setNegativeButton(R.string.home_rename_cancel, null)
+            .create().also { it.show() }
+    }
+
+    private fun savePlacement(app: HomeApp, placement: TilePlacement?, wholeRow: Boolean = false) {
+        val latest = arranged ?: return
+        val current = latest.shown.firstOrNull { it.launchable == app.launchable } ?: return
+        customizations.save(if (wholeRow && placement != null) latest.withRowHeight(current, placement) else latest.withPlacement(current, placement))
+    }
+
+    /** Opening a group offers its members; an ordinary tile still launches directly. */
+    private fun openTile(app: HomeApp) {
+        val choices = arranged?.groupApps(app).orEmpty()
+        if (choices.size < 2) {
+            open(app)
+            return
+        }
+        groupDialog?.dismiss()
+        groupDialog = AlertDialog.Builder(this)
+            .setTitle(app.name)
+            .setItems(choices.map { it.installed.label }.toTypedArray()) { _, which -> open(choices[which]) }
+            .setNegativeButton(R.string.home_rename_cancel, null)
+            .create().also { it.show() }
+    }
+
+    /** Choose additional apps; the tile's original app is always available. */
+    private fun editGroup(app: HomeApp) {
+        val current = arranged ?: return
+        val choices = current.byLabel().map { it.app }.filter { it.launchable != app.launchable }
+        val available = choices.mapTo(HashSet()) { it.launchable }
+        val members = app.customization.groupMembers
+        val selected = BooleanArray(choices.size) { choices[it].launchable in members }
+        groupDialog?.dismiss()
+        groupDialog = AlertDialog.Builder(this)
+            .setTitle(R.string.home_menu_group)
+            .setMultiChoiceItems(choices.map { it.installed.label }.toTypedArray(), selected) { _, which, checked -> selected[which] = checked }
+            .setNegativeButton(R.string.home_rename_cancel, null)
+            .setPositiveButton(R.string.home_group_save) { _, _ ->
+                val picked = members.filter { it !in available } + choices.filterIndexed { index, _ -> selected[index] }.map { it.launchable }
+                val latest = arranged ?: return@setPositiveButton
+                val currentApp = latest.shown.firstOrNull { it.launchable == app.launchable } ?: return@setPositiveButton
+                customizations.save(latest.withGroup(currentApp, picked))
+            }
+            .create().also { it.show() }
     }
 
     private fun open(app: HomeApp) {

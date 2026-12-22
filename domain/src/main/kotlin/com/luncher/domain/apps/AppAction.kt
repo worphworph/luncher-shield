@@ -19,6 +19,12 @@ sealed interface AppAction {
     /** Shows a picture of the library on the app's tile, framed as the user says, or its own banner again ([TileImage]). */
     data object TileBanner : AppAction
 
+    /** Edit a tile's row and dimensions. */
+    data object Placement : AppAction
+
+    /** Choose additional applications offered by the tile. */
+    data object Group : AppAction
+
     /** Opens the app's page in the device's settings ([AppInfoScreen]). */
     data object Info : AppAction
 }
@@ -43,6 +49,8 @@ fun appActions(arranged: ArrangedApps, app: HomeApp, hasAppInfo: Boolean): List<
         AppMenuEntry(AppAction.Hide),
         AppMenuEntry(AppAction.Rename),
         AppMenuEntry(AppAction.TileBanner),
+        AppMenuEntry(AppAction.Placement),
+        AppMenuEntry(AppAction.Group),
         AppMenuEntry(AppAction.Info, available = hasAppInfo),
     )
 }

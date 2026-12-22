@@ -24,4 +24,18 @@
     <string name="home_tile_images_screen_changed">جارٍ ملاءمة لافتات المربعات لهذه الشاشة…</string>
     <string name="home_tile_images_outdated">جارٍ تحديث لافتات المربعات…</string>
     <string name="home_tile_images_saving">جارٍ معالجة لافتة المربع…</string>
+    <string name="home_menu_group">التطبيقات في المربع</string>
+    <string name="home_group_save">حفظ</string>
+    <string name="home_menu_placement">الصف والحجم</string>
+    <string name="home_placement_row">الصف: %1$d</string>
+    <string name="home_placement_width">العرض: %1$d dp</string>
+    <string name="home_placement_height">الارتفاع: %1$d dp</string>
+    <string name="home_placement_row_height">ارتفاع الصف: %1$d dp</string>
+    <string name="home_placement_reset">تخطيط تلقائي</string>
+    <string name="home_placement_choose_row">اختر الصف</string>
+    <string name="home_placement_choose_width">عرض المربع (dp)</string>
+    <string name="home_placement_choose_height">ارتفاع المربع (dp)</string>
+    <string name="home_placement_choose_row_height">ارتفاع الصف (dp)</string>
+    <string name="home_placement_row_up">نقل الصف لأعلى</string>
+    <string name="home_placement_row_down">نقل الصف لأسفل</string>
 </resources>

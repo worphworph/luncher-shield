@@ -20,6 +20,10 @@ interface TileLayout {
     val tileWidth: Int
     val tileHeight: Int
 
+    /** Width and height at a particular position; a uniform grid uses its shared size. */
+    fun width(index: Int): Int = tileWidth
+    fun height(index: Int): Int = tileHeight
+
     /** Width of the area all tiles together cover. */
     val contentWidth: Int
 

@@ -30,6 +30,44 @@ class HomeAppsTest {
         app(name).copy(launchable = LaunchableApp("com.example.$name", "com.example.$name.ui.TvActivity"))
 
     @Test
+    fun `moving a row swaps every tile with the neighboring row without changing sizes`() {
+        val installed = listOf(app("news"), app("movies"), app("music"))
+        val info = mapOf(id("news") to AppCustomization(placement = TilePlacement(1, 120, 60)),
+            id("music") to AppCustomization(placement = TilePlacement(1, 80, 80)),
+            id("movies") to AppCustomization(placement = TilePlacement(5, 200, 100)))
+        val original = homeApps(installed, launcher, AppArrangement.NONE, info, Locale.ENGLISH)
+        val updated = original.moveRow(5, towardTop = true)!!
+        assertEquals(TilePlacement(1, 200, 100), updated.getValue(id("movies")).placement)
+        assertEquals(TilePlacement(5, 120, 60), updated.getValue(id("news")).placement)
+        assertEquals(TilePlacement(5, 80, 80), updated.getValue(id("music")).placement)
+        assertEquals(null, original.moveRow(1, towardTop = true))
+    }
+
+    @Test
+    fun `groups contain selected installed apps including hidden members without changing their visibility`() {
+        val installed = listOf(app("news"), app("movies"), app("music"))
+        val group = AppCustomization(groupMembers = listOf(id("music"), id("missing"), id("news"), id("music")))
+        val arranged = homeApps(installed, launcher, AppArrangement(null, listOf(id("music"))), mapOf(id("news") to group), Locale.ENGLISH)
+        val tile = arranged.shown.first { it.launchable == id("news") }
+        assertEquals(listOf(id("news"), id("music")), arranged.groupApps(tile).map { it.launchable })
+        assertEquals(listOf(id("music")), arranged.withGroup(tile, listOf(id("music"), id("music"), id("news"))).getValue(id("news")).groupMembers)
+        assertEquals(listOf(id("music")), arranged.hidden.map { it.launchable })
+    }
+
+    @Test
+    fun `explicit rows are first and changing their height preserves other settings`() {
+        val installed = listOf(app("news"), app("movies"), app("music"))
+        val first = AppCustomization(name = "Cinema", placement = TilePlacement(1, 120, 60))
+        val second = AppCustomization(placement = TilePlacement(1, 160, 80))
+        val arranged = homeApps(installed, launcher, AppArrangement.NONE, mapOf(id("news") to first, id("music") to second), Locale.ENGLISH)
+        assertEquals(listOf(id("news"), id("music"), id("movies")), arranged.shown.map { it.launchable })
+        val tile = arranged.shown.first()
+        val updated = arranged.withRowHeight(tile, first.placement!!.copy(rowHeightDp = 100))
+        assertEquals("Cinema", updated.getValue(id("news")).name)
+        assertEquals(100, updated.getValue(id("music")).placement!!.rowHeightDp)
+    }
+
+    @Test
     fun `sorts apps by label`() {
         assertEquals(listOf("Games", "Movies", "News"), shown(listOf(app("news"), app("movies"), app("games"))))
     }

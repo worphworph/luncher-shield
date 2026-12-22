@@ -59,4 +59,18 @@
     <!-- The same, while a tile's picture saved in the tile banner picker is prepared, which the
          user left before it was done: as that picker says it (settings_tile_banner_saving). -->
     <string name="home_tile_images_saving">Processing tile banner…</string>
+    <string name="home_menu_group">Apps in tile</string>
+    <string name="home_group_save">Save</string>
+    <string name="home_menu_placement">Row and size</string>
+    <string name="home_placement_row">Row: %1$d</string>
+    <string name="home_placement_width">Width: %1$d dp</string>
+    <string name="home_placement_height">Height: %1$d dp</string>
+    <string name="home_placement_row_height">Row height: %1$d dp</string>
+    <string name="home_placement_reset">Automatic layout</string>
+    <string name="home_placement_choose_row">Choose row (last number adds a row)</string>
+    <string name="home_placement_choose_width">Tile width (dp)</string>
+    <string name="home_placement_choose_height">Tile height (dp)</string>
+    <string name="home_placement_choose_row_height">Row height (dp)</string>
+    <string name="home_placement_row_up">Move row up</string>
+    <string name="home_placement_row_down">Move row down</string>
 </resources>

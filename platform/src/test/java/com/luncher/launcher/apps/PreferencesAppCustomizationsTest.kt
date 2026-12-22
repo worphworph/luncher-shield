@@ -8,6 +8,7 @@ import com.luncher.domain.apps.TileBackdrop
 import com.luncher.domain.apps.TileFocusShape
 import com.luncher.domain.apps.TileImage
 import com.luncher.domain.apps.TileLook
+import com.luncher.domain.apps.TilePlacement
 import com.luncher.domain.pictures.Fit
 import com.luncher.domain.pictures.Framing
 import com.luncher.domain.pictures.PictureId
@@ -49,6 +50,21 @@ class PreferencesAppCustomizationsTest {
         music to AppCustomization(name = "Songs", image = beach),
         LaunchableApp("com.example.movies", ".Trailers") to AppCustomization(image = TileImage(PictureId("77c0"), Framing(Fit.STRETCH))),
     )
+
+    @Test
+    fun `keeps custom row and group through a new preferences reader`() {
+        val changed = mapOf(movies to AppCustomization(name = "Cinema", image = beach,
+            groupMembers = listOf(news, music), placement = TilePlacement(2, 240, 120, 150)))
+        PreferencesAppCustomizations(context).save(changed)
+        assertEquals(changed, PreferencesAppCustomizations(context).read())
+    }
+
+    @Test
+    fun `malformed placement leaves the original app customization available`() {
+        preferences.edit().putString("com.example.movies/com.example.movies.MainActivity",
+            """{"name":"Cinema","placement":{"row":-1,"width":240,"height":120,"rowHeight":150}}""").commit()
+        assertEquals(AppCustomization(name = "Cinema"), PreferencesAppCustomizations(context).read()[movies])
+    }
 
     @Test
     fun `reads the stored format`() {
