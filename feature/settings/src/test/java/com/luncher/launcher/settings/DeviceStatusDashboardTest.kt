@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "en-rUS-$TV_1080P")
 class DeviceStatusDashboardTest {
-    @Test fun `dashboard shares popup radius typography and directional navigation`() {
+    @Test fun `dashboard shares popup radius but uses independent typography and directional navigation`() {
         val context=RuntimeEnvironment.getApplication()
         val old=PopupAppearance.readStored(context)
         try {
@@ -40,7 +40,7 @@ class DeviceStatusDashboardTest {
             entries.forEach {
                 assertEquals(expectedRadius,it.corner,.5f)
                 assertEquals(scroll.id,it.nextFocusDownId)
-                assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,17f,activity.resources.displayMetrics)*1.2f,(it.getChildAt(0) as TextView).textSize,.6f)
+                assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,14f,activity.resources.displayMetrics),(it.getChildAt(0) as TextView).textSize,.6f)
             }
             entries.zipWithNext().forEach { (left,right) ->
                 assertEquals(right.id,left.nextFocusRightId)
@@ -71,5 +71,23 @@ class DeviceStatusDashboardTest {
                 controller.destroy()
             }
         } finally { PopupAppearance.save(context,old) }
+    }
+    @Test fun compactChartScalesOnlyWhenMeasuredLegendRequiresIt() {
+        // 960x540 dp Shield; actual panel height after navigation and padding.
+        // At font scale 1.15 the measured legend and headings reserve their actual pixels.
+        assertEquals(264,DeviceChartViewport.diameter(264,700,92,180,88))
+        assertEquals(218,DeviceChartViewport.diameter(264,490,92,180,88))
+    }
+    @Test fun overviewGaugeHasNoSquareSurface() {
+        val controller=Robolectric.buildActivity(DeviceStatusActivity::class.java).create()
+        val activity=controller.get()
+        val method=DeviceStatusActivity::class.java.declaredMethods.first { it.name=="overviewResource" }
+        method.isAccessible=true
+        val icon=method.parameterTypes[1].enumConstants.first()
+        val card=method.invoke(activity,"Storage",icon,1000000L,400000L,"Free",1,null) as LinearLayout
+        val gauge=card.getChildAt(1) as android.widget.FrameLayout
+        org.junit.Assert.assertNull(gauge.background)
+        assertTrue(card.minimumHeight>0)
+        controller.destroy()
     }
 }

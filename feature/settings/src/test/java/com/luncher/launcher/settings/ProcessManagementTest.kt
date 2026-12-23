@@ -21,9 +21,16 @@ class ProcessManagementTest {
         assertEquals(ProcessManagement.Route.NONE,ProcessManagement.route("com.android.systemui",own))
     }
 
-    @Test fun playbackReportExcludesKnownInfrastructureAndMedia() {
-        for(name in listOf("com.stremio.one","com.termux","org.tvbridge.browser","org.vpnify","com.mleankeyboard","com.example.launcher","org.special.input","org.special.tunnel"))
-            assertTrue(name,ProcessManagement.protectedForPlayback(name,"org.special.input","org.special.tunnel"))
-        assertFalse(ProcessManagement.protectedForPlayback("com.example.game","org.special.input","org.special.tunnel"))
+    @Test fun cachedVisibilityAndEligibilityAreSeparate() {
+        fun state(name:String,ordinary:Boolean=true,cached:Boolean=true)=ProcessManagement.playbackState(cached,ordinary,name,"com.luncher.launcher.shield","org.special.input","org.special.tunnel")
+        assertTrue(state("com.stremio.one").visible)
+        assertTrue(state("com.stremio.one").eligible)
+        assertFalse(state("com.stremio.one",cached=false).visible)
+        for(name in listOf("com.termux","org.tvbridge.browser","moe.shizuku.privileged.api","org.special.input","org.special.tunnel","com.luncher.launcher.shield")) {
+            assertTrue(name,state(name).visible)
+            assertFalse(name,state(name).eligible)
+        }
+        assertTrue(state("android",ordinary=false).visible)
+        assertFalse(state("android",ordinary=false).eligible)
     }
 }

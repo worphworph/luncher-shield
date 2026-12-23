@@ -45,8 +45,7 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
                 a.kernelUsed?.let { putLong("kernelUsed",it) }
                 a.lost?.let { putLong("lostRam",it) }
             }
-            val vendor=runFixed(listOf("/system/bin/dumpsys","activity","service","com.nvidia.shieldtech.accessoryui/.UiService"))
-            (ShieldAccessoryBattery.parse(vendor) ?: ShieldRemoteBattery.read(packageContext))?.let { putInt("remoteBattery",it) }
+            (readVendorBattery() ?: ShieldRemoteBattery.read(packageContext))?.let { putInt("remoteBattery",it) }
         }
     }
 
@@ -81,6 +80,22 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
     override fun destroy() {
         // Shizuku itself invokes the reserved destroy transaction when unbinding.
         if(Binder.getCallingUid()==ownerUid || Binder.getCallingUid()==2000) exitProcess(0)
+    }
+
+    /** NVIDIA dumps are almost 1MB including historical logs. Read the live prefix only. */
+    private fun readVendorBattery():Int? {
+        val process=diagnosticOrNull("NVIDIA accessory monitor") {
+            ProcessBuilder("/system/bin/dumpsys","activity","service","com.nvidia.shieldtech.accessoryui/.UiService")
+                .redirectErrorStream(true).start()
+        } ?: return null
+        val task=FutureTask<Int?> {
+            process.inputStream.reader().use { ShieldAccessoryBattery.readLive(it) }
+        }
+        Thread(task,"shield-live-accessory").apply { isDaemon=true; start() }
+        return try { task.get(4,TimeUnit.SECONDS) }
+        catch(_:InterruptedException) { Thread.currentThread().interrupt(); null }
+        catch(error:Exception) { reportDiagnosticFailure("NVIDIA accessory monitor",error); null }
+        finally { runCatching { process.destroy() }; task.cancel(true) }
     }
 
     private fun runFixed(argv:List<String>):String? {
