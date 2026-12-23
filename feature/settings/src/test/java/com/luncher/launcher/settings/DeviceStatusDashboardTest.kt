@@ -83,7 +83,7 @@ class DeviceStatusDashboardTest {
         val activity=controller.get()
         val method=DeviceStatusActivity::class.java.declaredMethods.first { it.name=="overviewResource" }
         method.isAccessible=true
-        val icon=method.parameterTypes[1].enumConstants.first()
+        val icon=requireNotNull(method.parameterTypes[1].enumConstants).first()
         val card=method.invoke(activity,"Storage",icon,1000000L,400000L,"Free",1,null) as LinearLayout
         val gauge=card.getChildAt(1) as android.widget.FrameLayout
         org.junit.Assert.assertNull(gauge.background)
