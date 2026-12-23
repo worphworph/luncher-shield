@@ -544,4 +544,7 @@
     <string name="settings_saved_icon_in_use">Icon in use</string>
     <string name="settings_saved_icon_in_use_message">This icon is used on a tile. Change the tile icon first.</string>
     <string name="settings_saved_icon_delete">Delete saved icon</string>
+    <string name="settings_icon_bare_scale">Icon size: %1$d%%</string>
+    <string name="settings_icon_background_opacity">Background transparency: %1$d%%</string>
+    <string name="settings_icon_background_opacity_accessibility">Background transparency</string>
 </resources>

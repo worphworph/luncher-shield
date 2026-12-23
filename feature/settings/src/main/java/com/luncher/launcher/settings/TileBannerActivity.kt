@@ -68,6 +68,8 @@ class TileBannerActivity : Activity() {
     private lateinit var iconBackgroundButton: android.widget.Button
     private lateinit var iconScaleLabel: TextView
     private lateinit var iconScaleSlider: android.widget.SeekBar
+    private lateinit var backgroundOpacityLabel: TextView
+    private lateinit var backgroundOpacitySlider: android.widget.SeekBar
     private lateinit var backgroundCornerLabel: TextView
     private lateinit var backgroundCornerSlider: android.widget.SeekBar
 
@@ -188,7 +190,28 @@ class TileBannerActivity : Activity() {
             contentDescription = getString(R.string.settings_icon_scale_accessibility)
             setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
-                    if (fromUser) setDraft(draft.value.copy(iconScale = progress + 25))
+                    if (fromUser) {
+                        val value = draft.value
+                        setDraft(if (value.iconBackgroundColor == null) value.copy(bareIconScale = (progress + 25).coerceIn(25, 200))
+                            else value.copy(iconScale = (progress + 25).coerceIn(25, 100)))
+                    }
+                }
+                override fun onStartTrackingTouch(bar: android.widget.SeekBar?) = Unit
+                override fun onStopTrackingTouch(bar: android.widget.SeekBar?) = Unit
+            })
+        }
+        backgroundOpacityLabel = TextView(this)
+        backgroundOpacitySlider = android.widget.SeekBar(this).apply {
+            max = 100
+            keyProgressIncrement = 5
+            isFocusable = true
+            contentDescription = getString(R.string.settings_icon_background_opacity_accessibility)
+            setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (!fromUser) return
+                    val color = draft.value.iconBackgroundColor ?: return
+                    val alpha = ((100 - progress) * 255 + 50) / 100
+                    setDraft(draft.value.copy(iconBackgroundColor = (color and 0xFFFFFF) or (alpha shl 24)))
                 }
                 override fun onStartTrackingTouch(bar: android.widget.SeekBar?) = Unit
                 override fun onStopTrackingTouch(bar: android.widget.SeekBar?) = Unit
@@ -209,6 +232,8 @@ class TileBannerActivity : Activity() {
             })
         }
         iconCornerPanel.addView(iconBackgroundButton)
+        iconCornerPanel.addView(backgroundOpacityLabel)
+        iconCornerPanel.addView(backgroundOpacitySlider)
         iconCornerPanel.addView(backgroundCornerLabel)
         iconCornerPanel.addView(backgroundCornerSlider)
         iconCornerPanel.addView(iconScaleLabel)
@@ -345,14 +370,16 @@ class TileBannerActivity : Activity() {
         }) { pkg, drawable ->
             setDraft(TileImage(null, useAppIcon = true, dim = draft.value.dim,
                 iconPackage = pkg, iconCorner = draft.value.iconCorner, iconBackgroundColor = draft.value.iconBackgroundColor,
-                iconScale = draft.value.iconScale, iconBackgroundCorner = draft.value.iconBackgroundCorner, iconDrawable = drawable))
+                iconScale = draft.value.iconScale, iconBackgroundCorner = draft.value.iconBackgroundCorner, iconDrawable = drawable, bareIconScale = draft.value.bareIconScale))
         }.also { it.show() }
     }
 
     /** A remote-friendly full color palette, with an explicit no-background choice. */
     private fun chooseIconBackground() {
         val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(draft.value.iconBackgroundColor ?: android.graphics.Color.DKGRAY, hsv)
+        val initialColor = draft.value.iconBackgroundColor ?: android.graphics.Color.DKGRAY
+        val alpha = android.graphics.Color.alpha(initialColor)
+        android.graphics.Color.colorToHSV(initialColor, hsv)
         val panel = android.widget.LinearLayout(this).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             val padding = (24 * resources.displayMetrics.density).toInt()
@@ -363,7 +390,7 @@ class TileBannerActivity : Activity() {
         val hex = TextView(this)
         panel.addView(hex)
         fun redraw() {
-            val color = android.graphics.Color.HSVToColor(hsv)
+            val color = android.graphics.Color.HSVToColor(alpha, hsv)
             sample.setBackgroundColor(color)
             hex.text = String.format(Locale.ROOT, "#%06X", color and 0xFFFFFF)
         }
@@ -390,7 +417,7 @@ class TileBannerActivity : Activity() {
         com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_icon_background).setView(panel)
             .setNegativeButton(android.R.string.cancel, null)
             .setNeutralButton(R.string.settings_icon_background_remove) { _, _ -> setDraft(draft.value.copy(iconBackgroundColor = null)) }
-            .setPositiveButton(android.R.string.ok) { _, _ -> setDraft(draft.value.copy(iconBackgroundColor = android.graphics.Color.HSVToColor(hsv))) }
+            .setPositiveButton(android.R.string.ok) { _, _ -> setDraft(draft.value.copy(iconBackgroundColor = android.graphics.Color.HSVToColor(alpha, hsv))) }
             .show()
     }
 
@@ -414,12 +441,20 @@ class TileBannerActivity : Activity() {
         iconCornerPanel.visibility = if (draft.value.useAppIcon && draft.value.picture == null) View.VISIBLE else View.GONE
         val background = draft.value.iconBackgroundColor
         iconBackgroundButton.text = if (background == null) getString(R.string.settings_icon_background_off) else getString(R.string.settings_icon_background_color, String.format(Locale.ROOT, "#%06X", background and 0xFFFFFF))
-        iconScaleLabel.visibility = if (background == null) View.GONE else View.VISIBLE
-        iconScaleSlider.visibility = iconScaleLabel.visibility
-        iconScaleSlider.progress = draft.value.iconScale - 25
-        iconScaleLabel.text = getString(R.string.settings_icon_scale, draft.value.iconScale)
-        backgroundCornerLabel.visibility = iconScaleLabel.visibility
-        backgroundCornerSlider.visibility = iconScaleLabel.visibility
+        iconScaleLabel.visibility = View.VISIBLE
+        iconScaleSlider.visibility = View.VISIBLE
+        val scale = if (background == null) draft.value.bareIconScale else draft.value.iconScale
+        iconScaleSlider.max = if (background == null) 175 else 75
+        iconScaleSlider.progress = scale - 25
+        iconScaleLabel.text = getString(if (background == null) R.string.settings_icon_bare_scale else R.string.settings_icon_scale, scale)
+        val backgroundVisibility = if (background == null) View.GONE else View.VISIBLE
+        backgroundOpacityLabel.visibility = backgroundVisibility
+        backgroundOpacitySlider.visibility = backgroundVisibility
+        val transparency = 100 - ((android.graphics.Color.alpha(background ?: -1) * 100 + 127) / 255)
+        backgroundOpacitySlider.progress = transparency
+        backgroundOpacityLabel.text = getString(R.string.settings_icon_background_opacity, transparency)
+        backgroundCornerLabel.visibility = backgroundVisibility
+        backgroundCornerSlider.visibility = backgroundVisibility
         backgroundCornerSlider.progress = draft.value.iconBackgroundCorner
         backgroundCornerLabel.text = getString(R.string.settings_icon_background_corner, draft.value.iconBackgroundCorner)
         preview.show(app, draft.value)
@@ -519,6 +554,7 @@ class TileBannerActivity : Activity() {
             state.putString("draft_icon_drawable", draft.iconDrawable)
             draft.iconBackgroundColor?.let { state.putInt("draft_icon_background", it) }
             state.putInt("draft_icon_scale", draft.iconScale)
+            state.putInt("draft_bare_icon_scale", draft.bareIconScale)
             state.putInt("draft_background_corner", draft.iconBackgroundCorner)
             state.putString(BACKDROP, draft.look.backdrop.name)
             state.putString(FOCUS, draft.look.focus.name)
@@ -528,7 +564,7 @@ class TileBannerActivity : Activity() {
             val framing = state.choiceFraming() ?: return null
             val backdrop = enumIn<TileBackdrop>(state.getString(BACKDROP)) ?: return null
             val focus = enumIn<TileFocusShape>(state.getString(FOCUS)) ?: return null
-            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100), state.getString("draft_icon_package"), state.getInt("draft_icon_corner", 16).coerceIn(0, 50), if (state.containsKey("draft_icon_background")) state.getInt("draft_icon_background") else null, state.getInt("draft_icon_scale", 80).coerceIn(25, 100), state.getInt("draft_background_corner", 16).coerceIn(0, 50), state.getString("draft_icon_drawable"))
+            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100), state.getString("draft_icon_package"), state.getInt("draft_icon_corner", 16).coerceIn(0, 50), if (state.containsKey("draft_icon_background")) state.getInt("draft_icon_background") else null, state.getInt("draft_icon_scale", 80).coerceIn(25, 100), state.getInt("draft_background_corner", 16).coerceIn(0, 50), state.getString("draft_icon_drawable"), state.getInt("draft_bare_icon_scale", 100).coerceIn(25, 200))
         }
     }
 

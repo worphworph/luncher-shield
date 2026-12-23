@@ -76,7 +76,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
             customization.focusWallpaper?.let { put("focusWallpaper", it.value); if (customization.focusWallpaperDim != 0) put("focusWallpaperDim", customization.focusWallpaperDim) }
             val image = customization.image
             val picture = image?.picture
-            if (picture == null && image != null && (image.useAppIcon || image.dim != 0)) put(IMAGE, JSONObject().put("appIcon", image.useAppIcon).apply { if (image.dim != 0) put("dim", image.dim); if (image.useAppIcon) { image.iconPackage?.let { put("iconPackage", it) }; image.iconDrawable?.let { put("iconDrawable", it) }; put("iconCorner", image.iconCorner); image.iconBackgroundColor?.let { put("iconBackgroundColor", it) }; put("iconScale", image.iconScale); put("iconBackgroundCorner", image.iconBackgroundCorner) } })
+            if (picture == null && image != null && (image.useAppIcon || image.dim != 0)) put(IMAGE, JSONObject().put("appIcon", image.useAppIcon).apply { if (image.dim != 0) put("dim", image.dim); if (image.useAppIcon) { image.iconPackage?.let { put("iconPackage", it) }; image.iconDrawable?.let { put("iconDrawable", it) }; put("iconCorner", image.iconCorner); image.iconBackgroundColor?.let { put("iconBackgroundColor", it) }; put("iconScale", image.iconScale); put("bareIconScale", image.bareIconScale); put("iconBackgroundCorner", image.iconBackgroundCorner) } })
             if (picture != null) {
                 put(
                     IMAGE,
@@ -128,7 +128,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
 
     private fun image(json: JSONObject): TileImage? {
         val dim = json.optInt("dim").coerceIn(0, 100)
-        val picture = json.opt(PICTURE) as? String ?: return if (json.optBoolean("appIcon", false) || dim != 0) TileImage(null, useAppIcon = json.optBoolean("appIcon", false), dim = dim, iconPackage = json.optString("iconPackage").takeIf { it.isNotBlank() }, iconCorner = json.optInt("iconCorner", 16).coerceIn(0, 50), iconBackgroundColor = if (json.has("iconBackgroundColor")) json.optInt("iconBackgroundColor") else null, iconScale = json.optInt("iconScale", 80).coerceIn(25, 100), iconBackgroundCorner = json.optInt("iconBackgroundCorner", 16).coerceIn(0, 50), iconDrawable = json.optString("iconDrawable").takeIf { it.isNotBlank() }) else null
+        val picture = json.opt(PICTURE) as? String ?: return if (json.optBoolean("appIcon", false) || dim != 0) TileImage(null, useAppIcon = json.optBoolean("appIcon", false), dim = dim, iconPackage = json.optString("iconPackage").takeIf { it.isNotBlank() }, iconCorner = json.optInt("iconCorner", 16).coerceIn(0, 50), iconBackgroundColor = if (json.has("iconBackgroundColor")) json.optInt("iconBackgroundColor") else null, iconScale = json.optInt("iconScale", 80).coerceIn(25, 100), iconBackgroundCorner = json.optInt("iconBackgroundCorner", 16).coerceIn(0, 50), iconDrawable = json.optString("iconDrawable").takeIf { it.isNotBlank() }, bareIconScale = json.optInt("bareIconScale", 100).coerceIn(25, 200)) else null
         val fit = Fit.entries.firstOrNull { it.name == json.opt(FIT) } ?: Framing().fit
         val position = PicturePosition.entries.firstOrNull { it.name == json.opt(POSITION) } ?: Framing().position
         val backdrop = TileBackdrop.entries.firstOrNull { it.name == json.opt(BACKDROP) } ?: TileLook().backdrop

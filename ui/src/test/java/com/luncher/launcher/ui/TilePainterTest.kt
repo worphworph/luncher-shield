@@ -61,6 +61,25 @@ class TilePainterTest {
     }
 
     @Test
+    fun `bare icon scales without a background while preserving its frame`() {
+        val larger = painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE), iconCorner = 0, bareIconScale = 150)
+        assertEquals(RectF(105f, 47.5f, 195f, 122.5f), larger.iconBounds)
+        assertEquals(Color.RED, drawn(larger, 0f).getPixel(110, 85))
+        val smaller = painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE), iconCorner = 0, bareIconScale = 50)
+        assertEquals(0, Color.alpha(drawn(smaller, 0f).getPixel(122, 85)))
+        assertEquals(Color.RED, drawn(smaller, 0f).getPixel(150, 85))
+    }
+
+    @Test
+    fun `icon background transparency never dims the icon`() {
+        val parts = painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE), iconCorner = 0,
+            iconBackgroundColor = 0x800000ff.toInt(), iconScale = 100, iconBackgroundCorner = 0)
+        val out = drawn(parts, 0f)
+        assertEquals(128, Color.alpha(out.getPixel(5, 5)))
+        assertEquals(Color.RED, out.getPixel(150, 85))
+    }
+
+    @Test
     fun `icon background follows the full tile and clips its corners`() {
         val square = painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE), iconCorner = 0,
             iconBackgroundColor = Color.BLUE, iconScale = 60, iconBackgroundCorner = 0)

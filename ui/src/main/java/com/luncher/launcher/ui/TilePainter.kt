@@ -129,6 +129,7 @@ class TilePainter(context: Context) {
         iconBackgroundColor: Int? = null,
         iconScale: Int = 80,
         iconBackgroundCorner: Int = 16,
+        bareIconScale: Int = 100,
     ): TileParts {
         // Frosted is drawn as light glass at rest while the screen has no frost.
         val glass = when {
@@ -137,7 +138,7 @@ class TilePainter(context: Context) {
             look.backdrop == TileBackdrop.NONE -> null
             else -> lightGlass
         }
-        return TileParts(image, seeThrough, if (seeThrough && look.focus == TileFocusShape.SHAPE) shape else null, look.backdrop, glass, displayWidth, displayHeight, dim, iconCorner, iconBackgroundColor, iconScale, iconBackgroundCorner)
+        return TileParts(image, seeThrough, if (seeThrough && look.focus == TileFocusShape.SHAPE) shape else null, look.backdrop, glass, displayWidth, displayHeight, dim, iconCorner, iconBackgroundColor, iconScale, iconBackgroundCorner, bareIconScale)
     }
 
     /**
@@ -205,6 +206,9 @@ class TilePainter(context: Context) {
                 parts.backgroundClip?.let { canvas.clipPath(it) }
                 val scale = parts.iconScale.coerceIn(25, 100) / 100f
                 canvas.scale(scale, scale, icon.centerX(), icon.centerY())
+            } else if (parts.bareScale != 1f) {
+                canvas.save()
+                canvas.scale(parts.bareScale, parts.bareScale, icon.centerX(), icon.centerY())
             }
             imagePaint.colorFilter = parts.dimFilter
             imagePaint.shader = parts.shader
@@ -212,7 +216,7 @@ class TilePainter(context: Context) {
             canvas.drawRoundRect(graphic, parts.graphicRadius, parts.graphicRadius, imagePaint)
             imagePaint.shader = null
             imagePaint.colorFilter = null
-            if (background != null) canvas.restore()
+            if (background != null || parts.bareScale != 1f) canvas.restore()
             drawFrame(canvas, icon, parts.iconRadius, focus, focused, framed, held, pulse)
             return
         }
@@ -408,6 +412,7 @@ class TileParts internal constructor(
     internal val iconBackgroundColor: Int? = null,
     internal val iconScale: Int = 80,
     iconBackgroundCorner: Int = 16,
+    bareIconScale: Int = 100,
 ) {
     internal val dimFilter = graphicDim(dim)
     private val imageScaleX = displayWidth.toFloat() / image.width
@@ -432,9 +437,20 @@ class TileParts internal constructor(
     internal val graphicRadius: Float = graphicBounds?.let {
         minOf(it.width(), it.height()) * (iconCorner ?: 0).coerceIn(0, 50) / 100f
     } ?: 0f
+    /** Enlarge transparent artwork within its tile, without cropping opaque pixels. */
+    internal val bareScale: Float = if (iconBackgroundColor != null) 1f else graphicBounds?.let {
+        val room = minOf(2f * minOf(it.centerX(), displayWidth - it.centerX()) / it.width(),
+            2f * minOf(it.centerY(), displayHeight - it.centerY()) / it.height()).coerceAtLeast(1f)
+        minOf(bareIconScale.coerceIn(25, 200) / 100f, room)
+    } ?: 1f
     internal val iconBounds: RectF? = if (iconBackgroundColor != null && iconCorner != null)
-        RectF(0f, 0f, displayWidth.toFloat(), displayHeight.toFloat()) else graphicBounds
-    internal val iconRadius: Float = if (iconBackgroundColor != null) minOf(displayWidth, displayHeight) * iconBackgroundCorner.coerceIn(0, 50) / 100f else graphicRadius
+        RectF(0f, 0f, displayWidth.toFloat(), displayHeight.toFloat()) else graphicBounds?.let {
+            val cx = it.centerX()
+            val cy = it.centerY()
+            RectF(cx + (it.left - cx) * bareScale, cy + (it.top - cy) * bareScale,
+                cx + (it.right - cx) * bareScale, cy + (it.bottom - cy) * bareScale)
+        }
+    internal val iconRadius: Float = if (iconBackgroundColor != null) minOf(displayWidth, displayHeight) * iconBackgroundCorner.coerceIn(0, 50) / 100f else graphicRadius * bareScale
     internal val backgroundClip = iconBounds?.takeIf { iconBackgroundColor != null }?.let { rect ->
         android.graphics.Path().apply { addRoundRect(rect, iconRadius, iconRadius, android.graphics.Path.Direction.CW) }
     }
