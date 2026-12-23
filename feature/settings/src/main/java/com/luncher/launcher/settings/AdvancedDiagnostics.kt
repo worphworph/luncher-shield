@@ -13,8 +13,8 @@ internal object AdvancedDiagnostics {
     data class ProcessSample(val pid:Int,val name:String,val bytes:Long,val state:Int?,val oom:Int?,val cpu:Float?=null)
     data class MemoryAccounting(val free:Long?,val used:Long?,val cachedPss:Long?,val cachedKernel:Long?,val kernelUsed:Long?,val lost:Long?)
     data class Temperatures(val cpu: Float?, val gpu: Float?, val fanState: Long? = null)
-    data class Result(val granted: Boolean, val usageAccess: Boolean, val temperatures: Temperatures?, val processes: List<Row>?, val cachedPackages:Set<String> = emptySet(), val viaShizuku:Boolean=false, val samples:List<ProcessSample> = emptyList(), val accounting:MemoryAccounting?=null, val remoteBattery:Int?=null)
-    private enum class Service(val nameInSystem: String) { MEMORY("meminfo"), THERMAL("thermalservice"), CPU("cpuinfo") }
+    data class Result(val granted: Boolean, val usageAccess: Boolean, val temperatures: Temperatures?, val processes: List<Row>?, val cachedPackages:Set<String> = emptySet(), val viaShizuku:Boolean=false, val samples:List<ProcessSample> = emptyList(), val accounting:MemoryAccounting?=null, val remoteBattery:Int?=null, val vpn:DeviceVpnStatus.Observation?=null)
+    private enum class Service(val nameInSystem: String) { MEMORY("meminfo"), THERMAL("thermalservice"), CPU("cpuinfo"), CONNECTIVITY("connectivity") }
     // Compile each simple pattern lazily, so even a device-specific ICU rejection cannot poison
     // this class or make unrelated sensor / process pages fail.
     private val pssLine by lazy { diagnosticOrNull("PSS pattern") { Regex("""^\s*([0-9,]+)K:\s+(.+?)\s+\(pid\s+\d+\b.*$""") } }
@@ -41,7 +41,8 @@ internal object AdvancedDiagnostics {
         val cpu=if(includeCpu && memory!=null && !Thread.currentThread().isInterrupted) diagnosticOrNull("CPU snapshot") { dump(Service.CPU) } else null
         val samples=memory?.let { diagnosticOrNull("process detail parse") { parseSamples(it,cpu) } }.orEmpty()
         val accounting=memory?.let { diagnosticOrNull("RAM accounting parse") { parseAccounting(it) } }
-        return Result(true, usageAccess, temperatures, pss, cached,viaShizuku,samples,accounting)
+        val vpn=if(!Thread.currentThread().isInterrupted) diagnosticOrNull("live VPN snapshot") { dump(Service.CONNECTIVITY)?.let(DeviceVpnStatus::inspect) } else null
+        return Result(true, usageAccess, temperatures, pss, cached,viaShizuku,samples,accounting,vpn=vpn)
     }
 
     // Only these two fixed commands may run. The OS has its own 5-second dump timeout;

@@ -67,12 +67,24 @@ internal object DeviceChartViewport {
     fun diameter(preferred:Int,available:Int,heading:Int,legend:Int,minimum:Int):Int = minOf(preferred,(available-heading-legend).coerceAtLeast(minimum))
 }
 
+internal object DeviceGlobalSearch {
+    fun matches(query:String,fields:List<String>):Boolean {
+        val value=query.trim()
+        return value.isEmpty() || fields.any { it.contains(value,ignoreCase=true) }
+    }
+    fun appFor(group:String,processes:List<String>,packages:Set<String>):String? {
+        val direct=group.substringBefore(':')
+        if(direct in packages) return direct
+        return processes.map { it.substringBefore(':') }.filter { it in packages }.distinct().singleOrNull()
+    }
+}
+
 class DeviceStatusActivity : Activity() {
     private data class Disk(val id:String,val name:String,val total:Long?,val free:Long?,val adopted:Boolean=false)
     private data class Snapshot(val at:Long,val ramTotal:Long,val ramAvailable:Long,val ownPss:Long,val disks:List<Disk>,
                                 val thermal:String,val remote:String,val uptime:Long,val visibleVolumeApps:Map<String,Int>,val vpn:String)
     private data class AppSpace(val name:String,val packageName:String,val bytes:Long?,val cache:Long?,val volume:String,
-        val code:Long?,val data:Long?,val system:Boolean?,val enabled:Boolean?,val lastUsed:Long?,val volumeId:String?=null)
+        val code:Long?,val data:Long?,val system:Boolean?,val enabled:Boolean?,val lastUsed:Long?,val volumeId:String?=null,val uid:Int?=null)
     private data class InventoryReport(val apps:List<AppSpace>,val access:Boolean,val complete:Boolean)
     private enum class AppSort { SIZE, RECENT, OLDEST, NAME }
     private enum class AppFilter { ALL, USER, SYSTEM, UNKNOWN }
@@ -99,6 +111,14 @@ class DeviceStatusActivity : Activity() {
     private lateinit var dashboard:LinearLayout
     private lateinit var scroll:ScrollView
     private var activeViewportPane:LinearLayout?=null
+    private data class Panel(val view:LinearLayout,val pane:LinearLayout?,val scrollY:Int)
+    private val panelCache=mutableMapOf<Page,Panel>()
+    private var searchResultsChanged:(()->Unit)?=null
+    private var globalSearchDialog:android.app.AlertDialog?=null
+    private var moveDialog:android.app.AlertDialog?=null
+    private var pendingMove:Pair<String,String>?=null
+    private data class AppViewState(val sort:AppSort,val filter:AppFilter,val volume:String?)
+    private val appViewStates=mutableMapOf<Page,AppViewState>()
     private lateinit var tabs:List<ListEntry>
     private var page=Page.PROCESSES
     private var snapshot:Snapshot?=null
@@ -118,13 +138,15 @@ class DeviceStatusActivity : Activity() {
     private val playbackSelected=mutableSetOf<String>()
     private var restartRequested=false
     private var authorizationPending=false
-    private val shizuku by lazy { if(Build.VERSION.SDK_INT>=26) DeviceShizukuClient(this,::onShizukuChanged) else null }
+    private val shizukuPreference by lazy { DeviceShizukuPreference(this) }
+    private val shizukuRaw by lazy { if(Build.VERSION.SDK_INT>=26) DeviceShizukuClient(this,::onShizukuChanged) else null }
+    private val shizuku get()=shizukuRaw.takeIf { shizukuPreference.enabled }
     private var busy=false
     private var failure=false
     private var pool:ExecutorService?=null
     private var task:Future<*>?=null
     private var generation=0
-    private val theme by lazy { ScreenTheme(graph.appearanceSettings) { render() } }
+    private val theme by lazy { ScreenTheme(graph.appearanceSettings) { panelCache.clear(); render() } }
     private val menu get()=PopupAppearance.read(this)
     private val roles:ColorRoles get()=menu.roles(theme.roles)
     private val gap:Int get()=dp(10)
@@ -181,6 +203,7 @@ class DeviceStatusActivity : Activity() {
         pool=Executors.newSingleThreadExecutor()
         theme.start()
         shizuku?.start()
+        if(!managerLoaded) { loadVisibleApps(); render() }
         readPage()
     }
 
@@ -192,8 +215,17 @@ class DeviceStatusActivity : Activity() {
     override fun onStop() {
         generation++
         task?.cancel(true)
-        shizuku?.stop()
+        shizukuRaw?.stop()
         task=null
+        moveDialog?.dismiss(); moveDialog=null
+        globalSearchDialog?.dismiss(); globalSearchDialog=null; searchResultsChanged=null
+        panelCache.clear()
+        appViewStates.clear()
+        activeViewportPane=null
+        dashboard.removeAllViews()
+        managerRows=emptyList(); managerLoaded=false; managerComplete=false
+        storageRows=emptyList(); storageLoaded=false
+        processReport=null; advancedResult=null; snapshot=null; playbackSelected.clear()
         pool?.shutdownNow()
         pool=null
         theme.stop()
@@ -214,19 +246,28 @@ class DeviceStatusActivity : Activity() {
     private fun loadVisibleApps() {
         if(managerLoaded) return
         val installed=diagnosticOrNull("visible application names") { packageManager.getInstalledApplications(0) }.orEmpty()
-        managerRows=installed.map { app -> AppSpace(runCatching { app.loadLabel(packageManager).toString() }.getOrDefault(app.packageName),app.packageName,null,null,"—",null,null,(app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0,app.enabled,null,DeviceInventory.volumeForApk(app.sourceDir)) }
+        managerRows=installed.map { app -> AppSpace(runCatching { app.loadLabel(packageManager).toString() }.getOrDefault(app.packageName),app.packageName,null,null,"—",null,null,(app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0,app.enabled,null,DeviceInventory.volumeForApk(app.sourceDir),app.uid) }
         managerLoaded=true
     }
 
     private fun select(next:Page) {
         if(page==next) return
+        panelCache[page]=Panel(dashboard,activeViewportPane,scroll.scrollY)
+        appViewStates[page]=AppViewState(appSort,appFilter,appVolume)
         page=next
-        appVolume=null
-        if(next==Page.PROCESSES) { appFilter=AppFilter.USER; appSort=AppSort.RECENT; loadVisibleApps() }
-        if(next==Page.USB) { appFilter=AppFilter.ALL; appSort=AppSort.SIZE }
-        scroll.scrollTo(0,0)
-        if(!busy && (snapshot==null || next==Page.ADVANCED && processReport==null)) readPage()
-        else render()
+        val settings=appViewStates[next]
+        appSort=settings?.sort ?: if(next==Page.USB) AppSort.SIZE else AppSort.RECENT
+        appFilter=settings?.filter ?: if(next==Page.USB) AppFilter.ALL else AppFilter.USER
+        appVolume=settings?.volume
+        val cached=panelCache.remove(next)
+        scroll.removeView(dashboard)
+        dashboard=cached?.view ?: column().apply { setPadding(0,dp(2),0,dp(8)) }
+        activeViewportPane=cached?.pane
+        scroll.addView(dashboard)
+        scroll.scrollTo(0,cached?.scrollY ?: 0)
+        render(reuseExisting=cached!=null)
+        val selectedPage=page
+        scroll.post { if(page==selectedPage) { scroll.scrollTo(0,cached?.scrollY ?: 0); resizeViewportPane() } }
     }
 
     /** One snapshot per device-screen opening or explicit refresh; tab switches reuse it. */
@@ -237,13 +278,14 @@ class DeviceStatusActivity : Activity() {
         val request=++generation
         failure=false
         busy=true
-        render()
+        render(reuseExisting=true)
         task=service.submit(Runnable {
             val initial=diagnosticOrNull("device snapshot") { collect() }
             val processes=if(!Thread.currentThread().isInterrupted) diagnosticOrNull("process and sensors snapshot") { readProcessReport() } else null
             if(Thread.currentThread().isInterrupted) return@Runnable
             runOnUiThread {
                 if(generation!=request || pool==null) return@runOnUiThread
+                panelCache.clear()
                 snapshot=initial ?: snapshot
                 if(processes!=null) { processReport=processes; advancedResult=processes.details }
                 render()
@@ -254,9 +296,18 @@ class DeviceStatusActivity : Activity() {
             runOnUiThread {
                 if(generation!=request || pool==null) return@runOnUiThread
                 busy=false
+                panelCache.clear()
                 failure=initial==null && processes==null && inventory==null
                 snapshot=full ?: snapshot
-                if(inventory!=null) { managerRows=inventory.apps; managerComplete=inventory.complete; managerLoaded=true; storageAccess=inventory.access }
+                if(inventory!=null) {
+                    managerRows=inventory.apps; managerComplete=inventory.complete; managerLoaded=true; storageAccess=inventory.access
+                    pendingMove?.let { (name,target) ->
+                        if(managerRows.any { it.packageName==name && it.volumeId==target }) {
+                            pendingMove=null
+                            Toast.makeText(this,"Move verified on fresh inventory.",Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
                 if(processes!=null) playbackSelected.retainAll(processes.apps.filter { it.cachedCandidate }.map { it.packageName }.toSet())
                 render()
             }
@@ -276,6 +327,7 @@ class DeviceStatusActivity : Activity() {
                 if(generation!=request || pool==null) return@runOnUiThread
                 busy=false
                 if(result!=null) {
+                    panelCache.remove(Page.ADVANCED)
                     processReport=result; advancedResult=result.details
                     playbackSelected.retainAll(result.apps.filter { it.cachedCandidate }.map { it.packageName }.toSet())
                 }
@@ -379,7 +431,7 @@ class DeviceStatusActivity : Activity() {
         val vpn=diagnosticOrNull("VPN status") {
             val manager=getSystemService(android.net.ConnectivityManager::class.java)
             val caps=manager?.let { m -> m.activeNetwork?.let(m::getNetworkCapabilities) }
-            when { caps==null -> "Unavailable"; caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "Connected"; else -> "Not active" }
+            when { caps==null -> "Unavailable"; caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) -> "Connected"; else -> "Not visible" }
         } ?: "Unavailable"
         return Snapshot(System.currentTimeMillis(),memory?.totalMem ?: 0L,memory?.availMem ?: -1L,pss,disks.distinctBy { it.id },thermal,remote,SystemClock.elapsedRealtime(),visibleApps,vpn)
     }
@@ -394,7 +446,145 @@ class DeviceStatusActivity : Activity() {
         val remote=via?.remoteBattery ?: ShieldRemoteBattery.read(this)
         return if(via==null) fallback.copy(remoteBattery=remote) else via.copy(temperatures=via.temperatures ?: fallback.temperatures,
             processes=via.processes ?: fallback.processes,cachedPackages=if(via.processes!=null) via.cachedPackages else fallback.cachedPackages,
-            samples=if(via.samples.isNotEmpty()) via.samples else fallback.samples,accounting=via.accounting ?: fallback.accounting,remoteBattery=remote)
+            samples=if(via.samples.isNotEmpty()) via.samples else fallback.samples,accounting=via.accounting ?: fallback.accounting,remoteBattery=remote,vpn=via.vpn ?: fallback.vpn)
+    }
+
+    private fun showGlobalSearch() {
+        globalSearchDialog?.dismiss()
+        val content=column().apply { setPadding(dp(14),dp(8),dp(14),dp(4)) }
+        val query=android.widget.EditText(this).apply {
+            setSingleLine(true); hint="App, package or process"; textSize=15f
+            inputType=android.text.InputType.TYPE_CLASS_TEXT
+            imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+        }
+        val controls=LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL
+            addView(query,LinearLayout.LayoutParams(0,-2,1f))
+            addView(action("×",rootText) { query.text.clear(); query.requestFocus() }.apply { contentDescription="Clear search" },LinearLayout.LayoutParams(dp(40),-2))
+        }
+        content.addView(controls)
+        val results=column()
+        val resultScroll=ScrollView(this).apply { isFillViewport=false; addView(results) }
+        content.addView(resultScroll,LinearLayout.LayoutParams(-1,dp(270)))
+        fun finish(action:()->Unit) { globalSearchDialog?.dismiss(); action() }
+        fun update() {
+            val text=query.text.toString()
+            if(text.isBlank()) {
+                results.removeAllViews()
+                results.addView(label("Type a name, package or process to search",14f,rootText))
+                return
+            }
+            val apps=managerRows.distinctBy { it.packageName }.sortedBy { it.name.lowercase(Locale.ROOT) }
+            val packages=apps.map { it.packageName }.toSet()
+            val groups=processReport?.groups.orEmpty().distinctBy { it.key }
+            val joined=groups.groupBy { group -> DeviceGlobalSearch.appFor(group.key,group.samples.map { it.name },packages) }
+            results.removeAllViews()
+            var matches=0
+            fun matchesGroup(group:ProcessGroup)=DeviceGlobalSearch.matches(text,listOf(group.key,group.label)+group.samples.map { it.name })
+            fun addProcess(group:ProcessGroup,indent:Boolean,includeAll:Boolean) {
+                val samples=group.samples.filter { includeAll || DeviceGlobalSearch.matches(text,listOf(it.name,it.pid.toString())) || DeviceGlobalSearch.matches(text,listOf(group.key,group.label)) }
+                if(samples.isEmpty()) {
+                    val row=action(group.label+" · "+(group.pss?.let(::bytes) ?: "PSS unavailable"),rootText) { finish { openProcessGroup(group) } }
+                    row.setPadding(dp(if(indent) 24 else 5),dp(2),dp(5),dp(2)); results.addView(row)
+                } else for(sample in samples) {
+                    val cpu=sample.cpu?.let { String.format(Locale.ROOT,"%.1f%%",it) } ?: "—"
+                    val row=action(sample.name+" · "+bytes(sample.bytes)+" · CPU "+cpu+" · PID "+sample.pid,rootText) { finish { openProcessGroup(group.copy(samples=listOf(sample))) } }
+                    row.setPadding(dp(if(indent) 24 else 5),dp(2),dp(5),dp(2))
+                    (row.getChildAt(0) as TextView).apply { gravity=Gravity.START; maxLines=1; ellipsize=TextUtils.TruncateAt.END }
+                    results.addView(row)
+                }
+            }
+            for(app in apps) {
+                val children=joined[app.packageName].orEmpty()
+                val appMatch=DeviceGlobalSearch.matches(text,listOf(app.name,app.packageName))
+                val childMatches=children.filter(::matchesGroup)
+                if(!appMatch && childMatches.isEmpty()) continue
+                matches++
+                val row=ListEntry(this@DeviceStatusActivity).apply {
+                    orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                    minimumHeight=dp(34); isFocusable=true; isFocusableInTouchMode=true
+                    addView(ImageView(this@DeviceStatusActivity).apply {
+                        setImageDrawable(runCatching { packageManager.getApplicationIcon(app.packageName) }.getOrNull() ?: packageManager.defaultActivityIcon)
+                    },LinearLayout.LayoutParams(dp(22),dp(22)).apply { marginEnd=dp(6) })
+                    val volume=when { app.volumeId=="internal" -> "Internal"; app.volumeId!=null -> "USB / adopted"; else -> "Volume unavailable" }
+                    addView(label(app.name+" · "+volume,14f,rootText).apply { maxLines=1; ellipsize=TextUtils.TruncateAt.END; isDuplicateParentStateEnabled=true; setTextColor(stateColors(rootText,roles.inverseOnSurface)) })
+                    contentDescription=app.name+" "+app.packageName+" "+volume
+                    style(roles); setOnClickListener { finish { showAppDetails(app) } }
+                }
+                results.addView(row)
+                (if(appMatch) children else childMatches).forEach { addProcess(it,true,appMatch) }
+            }
+            val unmatched=joined[null].orEmpty().filter(::matchesGroup)
+            if(unmatched.isNotEmpty()) results.addView(label("Processes without matched app",15f,rootText))
+            unmatched.forEach { matches++; addProcess(it,false,false) }
+            if(matches==0) results.addView(label(if(busy) "Reading snapshot…" else "No matches",14f,rootText))
+            if(busy && matches>0) results.addView(label("Snapshot still refreshing…",12f,rootText))
+        }
+        query.addTextChangedListener(object:android.text.TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int) {}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { update() }
+            override fun afterTextChanged(s:android.text.Editable?) {}
+        })
+        query.setOnEditorActionListener { view,actionId,_ ->
+            if(actionId==android.view.inputmethod.EditorInfo.IME_ACTION_DONE) {
+                (getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)?.hideSoftInputFromWindow(view.windowToken,0)
+                true
+            } else false
+        }
+        val dialog=LuncherAlertDialogBuilder(this).setTitle("Search").setView(content).setNegativeButton(android.R.string.cancel,null).show()
+        globalSearchDialog=dialog
+        searchResultsChanged=::update
+        dialog.setOnDismissListener {
+            searchResultsChanged=null; globalSearchDialog=null
+            root.findViewWithTag<View>("global-search")?.requestFocus()
+        }
+        update()
+        query.requestFocus()
+    }
+
+    private fun showShizukuControl() {
+        val enabled=shizukuPreference.enabled
+        val status=shizukuRaw?.status()
+        val running=status!=null && status!=DeviceShizukuClient.Status.OFFLINE
+        val explanation="Luncher diagnostics: "+(if(enabled) "ON" else "OFF")+
+            "\nServer: "+(if(running) "running (binder confirmed)" else "unavailable; manager can verify")+
+            "\nOnly the Shizuku manager can officially stop/start the global server. Stopping it affects other authorized apps."
+        val builder=LuncherAlertDialogBuilder(this).setTitle("Shizuku").setMessage(explanation)
+            .setNegativeButton(android.R.string.cancel,null)
+            .setNeutralButton("Open manager") { _,_ -> openShizukuManager() }
+        if(enabled && status==DeviceShizukuClient.Status.NEED_PERMISSION) builder.setPositiveButton("Authorize Luncher") { _,_ -> authorizeShizuku() }
+        else if(enabled) builder.setPositiveButton("Turn off diagnostics") { _,_ -> setShizukuEnabled(false); if(running) openShizukuManager() }
+        else builder.setPositiveButton("Turn on diagnostics") { _,_ -> setShizukuEnabled(true)
+            if(status==DeviceShizukuClient.Status.NEED_PERMISSION) authorizeShizuku()
+            else if(status!=DeviceShizukuClient.Status.AUTHORIZED) openShizukuManager()
+        }
+        builder.show()
+    }
+
+    private fun setShizukuEnabled(enabled:Boolean) {
+        if(shizukuPreference.enabled==enabled) return
+        shizukuPreference.enabled=enabled
+        generation++
+        task?.cancel(true)
+        task=null
+        busy=false
+        authorizationPending=false
+        shizukuRaw?.stop()
+        if(enabled) shizukuRaw?.start()
+        panelCache.clear()
+        processReport=null
+        advancedResult=null
+        playbackSelected.clear()
+        readPage()
+    }
+
+    private fun openShizukuManager() {
+        val intent=packageManager.getLeanbackLaunchIntentForPackage(DeviceShizukuPreference.MANAGER_PACKAGE)
+            ?: packageManager.getLaunchIntentForPackage(DeviceShizukuPreference.MANAGER_PACKAGE)
+            ?: Intent(Intent.ACTION_MAIN).setComponent(ComponentName(DeviceShizukuPreference.MANAGER_PACKAGE,DeviceShizukuPreference.MANAGER_ACTIVITY))
+        runCatching { startActivity(intent) }.onFailure {
+            Toast.makeText(this,"Shizuku manager could not be opened. Open it from Android app settings.",Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun onShizukuChanged() {
@@ -471,7 +661,7 @@ class DeviceStatusActivity : Activity() {
             val cache=measured?.cacheBytes?.takeIf { it>=0 }
             val system=app?.let { (it.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0 } ?: entry.system
             val volume=if(Build.VERSION.SDK_INT>=26 && uuid==StorageManager.UUID_DEFAULT) "Internal" else if(uuid!=null) "USB / adopted" else "Volume unavailable"
-            rows+=AppSpace(name,entry.name,bytes,cache,volume,code,data,system,app?.enabled ?: entry.enabled,used[entry.name],volumeId)
+            rows+=AppSpace(name,entry.name,bytes,cache,volume,code,data,system,app?.enabled ?: entry.enabled,used[entry.name],volumeId,entry.uid ?: app?.uid)
         }
         return InventoryReport(rows,access,shell!=null)
     }
@@ -479,7 +669,7 @@ class DeviceStatusActivity : Activity() {
     /** History consists solely of the last 40 explicit openings/refreshes; no app activity or names saved. */
 
 
-    private fun render() {
+    private fun render(reuseExisting:Boolean=false) {
         if(!::root.isInitialized) return
         val previousScroll=scroll.scrollY
         val previousFocus=restoreFocusTag ?: (currentFocus?.tag as? String)
@@ -490,21 +680,24 @@ class DeviceStatusActivity : Activity() {
         subheading.visibility=if(busy || failure) View.VISIBLE else View.GONE
         subheading.setTextColor(rootText)
         subheading.text=if(failure) "Could not refresh" else "Refreshing…"
-        activeViewportPane=null
-        dashboard.removeAllViews()
         scroll.nextFocusUpId=tabs[when(page){Page.ADVANCED->1;Page.USB->2;else->0}].id
-        if(shizuku?.status()==DeviceShizukuClient.Status.NEED_PERMISSION) drawShizukuConnection()
-        when(page) {
+        if(!reuseExisting) {
+            activeViewportPane=null
+            dashboard.removeAllViews()
+            if(shizukuPreference.enabled && shizuku?.status()==DeviceShizukuClient.Status.NEED_PERMISSION) drawShizukuConnection()
+            when(page) {
             Page.OVERVIEW -> snapshot?.let { drawOverview(it) } ?: emptyCard(if(busy) "Reading RAM and volumes…" else "Select Refresh to read device status.")
             Page.ADVANCED -> drawAdvancedSections()
             Page.STORAGE -> drawStorageSections()
             Page.PROCESSES -> drawManagerSections()
             Page.USB -> drawUsb()
+            }
         }
         // Dashboard typography is sized for the TV viewport, independent of menu zoom/spacing.
         // Android accessibility font scale and the selected typeface remain respected.
         PopupAppearance.applyFonts(root,menu.copy(textScalePercent=100))
         emphasizeDashboardTitles(root)
+        searchResultsChanged?.invoke()
         // Keep position through an asynchronous read or theme change; changing tabs resets it.
         val renderedGeneration=generation
         val renderedPage=page
@@ -529,9 +722,37 @@ class DeviceStatusActivity : Activity() {
         metric(OverviewIcon.Kind.REMOTE,result?.remoteBattery?.let { "$it%" } ?: "—",2)
         metric(OverviewIcon.Kind.CPU,"CPU "+temp(result?.temperatures?.cpu),0)
         metric(OverviewIcon.Kind.GPU,"GPU "+temp(result?.temperatures?.gpu),4)
-        statusStrip.addView(label(snapshot?.let { "VPN "+it.vpn+" · "+DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at)) } ?: "Device Status",12f,rootText).apply {
+        statusStrip.addView(label(snapshot?.let { "VPN "+DeviceVpnStatus.label(advancedResult?.vpn,it.vpn,managerRows.map { app -> DeviceVpnStatus.Installed(app.packageName,app.uid,app.system?.not()) },managerComplete)+" · "+DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at)) } ?: "Device Status",12f,rootText).apply {
             maxLines=1; ellipsize=TextUtils.TruncateAt.END
         },LinearLayout.LayoutParams(0,-2,1f))
+        val actual=shizukuRaw?.status()
+        val state=when {
+            actual==DeviceShizukuClient.Status.AUTHORIZED && shizukuPreference.enabled -> "Authorized"
+            actual!=null && actual!=DeviceShizukuClient.Status.OFFLINE -> "Server running"
+            else -> "Server unavailable"
+        }
+        val color=when(state) {
+            "Authorized" -> DeviceChartColors.category(actualRoot,0)
+            "Server running" -> DeviceChartColors.category(actualRoot,2)
+            else -> rootText
+        }
+        val control=ListEntry(this).apply {
+            tag="shizuku-control"; isFocusable=true; isFocusableInTouchMode=true
+            orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+            minimumHeight=dp(36); setPadding(dp(6),dp(4),dp(6),dp(4))
+            addView(OverviewIcon(this@DeviceStatusActivity,OverviewIcon.Kind.LINK,color),LinearLayout.LayoutParams(dp(20),dp(20)).apply { marginEnd=dp(5) })
+            addView(label("Shizuku",13f,rootText).apply { isDuplicateParentStateEnabled=true; setTextColor(stateColors(rootText,roles.inverseOnSurface)) })
+            contentDescription="Shizuku · "+state+" · Diagnostics "+(if(shizukuPreference.enabled) "ON" else "OFF")
+            style(roles)
+            setOnClickListener { showShizukuControl() }
+        }
+        statusStrip.addView(control,LinearLayout.LayoutParams(dp(99),-2))
+        statusStrip.addView(ListEntry(this).apply {
+            tag="global-search"; isFocusable=true; isFocusableInTouchMode=true; gravity=Gravity.CENTER
+            minimumHeight=dp(36); contentDescription="Search apps and processes"; style(roles)
+            addView(OverviewIcon(this@DeviceStatusActivity,OverviewIcon.Kind.SEARCH,rootText),LinearLayout.LayoutParams(dp(23),dp(23)))
+            setOnClickListener { showGlobalSearch() }
+        },LinearLayout.LayoutParams(dp(36),-2))
         statusStrip.addView(refreshButton,LinearLayout.LayoutParams(dp(92),-2))
         refreshButton.nextFocusDownId=tabs[when(page){Page.ADVANCED->1;Page.USB->2;else->0}].id
         val snap=snapshot
@@ -911,9 +1132,9 @@ class DeviceStatusActivity : Activity() {
             val rowHeight=maxOf(probe.measuredHeight,dp(12))+dp(2)
             val validCount=entries.count { it.bytes>0 }
             var previous:DeviceChartViewport.LegendLayout?=null
-            fun update() {
-                if(body.height<=0 || validCount<=0) return
-                val layout=DeviceChartViewport.legendLayout(body.height-dp(4),dp(132),dp(44),rowHeight,validCount)
+            fun update(height:Int) {
+                if(height<=0 || validCount<=0) return
+                val layout=DeviceChartViewport.legendLayout(height-dp(4),dp(132),dp(44),rowHeight,validCount)
                 if(layout==previous) return
                 previous=layout
                 val breakdown=DeviceBreakdown.fit(entries,layout.rows) ?: return
@@ -942,8 +1163,11 @@ class DeviceStatusActivity : Activity() {
                     body.addView(line,LinearLayout.LayoutParams(-1,rowHeight))
                 }
             }
-            body.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> update() }
-            body.post { update() }
+            // Paint a complete initial chart from the retained data, even before the new panel is measured.
+            val estimated=(scroll.height-dp(65)).coerceAtLeast(dp(220))
+            update(estimated)
+            body.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> body.post { update(body.height) } }
+            body.post { update(body.height) }
         }
 
     private fun breakdownCard(title:String,denominator:String,breakdown:DeviceBreakdown.Breakdown,footnote:String,otherClick:(()->Unit)?=null,compact:Boolean=false):LinearLayout =
@@ -1009,7 +1233,7 @@ class DeviceStatusActivity : Activity() {
         val viewport=scroll.height-scroll.paddingTop-scroll.paddingBottom
         val initial=if(viewport>0) DeviceChartViewport.paneHeight(viewport,dashboard.paddingTop+gap,dashboard.paddingBottom) else 1
         dashboard.addView(pane,LinearLayout.LayoutParams(-1,initial).apply { topMargin=gap })
-        pane.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> resizeViewportPane() }
+        pane.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_ -> pane.post { resizeViewportPane() } }
         pane.post { resizeViewportPane() }
     }
 
@@ -1130,6 +1354,8 @@ class DeviceStatusActivity : Activity() {
                             .onFailure { openAnyAppInfo(name,"Choose Uninstall in Android") }
                     }.show()
             }
+            if(moveAllowed(name)) add("Move storage…") { showMoveTargets(name,title) }
+            else if(name!=packageName) add("Move storage · Android app info") { openAnyAppInfo(name,"Android may offer Change storage if this app is eligible.") }
             add("Clear data…") {
                 LuncherAlertDialogBuilder(this).setTitle("Clear data for "+title+"?")
                     .setMessage("Resets the app and removes locally stored settings/accounts. Android will confirm Clear data in its Storage screen.")
@@ -1144,6 +1370,64 @@ class DeviceStatusActivity : Activity() {
         add("Android app info") { openAnyAppInfo(name) }
         LuncherAlertDialogBuilder(this).setTitle(title).setItems(choices.map { it.first }.toTypedArray()) { _,index -> choices[index].second() }
             .setNegativeButton(android.R.string.cancel,null).show()
+    }
+
+    private fun moveAllowed(name:String):Boolean {
+        if(!knownOrdinary(name) || shizuku?.status()!=DeviceShizukuClient.Status.AUTHORIZED || isDefaultHome(name)) return false
+        val keyboard=runCatching { Settings.Secure.getString(contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)?.let(ComponentName::unflattenFromString)?.packageName }.getOrNull()
+        val vpn=runCatching { graph.vpnShortcut.read()?.packageName }.getOrNull()
+        if(!ProcessManagement.playbackState(true,true,name,packageName,keyboard,vpn).eligible) return false
+        return runCatching { packageManager.queryIntentServices(Intent("android.net.VpnService").setPackage(name),0).isEmpty() }.getOrDefault(false)
+    }
+
+    private fun showMoveTargets(name:String,title:String) {
+        if(!moveAllowed(name) || busy) return
+        val current=managerRows.firstOrNull { it.packageName==name }?.volumeId
+            ?: runCatching { DeviceInventory.volumeForApk(packageManager.getApplicationInfo(name,0).sourceDir) }.getOrNull()
+        if(current==null) { openAnyAppInfo(name,"Current app storage unavailable"); return }
+        val targets=snapshot?.disks.orEmpty().filter { (it.id=="internal" || it.adopted) && it.id!=current }
+        if(targets.isEmpty()) { openAnyAppInfo(name,"No alternative adopted storage reported"); return }
+        val labels=targets.map { (if(it.id=="internal") "Internal storage" else "USB / adopted")+" · "+(it.free?.let(::bytes) ?: "space unavailable")+" free" }
+        LuncherAlertDialogBuilder(this).setTitle("Move "+title+" · current "+(if(current=="internal") "Internal" else "USB / adopted"))
+            .setItems(labels.toTypedArray()) { _,index ->
+                val target=targets[index]
+                LuncherAlertDialogBuilder(this).setTitle("Move "+title+"?")
+                    .setMessage("Destination: "+labels[index]+". Android decides if this app can be moved. Keep Device Status open until the move finishes; do not disconnect USB.")
+                    .setNegativeButton(android.R.string.cancel,null).setPositiveButton("Move") { _,_ -> moveApp(name,target.id,title) }.show()
+            }.setNegativeButton(android.R.string.cancel,null).show()
+    }
+
+    private fun moveApp(name:String,target:String,title:String) {
+        val service=pool ?: return
+        val client=shizuku ?: return
+        if(busy || pendingMove!=null || !moveAllowed(name)) {
+            if(pendingMove!=null) Toast.makeText(this,"Previous move is not confirmed. Check Android app storage before trying again.",Toast.LENGTH_LONG).show()
+            return
+        }
+        pendingMove=name to target
+        task?.cancel(true); client.cancel()
+        val request=++generation
+        busy=true; render()
+        moveDialog=LuncherAlertDialogBuilder(this).setTitle("Moving "+title).setMessage("Android is moving this app. Keep the device and USB connected. Please wait.").setCancelable(false).show()
+        task=service.submit(Runnable {
+            val moved=client.movePackage(name,target)
+            if(Thread.currentThread().isInterrupted) return@Runnable
+            runOnUiThread {
+                moveDialog?.dismiss(); moveDialog=null
+                if(generation!=request || pool==null) return@runOnUiThread
+                busy=false
+                val status=moved?.getString("status")
+                if(status in listOf("moved","failed","protected","rejected")) pendingMove=null
+                val message=when(status) {
+                    "moved" -> "Move completed; new APK location verified."
+                    "failed" -> "Android rejected or failed the move."
+                    "protected","rejected" -> "Move unavailable for this app or target."
+                    else -> "Move not confirmed. Android may still be moving it; verify storage before trying again."
+                }
+                Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+                readPage()
+            }
+        })
     }
 
     private fun openProcessActions(app:ManagedApp) {
@@ -1181,16 +1465,16 @@ class DeviceStatusActivity : Activity() {
         task?.cancel(true)
         client.cancel()
         val request=++generation
-        val selectedPage=page
         busy=true
         render()
         task=service.submit(Runnable {
             val stopped=client.forceStop(app.packageName)
+            val after=if(stopped==true && !Thread.currentThread().isInterrupted) diagnosticOrNull("process refresh after stop") { readProcessReport() } else null
             if(Thread.currentThread().isInterrupted) return@Runnable
             runOnUiThread {
-                if(generation!=request || pool==null || page!=selectedPage) return@runOnUiThread
+                if(generation!=request || pool==null) return@runOnUiThread
                 busy=false
-                if(selectedPage==Page.ADVANCED) processReport=null
+                if(after!=null) { panelCache.remove(Page.ADVANCED); processReport=after; advancedResult=after.details }
                 render()
                 // Command completion is not a promise that Android won't restart the app.
                 Toast.makeText(this,if(stopped==true) "Force-stop command completed. Select Refresh to measure again."
@@ -1326,7 +1610,6 @@ class DeviceStatusActivity : Activity() {
         val service=pool ?: return
         val client=shizuku ?: return
         if(busy || client.status()!=DeviceShizukuClient.Status.AUTHORIZED) return
-        val selectedPage=page
         task?.cancel(true)
         client.cancel()
         val request=++generation
@@ -1346,11 +1629,11 @@ class DeviceStatusActivity : Activity() {
             val afterRam=availableRam()
             if(Thread.currentThread().isInterrupted) return@Runnable
             runOnUiThread {
-                if(generation!=request || pool==null || page!=selectedPage) return@runOnUiThread
+                if(generation!=request || pool==null) return@runOnUiThread
                 busy=false
                 playbackSelected.clear()
-                processReport=after
-                if(after!=null) advancedResult=after.details
+                panelCache.remove(Page.ADVANCED)
+                if(after!=null) { processReport=after; advancedResult=after.details }
                 render()
                 val ram=if(beforeRam!=null && afterRam!=null) " Available RAM: "+bytes(beforeRam)+" → "+bytes(afterRam)+"." else ""
                 Toast.makeText(this,"Stopped "+stopped+" of "+selected.size+" approved; others skipped or unavailable."+ram,Toast.LENGTH_LONG).show()
@@ -1440,7 +1723,7 @@ class DeviceStatusActivity : Activity() {
     /** Lightweight drawing primitives: no images, animations, recurring work, or chart library. */
     /** Tiny semantic vector symbols, drawn with native paths rather than font emoji. */
     private class OverviewIcon(context:Context,private val kind:Kind,private val tint:Int):View(context) {
-        enum class Kind { DISK,RAM,USB,CPU,GPU,REMOTE,FAN }
+        enum class Kind { DISK,RAM,USB,CPU,GPU,REMOTE,FAN,LINK,SEARCH }
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE; strokeWidth=1.6f; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND }
         private val rect=RectF()
         override fun onDraw(canvas:Canvas) {
@@ -1461,6 +1744,12 @@ class DeviceStatusActivity : Activity() {
                 Kind.CPU -> { box(6f,6f,18f,18f); box(9f,9f,15f,15f,0f); for(x in 8..16 step 4) { line(x.toFloat(),3f,x.toFloat(),6f); line(x.toFloat(),18f,x.toFloat(),21f); line(3f,x.toFloat(),6f,x.toFloat()); line(18f,x.toFloat(),21f,x.toFloat()) } }
                 Kind.GPU -> { box(3f,6f,21f,18f,1f); circle(10f,12f,4f); circle(10f,12f,1f); line(17f,9f,17f,15f); line(2f,4f,2f,20f); line(8f,18f,8f,21f); line(15f,18f,15f,21f) }
                 Kind.REMOTE -> { box(7f,2f,17f,22f,3f); circle(12f,8f,2.6f); circle(12f,8f,.8f); line(10f,14f,14f,14f); line(10f,17f,14f,17f) }
+                Kind.SEARCH -> { circle(10f,10f,6f); line(14.5f,14.5f,21f,21f) }
+                Kind.LINK -> {
+                    canvas.save(); canvas.rotate(-45f,12f,12f)
+                    box(3f,8f,11f,16f,3f); box(13f,8f,21f,16f,3f); line(8f,12f,16f,12f)
+                    canvas.restore()
+                }
                 Kind.FAN -> { circle(12f,12f,9f); circle(12f,12f,2f); repeat(3) { index -> canvas.save(); canvas.rotate(index*120f,12f,12f); rect.set(11f,4f,15f,10f); canvas.drawOval(rect,paint); canvas.restore() } }
             }
             canvas.restore()

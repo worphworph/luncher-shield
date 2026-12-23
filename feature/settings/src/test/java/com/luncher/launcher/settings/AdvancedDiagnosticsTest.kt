@@ -106,4 +106,27 @@ class AdvancedDiagnosticsTest {
         assertEquals(20L*1024,item.lost!!)
         assertNull(AdvancedDiagnostics.parseAccounting("unavailable"))
     }
+    @Test fun vpnStateUsesLiveConnectedNetworkNotLocalAppVisibility() {
+        val ethernet="NetworkAgentInfo{ ni{[type: ETHERNET[], state: CONNECTED/CONNECTED]} network{100} nc{[ Transports: ETHERNET Capabilities: INTERNET ]} }"
+        val split="NetworkAgentInfo{ ni{[type: VPN[], state: CONNECTED/CONNECTED, reason: agentConnect, extra: (none), failover: false, available: true, roaming: false]} network{104} nc{[ Transports: ETHERNET|VPN Capabilities: INTERNET&VALIDATED Uid: 10517 OwnerUid: 10535 RequestorUid: -1 RequestorPackageName: null]} }"
+        val current="Current Networks:\n  $ethernet\n  $split\nNetwork Requests:\n"
+        assertEquals(DeviceVpnStatus.State.SPLIT,DeviceVpnStatus.parse(current))
+        assertEquals(DeviceVpnStatus.State.ACTIVE,DeviceVpnStatus.parse(current.replace("Uid: 10517 ","")))
+        assertEquals(DeviceVpnStatus.State.INACTIVE,DeviceVpnStatus.parse("Current Networks:\n$ethernet\nNetwork Requests:\n$split"))
+        assertNull(DeviceVpnStatus.parse("Historical log:\n$split"))
+        assertEquals("not visible",DeviceVpnStatus.label(null as DeviceVpnStatus.State?,"Not visible"))
+        assertEquals("active · Split",DeviceVpnStatus.label(DeviceVpnStatus.State.SPLIT,"Not visible"))
+    }
+    @Test fun vpnCountsExplicitUidRangesAcrossInstalledPackageNames() {
+        val line="NetworkAgentInfo{ ni{[state: CONNECTED/CONNECTED]} nc{[ Transports: VPN Uids: <{10517-10518, 10520-10520}> OwnerUid: 10535 ]} }"
+        val observation=DeviceVpnStatus.inspect("Current Networks:\n$line\nNetwork Requests:")!!
+        val apps=listOf(DeviceVpnStatus.Installed("one",10517,true),DeviceVpnStatus.Installed("shared",10517,true),
+            DeviceVpnStatus.Installed("two",10518,true),DeviceVpnStatus.Installed("outside",10519,true),DeviceVpnStatus.Installed("owner",10535,true))
+        assertEquals(3,DeviceVpnStatus.count(observation,apps,true))
+        assertNull(DeviceVpnStatus.count(observation,apps,false))
+        assertEquals("Split (3)",DeviceVpnStatus.label(observation,"Not visible",apps,true))
+        assertEquals(listOf(10517..10517,10520..10522),DeviceVpnStatus.parseRanges("Uids: <[10517, 10520-10522]> OwnerUid: 10535"))
+        assertNull(DeviceVpnStatus.parseRanges("OwnerUid: 10535"))
+        assertNull(DeviceVpnStatus.parseRanges("Uids: <{10517, invalid}>"))
+    }
 }

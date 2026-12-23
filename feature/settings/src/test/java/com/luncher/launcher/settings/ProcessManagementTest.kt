@@ -38,4 +38,13 @@ class ProcessManagementTest {
         assertEquals(listOf("appB","appA","system","bridge"),ProcessManagement.actionableFirst(sorted) { it.startsWith("app") })
         assertEquals(setOf("appB"),ProcessManagement.eligibleSelection(setOf("appA","appB"),setOf("appB","newApp")))
     }
+    @Test fun moveTargetsOnlyMountedPrivateVolumes() {
+        val uuid="0a7e6449-9e19-499e-8e8f-0948d5f03850"
+        val volumes=DeviceMove.mountedPrivateVolumes("private mounted null\nprivate:8,3 mounted $uuid\npublic:8,1 mounted 38E5-C1B4\nprivate:8,4 unmounted 00112233-4455-6677-8899-aabbccddeeff")
+        assertEquals(setOf("internal",uuid),volumes)
+        assertTrue(DeviceMove.allowedTarget(uuid,volumes,"internal"))
+        assertFalse(DeviceMove.allowedTarget("38E5-C1B4",volumes,"internal"))
+        assertFalse(DeviceMove.allowedTarget(uuid,volumes,uuid))
+        assertEquals(uuid,DeviceMove.volumeFromPmPath("package:/mnt/expand/$uuid/app/com.example/base.apk"))
+    }
 }

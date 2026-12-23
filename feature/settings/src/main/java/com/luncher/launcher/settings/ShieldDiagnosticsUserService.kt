@@ -45,6 +45,11 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
                 a.kernelUsed?.let { putLong("kernelUsed",it) }
                 a.lost?.let { putLong("lostRam",it) }
             }
+            result.vpn?.let { vpn ->
+                putString("vpn",vpn.state.name)
+                vpn.ranges?.let { ranges -> putIntArray("vpnRanges",ranges.flatMap { listOf(it.first,it.last) }.toIntArray()) }
+                putIntArray("vpnOwners",vpn.owners.toIntArray())
+            }
             (readVendorBattery() ?: ShieldRemoteBattery.read(packageContext))?.let { putInt("remoteBattery",it) }
         }
     }
@@ -77,6 +82,33 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
         return runFixed(listOf("/system/bin/am","force-stop","--user","current",name))!=null
     }
 
+    /** Fixed Android PackageManager move action. Android owns the migration, not our process. */
+    override fun movePackage(packageName:String?,target:String?):Bundle {
+        fun result(status:String,location:String?=null)=Bundle().apply { putString("status",status); location?.let { putString("location",it) } }
+        val name=packageName ?: return result("rejected")
+        val destination=target ?: return result("rejected")
+        if(!isOwner() || !ProcessManagement.validPackage(name,ownerPackage)) return result("rejected")
+        val installed=runFixed(listOf("/system/bin/pm","list","packages","-3","-e","--user","current")) ?: return result("rejected")
+        if(installed.lineSequence().none { it.trim()=="package:"+name }) return result("rejected")
+        val input=runFixed(listOf("/system/bin/settings","get","secure","default_input_method"))?.trim()?.substringBefore('/')
+        val home=runFixed(listOf("/system/bin/cmd","package","resolve-activity","--brief","-a","android.intent.action.MAIN","-c","android.intent.category.HOME"))
+            ?.lineSequence()?.lastOrNull { '/' in it }?.substringBefore('/')
+        if(input==null || home==null || !ProcessManagement.playbackState(true,true,name,ownerPackage,input,null,name==home).eligible) return result("protected")
+        val volumes=runFixed(listOf("/system/bin/sm","list-volumes","all"))?.let(DeviceMove::mountedPrivateVolumes) ?: return result("rejected")
+        fun location()=DeviceMove.volumeFromPmPath(runFixed(listOf("/system/bin/pm","path",name)))
+        val before=location() ?: return result("rejected")
+        if(!DeviceMove.allowedTarget(destination,volumes,before)) return result("rejected",before)
+        // pm waits for Android's move status. If interrupted/timeout, Android may still finish;
+        // readback is authoritative, and an unconfirmed operation is never reported as failure/success.
+        val output=runFixed(listOf("/system/bin/pm","move-package",name,destination),timeoutSeconds=180,acceptFailure=true)
+        val after=location()
+        return when {
+            after==destination -> result("moved",after)
+            output?.lineSequence()?.any { it.trim().startsWith("Failure") }==true -> result("failed",after)
+            else -> result("unconfirmed",after)
+        }
+    }
+
     override fun destroy() {
         // Shizuku itself invokes the reserved destroy transaction when unbinding.
         if(Binder.getCallingUid()==ownerUid || Binder.getCallingUid()==2000) exitProcess(0)
@@ -98,7 +130,7 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
         finally { runCatching { process.destroy() }; task.cancel(true) }
     }
 
-    private fun runFixed(argv:List<String>):String? {
+    private fun runFixed(argv:List<String>,timeoutSeconds:Long=6,acceptFailure:Boolean=false):String? {
         val process=diagnosticOrNull("Shizuku fixed action") { ProcessBuilder(argv).redirectErrorStream(true).start() } ?: return null
         val task=FutureTask<String?> {
             process.inputStream.bufferedReader().use { reader ->
@@ -110,11 +142,11 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
                     if(output.length+count>256*1024) return@FutureTask null
                     output.append(buffer,0,count)
                 }
-                if(process.waitFor()==0) output.toString() else null
+                if(process.waitFor()==0 || acceptFailure) output.toString() else null
             }
         }
         Thread(task,"shield-selected-action").apply { isDaemon=true; start() }
-        return try { task.get(6,TimeUnit.SECONDS) }
+        return try { task.get(timeoutSeconds,TimeUnit.SECONDS) }
         catch(_:InterruptedException) { Thread.currentThread().interrupt(); null }
         catch(error:Exception) { reportDiagnosticFailure("Shizuku selected action",error); null }
         finally { runCatching { process.destroy() }; task.cancel(true) }

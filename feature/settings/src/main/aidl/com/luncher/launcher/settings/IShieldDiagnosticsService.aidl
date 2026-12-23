@@ -5,5 +5,6 @@ interface IShieldDiagnosticsService {
     Bundle readDiagnostics(boolean includeCpu) = 1;
     boolean forceStopPackage(String packageName) = 2;
     Bundle readInventory() = 3;
+    Bundle movePackage(String packageName, String target) = 4;
     void destroy() = 16777114;
 }

@@ -68,6 +68,7 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
     fun read(includeCpu:Boolean=false):AdvancedDiagnostics.Result?=call { decode(it.readDiagnostics(includeCpu)) }
     fun inventory():List<DeviceInventory.Package>?=call { decodeInventory(it.readInventory()) }
     fun forceStop(packageName:String):Boolean?=call { it.forceStopPackage(packageName) }
+    fun movePackage(packageName:String,target:String):Bundle?=call { it.movePackage(packageName,target) }
 
     private fun <T> call(action:(IShieldDiagnosticsService)->T):T? {
         if(status()!=Status.AUTHORIZED || Thread.currentThread().isInterrupted) return null
@@ -95,7 +96,7 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
         val service=AtomicReference<IShieldDiagnosticsService?>()
         private var bound=false // main-thread only
         private val args=Shizuku.UserServiceArgs(ComponentName(appContext.packageName,ShieldDiagnosticsUserService::class.java.name))
-            .daemon(false).processNameSuffix("shield_diagnostics").tag("shield-diagnostics").version(2)
+            .daemon(false).processNameSuffix("shield_diagnostics").tag("shield-diagnostics").version(3)
 
         fun bind() { main.post {
             if(closed.get() || status()!=Status.AUTHORIZED) { ready.countDown(); return@post }
@@ -170,7 +171,12 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
             val accounting=AdvancedDiagnostics.MemoryAccounting(amount("freeRam"),amount("usedRam"),amount("cachedPss"),amount("cachedKernel"),amount("kernelUsed"),amount("lostRam"))
                 .takeIf { it.free!=null || it.used!=null || it.lost!=null }
             val remote=if(bundle.containsKey("remoteBattery")) bundle.getInt("remoteBattery").takeIf { it in 0..100 } else null
-            return AdvancedDiagnostics.Result(true,true,temps,rows,cached,true,samples,accounting,remote)
+            val vpn=bundle.getString("vpn")?.let { value -> DeviceVpnStatus.State.entries.firstOrNull { it.name==value } }?.let { state ->
+                val raw=bundle.getIntArray("vpnRanges")
+                val ranges=if(raw!=null && raw.size%2==0 && raw.size<=8192 && raw.indices.step(2).all { raw[it]>=0 && raw[it+1]>=raw[it] }) raw.indices.step(2).map { raw[it]..raw[it+1] } else null
+                DeviceVpnStatus.Observation(state,ranges,bundle.getIntArray("vpnOwners")?.filter { it>=0 }?.toSet().orEmpty())
+            }
+            return AdvancedDiagnostics.Result(true,true,temps,rows,cached,true,samples,accounting,remote,vpn)
         }
     }
 }

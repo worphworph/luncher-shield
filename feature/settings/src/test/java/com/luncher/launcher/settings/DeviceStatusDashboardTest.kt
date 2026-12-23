@@ -102,4 +102,43 @@ class DeviceStatusDashboardTest {
         assertEquals(12,layout.rows)
         assertEquals(2,DeviceChartViewport.legendLayout(600,264,88,28,2).rows)
     }
+    @Test fun tabSwitchReusesTheSamePanelViewRatherThanRebuilding() {
+        val controller=Robolectric.buildActivity(DeviceStatusActivity::class.java).create()
+        val activity=controller.get()
+        val root=activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as LinearLayout
+        val nav=root.getChildAt(1) as LinearLayout
+        val scroll=root.getChildAt(3) as ScrollView
+        val apps=scroll.getChildAt(0)
+        nav.getChildAt(1).performClick()
+        val ram=scroll.getChildAt(0)
+        nav.getChildAt(2).performClick()
+        val usb=scroll.getChildAt(0)
+        nav.getChildAt(0).performClick()
+        org.junit.Assert.assertSame(apps,scroll.getChildAt(0))
+        nav.getChildAt(1).performClick()
+        org.junit.Assert.assertSame(ram,scroll.getChildAt(0))
+        nav.getChildAt(2).performClick()
+        org.junit.Assert.assertSame(usb,scroll.getChildAt(0))
+        controller.destroy()
+    }
+    @Test fun shizukuPreferenceDefaultsOnAndPersistsWithoutServerAction() {
+        val context=RuntimeEnvironment.getApplication()
+        val store=context.getSharedPreferences("device_diagnostics",android.content.Context.MODE_PRIVATE)
+        store.edit().clear().commit()
+        try {
+            assertTrue(DeviceShizukuPreference(context).enabled)
+            DeviceShizukuPreference(context).enabled=false
+            assertTrue(!DeviceShizukuPreference(context).enabled)
+            DeviceShizukuPreference(context).enabled=true
+            assertTrue(DeviceShizukuPreference(context).enabled)
+        } finally { store.edit().clear().commit() }
+    }
+    @Test fun globalSearchJoinsOnlyExactPackageAndDoesNotDuplicateAmbiguousProcesses() {
+        val known=setOf("com.example.app","com.other")
+        assertEquals("com.example.app",DeviceGlobalSearch.appFor("com.example.app:worker",listOf(),known))
+        assertEquals("com.example.app",DeviceGlobalSearch.appFor("other-process",listOf("com.example.app:worker"),known))
+        org.junit.Assert.assertNull(DeviceGlobalSearch.appFor("native",listOf("com.example.app:worker","com.other"),known))
+        org.junit.Assert.assertNull(DeviceGlobalSearch.appFor("com.example.application",listOf(),known))
+        assertTrue(DeviceGlobalSearch.matches("  WORKER ",listOf("com.example.app:worker")))
+    }
 }
