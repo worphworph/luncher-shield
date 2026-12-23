@@ -166,14 +166,14 @@ class DeviceStatusActivity : Activity() {
             )?.filter { it.isFinite() && it > 0 && it < 150 }?.maxOrNull()
         }.getOrNull() else null
         val thermal=thermalStatus + if(cpuTemperature==null) " · °C unavailable" else " · CPU "+String.format(Locale.ROOT,"%.1f °C",cpuTemperature)
-        val remote=if(Build.VERSION.SDK_INT>=31) InputDevice.getDeviceIds().mapNotNull { id ->
+        val remote=if(Build.VERSION.SDK_INT>=31) InputDevice.getDeviceIds().asSequence().mapNotNull { id ->
             runCatching {
                 val device=InputDevice.getDevice(id) ?: return@runCatching null
                 val battery=device.batteryState
                 if (!device.isExternal || !battery.isPresent || !battery.capacity.isFinite()) null
                 else device.name+" · "+(battery.capacity*100).toInt()+"%"
             }.getOrNull()
-        }.takeIf { it.isNotEmpty() }?.joinToString("\n") ?: "Not reported by device"
+        }.toList().takeIf { it.isNotEmpty() }?.joinToString("\n") ?: "Not reported by device"
         else "Not exposed by Android 11's public input API"
         return Snapshot(System.currentTimeMillis(),memory.totalMem,memory.availMem,pss,disks.distinctBy { it.id },thermal,remote,SystemClock.elapsedRealtime())
     }
