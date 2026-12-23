@@ -4,24 +4,64 @@ import org.junit.Test
 import org.junit.Assert.*
 
 class AdaptivePaletteTest {
-    @Test fun `Nimbus baseline preserves neutral black rather than choosing a colored accent`() {
-        val sample=IntArray(200*112){0xff000000.toInt()}
-        assertEquals(0xff727272.toInt(),nimbusAccent(sample,200,112))
-        for(y in 55..70) for(x in 185..195) sample[y*200+x]=0xff2c903e.toInt()
-        val color=nimbusAccent(sample,200,112)!!
-        assertEquals(color ushr 16 and 255,color ushr 8 and 255)
-        assertEquals(color ushr 8 and 255,color and 255)
+    private fun rgb(r:Int,g:Int,b:Int)=0xff000000.toInt() or (r shl 16) or (g shl 8) or b
+    private fun stripe(vararg bands:Pair<Int,Int>):IntArray =
+        bands.flatMap { (count,color) -> List(count){color} }.toIntArray()
+    private fun assertNear(expected:Int,actual:Int?,tolerance:Int=2) {
+        assertNotNull(actual)
+        for(shift in intArrayOf(16,8,0)) {
+            assertTrue("expected ${expected.toUInt().toString(16)}, got ${actual!!.toUInt().toString(16)}",
+                kotlin.math.abs((expected ushr shift and 255)-(actual ushr shift and 255))<=tolerance)
+        }
     }
-    @Test fun `Nimbus baseline samples chromatic red and yellow and ignores wholly transparent image`() {
-        val red=nimbusAccent(IntArray(200*112){0xffd00000.toInt()},200,112)!!
-        val yellow=nimbusAccent(IntArray(200*112){0xffd0d000.toInt()},200,112)!!
-        assertTrue((red ushr 16 and 255) > (red ushr 8 and 255)+100)
-        assertTrue((yellow ushr 16 and 255) > (yellow and 255)+100)
-        assertTrue((yellow ushr 8 and 255) > (yellow and 255)+100)
-        assertNull(nimbusAccent(IntArray(200*112),200,112))
+
+    @Test fun `unblurred red area defeats narrow blue RGB bins on TizenTube-like sample`() {
+        val sample=stripe(524 to rgb(112,45,48),335 to rgb(28,36,66),141 to rgb(20,20,20))
+        assertNear(0xffa64347.toInt(),artworkAccent(sample,100,10))
     }
+
+    @Test fun `cactus-like image below fifteen percent chromatic support is light gray`() {
+        val sample=stripe(850 to rgb(0,0,0),65 to rgb(240,240,240),85 to rgb(30,145,60))
+        assertEquals(NEUTRAL_ARTWORK_ACCENT,artworkAccent(sample,100,10))
+        assertEquals(NEUTRAL_ARTWORK_ACCENT,artworkAccent(IntArray(1000){rgb(8,0,8)},100,10))
+        assertEquals(NEUTRAL_ARTWORK_ACCENT,artworkAccent(IntArray(1000){rgb(110,108,112)},100,10))
+        assertEquals(NEUTRAL_ARTWORK_ACCENT,artworkAccent(IntArray(1000){rgb(255,255,255)},100,10))
+        assertEquals(NEUTRAL_ARTWORK_ACCENT,artworkAccent(IntArray(1000){rgb(0,0,0)},100,10))
+        assertNull(artworkAccent(IntArray(1000),100,10))
+    }
+
+    @Test fun `bulbs and collage retain meaningful visible hues despite neutral majority`() {
+        val bulbs=stripe(615 to rgb(20,20,20),196 to rgb(100,54,34),189 to rgb(30,45,80))
+        assertNear(0xffa65a38.toInt(),artworkAccent(bulbs,100,10))
+        val collage=stripe(571 to rgb(20,20,20),287 to rgb(110,72,54),142 to rgb(20,130,50))
+        assertNear(0xffa66d52.toInt(),artworkAccent(collage,100,10))
+    }
+
+    @Test fun `chromatic cutoff is measured by weighted area not a forced neutral majority`() {
+        val black=rgb(0,0,0);val red=rgb(200,0,0)
+        assertEquals(NEUTRAL_ARTWORK_ACCENT,artworkAccent(stripe(86 to black,14 to red),100,1))
+        assertEquals(red,artworkAccent(stripe(85 to black,15 to red),100,1))
+        assertEquals(red,artworkAccent(stripe(75 to rgb(8,0,8),25 to red),100,1))
+    }
+
+    @Test fun `visible deep red retains hue and value floor without additive saturation`() {
+        for(value in intArrayOf(32,40,55)) {
+            val sample=stripe(200 to rgb(0,0,0),800 to rgb(value,0,0))
+            assertEquals(rgb(166,0,0),artworkAccent(sample,100,10))
+        }
+        assertEquals(rgb(200,0,0),artworkAccent(stripe(200 to rgb(0,0,0),800 to rgb(200,0,0)),100,10))
+        assertEquals(rgb(225,160,0),artworkAccent(stripe(675 to rgb(225,160,0),325 to rgb(20,10,200)),100,10))
+    }
+
+    @Test fun `circular hue window joins reds across zero and ties prefer lowest center`() {
+        val aroundRed=stripe(30 to rgb(200,0,30),30 to rgb(200,30,0),40 to rgb(0,0,200))
+        assertEquals(rgb(200,15,15),artworkAccent(aroundRed,100,1))
+        val tie=stripe(50 to rgb(200,0,0),50 to rgb(0,0,200))
+        assertEquals(rgb(200,0,0),artworkAccent(tie,100,1))
+    }
+
     @Test fun `neutral palettes make neutral menu surfaces and selection`() {
-        val gray=0xff727272.toInt()
+        val gray=NEUTRAL_ARTWORK_ACCENT
         val roles=adaptiveColorRoles(ThemeAppearance(),gray)
         assertEquals(gray,roles.homeAccent)
         for(color in listOf(roles.surface,roles.inverseSurface,adaptiveMenuSurface(gray,0xff202124.toInt()))) {
@@ -60,7 +100,7 @@ class AdaptivePaletteTest {
     @Test fun `red black image never invents purple at any red coverage`() {
         for(columns in intArrayOf(10,50,100,150,190)) {
             val pixels=IntArray(200*112){ index -> if(index%200<columns) 0xffff0000.toInt() else 0xff000000.toInt() }
-            val result=nimbusAccent(pixels,200,112)!!
+            val result=artworkAccent(pixels,200,112)!!
             assertEquals(result ushr 8 and 255,result and 255)
             assertTrue((result ushr 16 and 255)>=(result and 255))
         }

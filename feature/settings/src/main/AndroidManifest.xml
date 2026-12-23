@@ -2,10 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Shizuku itself is only loaded on API 26+, provider disabled on older releases.
+         Keep the existing Luncher minSdk for devices that never use this optional integration. -->
+    <uses-sdk tools:overrideLibrary="rikka.shizuku.api,rikka.shizuku.provider,rikka.shizuku.aidl,rikka.shizuku.shared" />
+
     <!-- Package visibility (API 30+): SharePictureActivity must see every home app to tell
          whether Luncher is the default one; else Android hides the stock launcher from it, and
          Luncher alone seems the default. -->
     <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.nvidia.shieldtech.accessoryui" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
@@ -31,12 +37,19 @@
     <!-- As the app declares it, so the JVM tests, which have no app manifest, follow a
          right-to-left language as the app does. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Optional developer-granted read-only diagnostic access, never requested automatically. -->
     <uses-permission android:name="android.permission.DUMP" tools:ignore="ProtectedPermissions" />
     <!-- Android 10/11: optional one-shot read of a connected SHIELD remote battery. -->
     <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 
     <application android:supportsRtl="true">
+        <provider android:name=".LuncherShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:exported="true"
+            android:multiprocess="false"
+            android:enabled="@bool/luncher_shizuku_supported"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <activity android:name=".DeviceStatusActivity" android:exported="false"
             android:theme="@style/Theme.Luncher.Settings.FullScreen" />
 

@@ -6,7 +6,8 @@ import com.luncher.domain.appearance.ThemeAppearance
 import com.luncher.domain.appearance.adaptiveColorRoles
 import com.luncher.domain.appearance.colorRoles
 import com.luncher.domain.appearance.mixThemeColor
-import com.luncher.domain.appearance.nimbusAccent
+import com.luncher.domain.appearance.artworkAccent
+import com.luncher.domain.appearance.NEUTRAL_ARTWORK_ACCENT
 import com.luncher.domain.pictures.Fit
 import com.luncher.domain.pictures.Framing
 import com.luncher.domain.pictures.PictureId
@@ -17,7 +18,7 @@ import com.luncher.domain.pictures.PictureStyle
 object AdaptiveTheme {
     private fun prefs(c:Context) = c.applicationContext.getSharedPreferences("adaptive_wallpaper_theme", Context.MODE_PRIVATE)
     enum class Source { WALLPAPER, TILE }
-    private fun key(id:PictureId) = "palette.nimbus.v3."+id.value
+    private fun key(id:PictureId) = "palette.artwork.v4."+id.value
     private var generation:Long = 0
     /** Framed art in two different roles must not share a palette just because its original is identical. */
     fun pictureKey(source:Source,id:PictureId,width:Int,height:Int,style:PictureStyle):PictureId {
@@ -63,7 +64,7 @@ object AdaptiveTheme {
     fun refreshActive(context:Context) {
         generation++
         active = if (enabled) {
-            picture?.let { cached(context,it) } ?: if(pictureVisible) 0xff727272.toInt() else null
+            picture?.let { cached(context,it) } ?: if(pictureVisible) NEUTRAL_ARTWORK_ACCENT else null
         } else null
     }
     fun hasPalette(context:Context,id:PictureId) = prefs(context).contains(key(id))
@@ -111,7 +112,7 @@ object AdaptiveTheme {
             if (stopped()) return false
             val data = IntArray(sample.width*sample.height)
             sample.getPixels(data,0,sample.width,0,0,sample.width,sample.height)
-            nimbusAccent(data,sample.width,sample.height) ?: 0 // No visible pixels, unlike valid gray.
+            artworkAccent(data,sample.width,sample.height) ?: 0 // No visible pixels, unlike valid gray.
         } finally { sample.recycle() }
         if (stopped()) return false
         failed.remove(id)
@@ -139,7 +140,7 @@ object AdaptiveTheme {
         pictureVisible=visibleArt
         // A visible image whose source failed is not the same as a screen with no image. Keep
         // neutral while unavailable, never substitute an unrelated manual purple or previous hue.
-        val target = id?.let { cached(context,it) } ?: if(visibleArt) 0xff727272.toInt() else null
+        val target = id?.let { cached(context,it) } ?: if(visibleArt) NEUTRAL_ARTWORK_ACCENT else null
         if (active == target) return null
         return Transition(active ?: manual,target ?: manual,target,source,request,id)
     }

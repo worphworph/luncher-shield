@@ -14,7 +14,7 @@ import org.robolectric.RuntimeEnvironment
 @RunWith(RobolectricTestRunner::class)
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
 class AdaptiveThemeCacheTest {
-    @Test fun `a Nimbus wallpaper palette is persisted and not rendered a second time`() {
+    @Test fun `an unblurred artwork palette is persisted and not rendered a second time`() {
         val c=RuntimeEnvironment.getApplication()
         val id=PictureId("adaptive-cache-test")
         var renders=0
@@ -75,7 +75,7 @@ class AdaptiveThemeCacheTest {
     @Test fun `source defaults to wallpaper and ignores prior algorithm cache`() {
         val c=RuntimeEnvironment.getApplication()
         val p=c.getSharedPreferences("adaptive_wallpaper_theme",android.content.Context.MODE_PRIVATE)
-        p.edit().remove("source").putInt("palette.v1.old-palette",Color.GREEN).putInt("palette.nimbus.v2.old-palette",Color.MAGENTA).commit()
+        p.edit().remove("source").putInt("palette.v1.old-palette",Color.GREEN).putInt("palette.nimbus.v2.old-palette",Color.MAGENTA).putInt("palette.nimbus.v3.old-palette",Color.MAGENTA).commit()
         val id=PictureId("old-palette")
         assertEquals(AdaptiveTheme.Source.WALLPAPER,AdaptiveTheme.source(c))
         assertFalse(AdaptiveTheme.hasPalette(c,id))

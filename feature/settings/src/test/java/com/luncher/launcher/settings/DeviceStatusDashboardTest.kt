@@ -33,7 +33,7 @@ class DeviceStatusDashboardTest {
             val navigation=root.getChildAt(1) as LinearLayout
             val scroll=root.getChildAt(3) as ScrollView
             val entries=(0 until navigation.childCount).map { navigation.getChildAt(it) as ListEntry }
-            assertEquals(listOf("Overview","RAM & sensors","App storage","Manage processes","Refresh"),
+            assertEquals(listOf("Overview","RAM & sensors","App storage","Apps & processes","Refresh"),
                 entries.map { (it.getChildAt(0) as TextView).text.toString() })
             val expectedRadius=21*activity.resources.displayMetrics.density
             assertEquals(expectedRadius,(root.background as GradientDrawable).cornerRadius,.5f)

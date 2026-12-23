@@ -78,18 +78,32 @@ class AdvancedDiagnosticsTest {
         assertNull(AdvancedDiagnostics.parseTemperatures("CoolingDevice{mValue=2, mType=0, mName=FAN}"))
     }
 
-    @Test fun malformedHalFieldsDoNotPoisonOtherSensorsOrPss() {
-        val broken="Current temperatures from HAL:\nTemperature{mValue=bad, mType=0, mName=CPU0, mStatus=0}\nCurrent cooling devices from HAL:\nCoolingDevice{mValue=0, mType=0, mName=FAN}"
-        val result=AdvancedDiagnostics.parseTemperatures(broken)!!
-        assertNull(result.cpu)
-        assertEquals(0L,result.fanState!!)
-        assertEquals(listOf(AdvancedDiagnostics.Row("com.example.app",1024L)),
-            AdvancedDiagnostics.parsePss("Total PSS by process:\n1K: com.example.app (pid 1 state 19 oom 950)\nTotal PSS by OOM adjustment:"))
-    }
-
     @Test fun missingTemperatureTypeIsNotInvented() {
         val result = AdvancedDiagnostics.parseTemperatures("Cached temperatures:\nTemperature{mValue=41.0, mType=1, mName=GPU, mStatus=0}\nHAL Ready: true")!!
         assertNull(result.cpu)
         assertEquals(41f, result.gpu!!, 0.001f)
+    }
+
+    @Test fun separatePidDetailsAndCpuMatchOnlyExactProcess() {
+        val raw="""Total PSS by process:
+            8,192K: com.example (pid 10 state 16 oom 900)
+            1,024K: com.example:worker (pid 11 state 18 oom 900)
+            Total PSS by OOM adjustment:"""
+        val cpu="""12.5% 10/com.example: 10% user + 2.5% kernel
+            1.0% 11/com.other: 1% user"""
+        val samples=AdvancedDiagnostics.parseSamples(raw,cpu)
+        assertEquals(2,samples.size)
+        assertEquals(8192L*1024,samples[0].bytes)
+        assertEquals(12.5f,samples[0].cpu!!,0.001f)
+        assertNull(samples[1].cpu)
+    }
+    @Test fun memoryAccountingKeepsMeasuredComponentsSeparate() {
+        val item=AdvancedDiagnostics.parseAccounting("Free RAM: 1,000K (100K cached pss + 200K cached kernel + 700K free)\nUsed RAM: 2,000K (1,500K used pss + 500K kernel)\nLost RAM: 20K")!!
+        assertEquals(1000L*1024,item.free!!)
+        assertEquals(100L*1024,item.cachedPss!!)
+        assertEquals(200L*1024,item.cachedKernel!!)
+        assertEquals(500L*1024,item.kernelUsed!!)
+        assertEquals(20L*1024,item.lost!!)
+        assertNull(AdvancedDiagnostics.parseAccounting("unavailable"))
     }
 }

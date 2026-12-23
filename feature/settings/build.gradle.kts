@@ -7,11 +7,14 @@ plugins {
 
 android {
     namespace = "com.luncher.launcher.settings"
+    buildFeatures { aidl = true }
 }
 
 dependencies {
     api(project(":domain"))
     implementation(project(":ui"))
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
 
     testImplementation(testFixtures(project(":domain")))
     testImplementation(testFixtures(project(":ui")))

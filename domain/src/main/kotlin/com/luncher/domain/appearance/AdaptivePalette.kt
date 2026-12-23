@@ -1,115 +1,88 @@
 package com.luncher.domain.appearance
 
+import kotlin.math.ceil
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
 import kotlin.math.floor
 
+/** Neutral artwork has a deliberate light gray accent, not a manual/previous color. */
+const val NEUTRAL_ARTWORK_ACCENT: Int = -2697514 // #FFD6D6D6
+
 /**
- * Nimbus-style baseline for comparison: work on a bounded RGB thumbnail (long edge <= 200),
- * normalize brightness/contrast, blur only the sample, then choose the most frequent RGB bin.
- * Separable box filters approximate a Gaussian and area resampling keeps this independent
- * of Pillow/Kodi. No full-resolution image or blurred wallpaper is created or retained.
+ * Measure the dominant visible hue in the whole, unblurred image thumbnail (maximum 200px
+ * on either side). Soft chroma weights reject near-black and near-gray casts, but do not
+ * erase visible dark reds. Require 15% effective chromatic area before choosing a hue.
+ *
+ * Each pixel contributes its weight and weighted RGB to all integer-degree centers within
+ * 22.5 degrees of its real hue. Circular difference arrays evaluate all 360 overlapping
+ * 45-degree windows in O(pixel count + 360), including those crossing red at 0 degrees.
+ * Select the highest weight (lowest center breaks ties), preserve its weighted representative
+ * RGB hue and saturation, and only raise brightness to the minimum HSV value .65.
  */
-fun nimbusAccent(pixels:IntArray,width:Int,height:Int):Int? {
+fun artworkAccent(pixels:IntArray,width:Int,height:Int):Int? {
     require(width in 1..200 && height in 1..200 && pixels.size==width*height)
-    if(pixels.none { it ushr 24 >= 128 }) return null
-    fun rgb(r:Int,g:Int,b:Int)=0xff000000.toInt() or (r.coerceIn(0,255) shl 16) or (g.coerceIn(0,255) shl 8) or b.coerceIn(0,255)
-    fun red(p:Int)=p ushr 16 and 255
-    fun green(p:Int)=p ushr 8 and 255
-    fun blue(p:Int)=p and 255
-    fun gray(p:Int)=.299*red(p)+.587*green(p)+.114*blue(p)
-    fun colorTransform(p:Int,center:Double,amount:Double)=rgb(
-        (center+(red(p)-center)*amount).roundToInt(),
-        (center+(green(p)-center)*amount).roundToInt(),
-        (center+(blue(p)-center)*amount).roundToInt())
-    // Transparent icon areas are black in the comparison (as RGB conversion of transparent art).
-    var a=IntArray(pixels.size) { if(pixels[it] ushr 24 >= 128) pixels[it] or 0xff000000.toInt() else 0xff000000.toInt() }
-    var scratch=IntArray(a.size)
-    var mr=0.0; var mg=0.0; var mb=0.0
-    var qr=0.0; var qg=0.0; var qb=0.0
-    for(p in a) {
-        val r=red(p).toDouble(); val g=green(p).toDouble(); val b=blue(p).toDouble()
-        mr+=r;mg+=g;mb+=b;qr+=r*r;qg+=g*g;qb+=b*b
+    if(pixels.none { (it ushr 24) >= 128 }) return null
+    fun smooth(low:Double,high:Double,x:Int):Double {
+        val t=((x-low)/(high-low)).coerceIn(0.0,1.0)
+        return t*t*(3-2*t)
     }
-    val size=a.size.toDouble()
-    mr/=size;mg/=size;mb/=size
-    val contrast=(sqrt(.241*(qr/size-mr*mr).coerceAtLeast(0.0)+.691*(qg/size-mg*mg).coerceAtLeast(0.0)+.068*(qb/size-mb*mb).coerceAtLeast(0.0))/100).coerceAtMost(1.0)
-    val brightness=(mr+mg+mb)/765
-    if(brightness>.7) {
-        val reduction=1-(brightness-.7)*.5
-        for(i in a.indices) a[i]=colorTransform(a[i],0.0,reduction)
+    val weights=DoubleArray(361)
+    val reds=DoubleArray(361)
+    val greens=DoubleArray(361)
+    val blues=DoubleArray(361)
+    var total=0.0
+    fun range(lo:Int,hi:Int,w:Double,r:Int,g:Int,b:Int) {
+        if(lo>hi) return
+        val end=hi+1
+        weights[lo]+=w;weights[end]-=w
+        reds[lo]+=r*w;reds[end]-=r*w
+        greens[lo]+=g*w;greens[end]-=g*w
+        blues[lo]+=b*w;blues[end]-=b*w
     }
-    for(i in a.indices) a[i]=colorTransform(a[i],gray(a[i]),1.2+.08*(1-contrast))
+    for(pixel in pixels) {
+        // Transparent padding contributes neutral area, not a fabricated color.
+        if((pixel ushr 24)<128) continue
+        val r=pixel ushr 16 and 255
+        val g=pixel ushr 8 and 255
+        val b=pixel and 255
+        val peak=maxOf(r,g,b)
+        val chroma=peak-minOf(r,g,b)
+        val w=smooth(16.0,40.0,peak)*smooth(8.0,28.0,chroma)
+        if(w<=0.0 || chroma==0) continue
+        total+=w
+        val sector=when(peak) {
+            r -> (g-b).toDouble()/chroma
+            g -> 2+(b-r).toDouble()/chroma
+            else -> 4+(r-g).toDouble()/chroma
+        }
+        val hue=((sector+6)%6)*60
+        val lo=ceil(hue-22.5).toInt()
+        val hi=floor(hue+22.5).toInt()
+        when {
+            lo<0 -> { range(lo+360,359,w,r,g,b);range(0,hi,w,r,g,b) }
+            hi>=360 -> { range(lo,359,w,r,g,b);range(0,hi-360,w,r,g,b) }
+            else -> range(lo,hi,w,r,g,b)
+        }
+    }
+    if(total/pixels.size < .15) return NEUTRAL_ARTWORK_ACCENT
 
-    // O(width*height) clamped edge box blur in each direction; three boxes approximate each Gaussian.
-    fun box(radius:Int,horizontal:Boolean) {
-        if(radius==0) return
-        val lines=if(horizontal)height else width
-        val length=if(horizontal)width else height
-        val divisor=2*radius+1
-        for(line in 0 until lines) {
-            fun index(col:Int)=if(horizontal) line*width+col.coerceIn(0,length-1) else col.coerceIn(0,length-1)*width+line
-            var r=0;var g=0;var b=0
-            for(k in -radius..radius) { val p=a[index(k)]; r+=red(p);g+=green(p);b+=blue(p) }
-            for(col in 0 until length) {
-                scratch[index(col)]=rgb((r+divisor/2)/divisor,(g+divisor/2)/divisor,(b+divisor/2)/divisor)
-                val out=a[index(col-radius)];val next=a[index(col+radius+1)]
-                r+=red(next)-red(out);g+=green(next)-green(out);b+=blue(next)-blue(out)
-            }
-        }
-        val old=a;a=scratch;scratch=old
+    var bestWeight=0.0;var bestR=0.0;var bestG=0.0;var bestB=0.0
+    var w=0.0;var r=0.0;var g=0.0;var b=0.0
+    for(center in 0 until 360) {
+        w+=weights[center];r+=reds[center];g+=greens[center];b+=blues[center]
+        // Account for floating-point summation noise when genuinely equal windows tie.
+        if(w>bestWeight+1e-9) { bestWeight=w;bestR=r;bestG=g;bestB=b }
     }
-    for(sigma in intArrayOf(10,20,30)) {
-        val ideal=sqrt(4.0*sigma*sigma+1)
-        var lower=floor(ideal).toInt()
-        if(lower%2==0) lower--
-        val upper=lower+2
-        val lowCount=((12.0*sigma*sigma-3.0*lower*lower-12.0*lower-9.0)/(-4.0*lower-4)).roundToInt().coerceIn(0,3)
-        for(i in 0..2) {
-            val radius=((if(i<lowCount)lower else upper)-1)/2
-            box(radius,true);box(radius,false)
-        }
-        if(contrast>.5 && width>2 && height>2) {
-            a.copyInto(scratch)
-            val amount=.15*contrast
-            for(y in 1 until height-1) for(x in 1 until width-1) {
-                val index=y*width+x;val p=a[index]
-                var r=9*red(p);var g=9*green(p);var b=9*blue(p)
-                for(dy in -1..1) for(dx in -1..1) if(dx!=0||dy!=0) {
-                    val n=a[(y+dy)*width+x+dx];r-=red(n);g-=green(n);b-=blue(n)
-                }
-                scratch[index]=mixThemeColor(p,rgb(r,g,b),amount.toFloat())
-            }
-            val old=a;a=scratch;scratch=old
-        }
-    }
-    val meanGray=a.sumOf { gray(it) }/size
-    for(i in a.indices) {
-        val adjusted=colorTransform(a[i],meanGray,1.04+.04*(1-contrast))
-        a[i]=colorTransform(adjusted,gray(adjusted),1.5*(1.05+.15*(1-contrast)))
-    }
-
-    // Reduce to 50 x 50 via area averaging where downsampling, then quantize in 10-level RGB bins.
-    // Insertion order breaks equal-frequency ties consistently with raster encounter order.
-    val bins=LinkedHashMap<Int,Int>()
-    for(y in 0 until 50) for(x in 0 until 50) {
-        val x0=x*width/50; val x1=((x+1)*width/50).coerceAtLeast(x0+1).coerceAtMost(width)
-        val y0=y*height/50; val y1=((y+1)*height/50).coerceAtLeast(y0+1).coerceAtMost(height)
-        var r=0;var g=0;var b=0;var count=0
-        for(yy in y0 until y1) for(xx in x0 until x1) {
-            val p=a[yy*width+xx];r+=red(p);g+=green(p);b+=blue(p);count++
-        }
-        val key=rgb(r/count/10*10,g/count/10*10,b/count/10*10)
-        bins[key]=(bins[key]?:0)+1
-    }
-    val dominant=bins.maxByOrNull { it.value }?.key ?: return null
-    val peak=maxOf(red(dominant),green(dominant),blue(dominant))
-    if(peak/255.0>=.65) return dominant
-    val target=(peak/255.0+.45).coerceAtMost(1.0)*255
-    if(peak==0) return rgb(target.toInt(),target.toInt(),target.toInt())
-    val scale=target/peak
-    return rgb((red(dominant)*scale).toInt(),(green(dominant)*scale).toInt(),(blue(dominant)*scale).toInt())
+    if(bestWeight<=0.0) return NEUTRAL_ARTWORK_ACCENT
+    val avgR=bestR/bestWeight
+    val avgG=bestG/bestWeight
+    val avgB=bestB/bestWeight
+    val peak=maxOf(avgR,avgG,avgB)
+    if(peak<=0.0) return NEUTRAL_ARTWORK_ACCENT
+    // Uniform channel scaling preserves hue and saturation; no additive value boost.
+    val scale=maxOf(1.0,(.65*255)/peak)
+    fun channel(value:Double)=(value*scale).roundToInt().coerceIn(0,255)
+    return 0xff000000.toInt() or (channel(avgR) shl 16) or (channel(avgG) shl 8) or channel(avgB)
 }
 
 /** Linear channel interpolation shared by all visual components during a wallpaper transition. */

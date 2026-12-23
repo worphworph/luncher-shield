@@ -10,23 +10,38 @@ import java.util.concurrent.TimeoutException
 internal object AdvancedDiagnostics {
     const val permission = "android.permission.DUMP"
     data class Row(val process: String, val bytes: Long)
+    data class ProcessSample(val pid:Int,val name:String,val bytes:Long,val state:Int?,val oom:Int?,val cpu:Float?=null)
+    data class MemoryAccounting(val free:Long?,val used:Long?,val cachedPss:Long?,val cachedKernel:Long?,val kernelUsed:Long?,val lost:Long?)
     data class Temperatures(val cpu: Float?, val gpu: Float?, val fanState: Long? = null)
-    data class Result(val granted: Boolean, val usageAccess: Boolean, val temperatures: Temperatures?, val processes: List<Row>?, val cachedPackages:Set<String> = emptySet())
-    private enum class Service(val nameInSystem: String) { MEMORY("meminfo"), THERMAL("thermalservice") }
+    data class Result(val granted: Boolean, val usageAccess: Boolean, val temperatures: Temperatures?, val processes: List<Row>?, val cachedPackages:Set<String> = emptySet(), val viaShizuku:Boolean=false, val samples:List<ProcessSample> = emptyList(), val accounting:MemoryAccounting?=null, val remoteBattery:Int?=null)
+    private enum class Service(val nameInSystem: String) { MEMORY("meminfo"), THERMAL("thermalservice"), CPU("cpuinfo") }
     // Compile each simple pattern lazily, so even a device-specific ICU rejection cannot poison
     // this class or make unrelated sensor / process pages fail.
     private val pssLine by lazy { diagnosticOrNull("PSS pattern") { Regex("""^\s*([0-9,]+)K:\s+(.+?)\s+\(pid\s+\d+\b.*$""") } }
     private val packageProcess by lazy { diagnosticOrNull("process name pattern") { Regex("""[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+:[A-Za-z0-9_.-]+""") } }
     private val stateLine by lazy { diagnosticOrNull("cached state pattern") { Regex("""\bstate\s+(-?\d+)\s+oom\s+(-?\d+)\b""") } }
 
-    fun read(context: Context, usageAccess: Boolean): Result {
+    fun read(context: Context, usageAccess: Boolean, includeCpu:Boolean=false): Result {
         val granted = diagnosticOrNull("DUMP permission") { context.checkPermission(permission, android.os.Process.myPid(), android.os.Process.myUid()) == PackageManager.PERMISSION_GRANTED } == true
         if (!granted) return Result(false, usageAccess, null, null)
+        return readPermitted(usageAccess,false,includeCpu)
+    }
+
+    /** Called only from the authenticated ADB-shell UserService. */
+    fun readViaShell(includeCpu:Boolean=false):Result {
+        if(android.os.Process.myUid()!=2000) return Result(false,false,null,null)
+        return readPermitted(true,true,includeCpu)
+    }
+
+    private fun readPermitted(usageAccess:Boolean,viaShizuku:Boolean,includeCpu:Boolean):Result {
         val temperatures = diagnosticOrNull("thermal sensor read") { dump(Service.THERMAL)?.let(::parseTemperatures) }
         val memory = if (usageAccess && !Thread.currentThread().isInterrupted) diagnosticOrNull("process dump") { dump(Service.MEMORY) } else null
         val pss=memory?.let { diagnosticOrNull("PSS parse") { parsePss(it) } }
         val cached=memory?.let { diagnosticOrNull("cached state parse") { parseCachedPackages(it) } }.orEmpty()
-        return Result(true, usageAccess, temperatures, pss, cached)
+        val cpu=if(includeCpu && memory!=null && !Thread.currentThread().isInterrupted) diagnosticOrNull("CPU snapshot") { dump(Service.CPU) } else null
+        val samples=memory?.let { diagnosticOrNull("process detail parse") { parseSamples(it,cpu) } }.orEmpty()
+        val accounting=memory?.let { diagnosticOrNull("RAM accounting parse") { parseAccounting(it) } }
+        return Result(true, usageAccess, temperatures, pss, cached,viaShizuku,samples,accounting)
     }
 
     // Only these two fixed commands may run. The OS has its own 5-second dump timeout;
@@ -85,6 +100,45 @@ internal object AdvancedDiagnostics {
             if (Long.MAX_VALUE - previous >= bytes) rows[group] = previous + bytes
         }
         return rows.map { Row(it.key, it.value) }.sortedByDescending { it.bytes }.takeIf { it.isNotEmpty() }
+    }
+
+    /** Preserve individual process identities; match CPU only by both pid and process name. */
+    fun parseSamples(output:String,cpuOutput:String?=null):List<ProcessSample> {
+        val pattern=diagnosticOrNull("process detail pattern") { Regex("""^\s*([0-9,]+)K:\s+(.+?)\s+\(pid\s+(\d+)\b.*$""") } ?: return emptyList()
+        val states=stateLine
+        val cpuPattern=diagnosticOrNull("CPU sample pattern") { Regex("""^\s*([0-9.]+)%\s+(\d+)/(.+?):\s+.*$""") }
+        val cpu=cpuOutput?.lineSequence()?.mapNotNull { line ->
+            val match=cpuPattern?.matchEntire(line) ?: return@mapNotNull null
+            val value=match.groupValues[1].toFloatOrNull()?.takeIf { it.isFinite() && it>=0 } ?: return@mapNotNull null
+            val pid=match.groupValues[2].toIntOrNull() ?: return@mapNotNull null
+            (pid to match.groupValues[3]) to value
+        }?.toMap().orEmpty()
+        var inPss=false
+        val result=mutableListOf<ProcessSample>()
+        for(line in output.lineSequence()) {
+            if(!inPss) { if(line.trim()=="Total PSS by process:") inPss=true; continue }
+            if(line.trim().startsWith("Total ")) break
+            val match=pattern.matchEntire(line) ?: continue
+            val kb=match.groupValues[1].replace(",","").toLongOrNull()?.takeIf { it>0 && it<=Long.MAX_VALUE/1024 } ?: continue
+            val pid=match.groupValues[3].toIntOrNull()?.takeIf { it>0 } ?: continue
+            val name=match.groupValues[2]
+            val state=states?.find(line)
+            result+=ProcessSample(pid,name,kb*1024,state?.groupValues?.get(1)?.toIntOrNull(),state?.groupValues?.get(2)?.toIntOrNull(),cpu[pid to name])
+        }
+        return result.sortedByDescending { it.bytes }
+    }
+
+    fun parseAccounting(output:String):MemoryAccounting? {
+        fun kb(text:String?)=text?.replace(",","")?.trim()?.removeSuffix("K")?.trim()?.toLongOrNull()
+            ?.takeIf { it>=0 && it<=Long.MAX_VALUE/1024 }?.times(1024)
+        fun field(prefix:String)=output.lineSequence().map { it.trim() }.firstOrNull { it.startsWith(prefix) }?.substringAfter(':')?.trim()
+        val free=field("Free RAM:")
+        val used=field("Used RAM:")
+        val lost=field("Lost RAM:")
+        fun part(line:String?,before:String)=line?.substringAfter('(',"")?.substringBefore(before)?.substringAfterLast('+')?.let(::kb)
+        val result=MemoryAccounting(kb(free?.substringBefore('(')),kb(used?.substringBefore('(')),
+            part(free,"cached pss"),part(free,"cached kernel"),part(used,"kernel)"),kb(lost?.substringBefore('(')))
+        return result.takeIf { it.free!=null || it.used!=null || it.lost!=null }
     }
 
     /** Conservative report for Android 11: all observed package-name processes must be cached.
