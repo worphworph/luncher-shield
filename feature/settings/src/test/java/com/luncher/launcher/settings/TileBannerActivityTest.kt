@@ -861,6 +861,22 @@ class TileBannerActivityTest {
     }
 
     @Test
+    fun `icon size slider reaches 100 and 200 in exact five percent steps`() {
+        val icon = TileImage(null, useAppIcon = true, bareIconScale = 100)
+        graph(onTiles = mapOf(movies.launchable to AppCustomization(image = icon)))
+        val activity = start().get()
+        val slider = activity.window.decorView.findViewWithTag<android.widget.SeekBar>("icon_size_slider")
+        assertEquals(35, slider.max)
+        assertEquals(1, slider.keyProgressIncrement)
+        assertEquals(15, slider.progress)
+        slider.onKeyDown(android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+            android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(16, slider.progress)
+        activity.save()
+        assertEquals(105, stored?.bareIconScale)
+    }
+
+    @Test
     fun `dynamic calendar is available without any icon pack`() {
         graph()
         val activity = start().get()

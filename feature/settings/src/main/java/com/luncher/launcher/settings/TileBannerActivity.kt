@@ -184,16 +184,17 @@ class TileBannerActivity : Activity() {
         iconBackgroundButton = android.widget.Button(this).apply { setOnClickListener { chooseIconBackground() } }
         iconScaleLabel = TextView(this)
         iconScaleSlider = android.widget.SeekBar(this).apply {
-            max = 175
-            keyProgressIncrement = 5
+            max = 35
+            keyProgressIncrement = 1
+            tag = "icon_size_slider"
             isFocusable = true
             contentDescription = getString(R.string.settings_icon_scale_accessibility)
             setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: android.widget.SeekBar?, progress: Int, fromUser: Boolean) {
                     if (fromUser) {
                         val value = draft.value
-                        setDraft(if (value.iconBackgroundColor == null) value.copy(bareIconScale = (progress + 25).coerceIn(25, 200))
-                            else value.copy(iconScale = (progress + 25).coerceIn(25, 200)))
+                        setDraft(if (value.iconBackgroundColor == null) value.copy(bareIconScale = (25 + progress * 5).coerceIn(25, 200))
+                            else value.copy(iconScale = (25 + progress * 5).coerceIn(25, 200)))
                     }
                 }
                 override fun onStartTrackingTouch(bar: android.widget.SeekBar?) = Unit
@@ -444,8 +445,7 @@ class TileBannerActivity : Activity() {
         iconScaleLabel.visibility = View.VISIBLE
         iconScaleSlider.visibility = View.VISIBLE
         val scale = if (background == null) draft.value.bareIconScale else draft.value.iconScale
-        iconScaleSlider.max = 175
-        iconScaleSlider.progress = scale - 25
+        iconScaleSlider.progress = ((scale - 25 + 2) / 5).coerceIn(0, 35)
         iconScaleLabel.text = getString(if (background == null) R.string.settings_icon_bare_scale else R.string.settings_icon_scale, scale)
         val backgroundVisibility = if (background == null) View.GONE else View.VISIBLE
         backgroundOpacityLabel.visibility = backgroundVisibility
