@@ -738,6 +738,8 @@ class HomeActivity : Activity() {
                     typeface = com.luncher.launcher.ui.clockTypeface(style.font, style.weight)
                     setShadowLayer(density, 0f, density, if (style.foreground == Color.WHITE) Color.BLACK else Color.WHITE)
                 }
+                com.luncher.launcher.ui.PopupAppearance.applyRowSpacing(row, style)
+                com.luncher.launcher.ui.PopupAppearance.applyFonts(row, style)
                 return row
             }
         }

@@ -47,6 +47,7 @@ class SettingsActivity : Activity() {
     private var bannerListener: (() -> Unit)? = null
     private lateinit var panel: View
     private lateinit var entries: LinearLayout
+    private var rdFooter: RealDebridFooter? = null
     private val theme by lazy { ScreenTheme(graph.appearanceSettings) { styleMenu(it) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +57,7 @@ class SettingsActivity : Activity() {
         placeAsSheet(panel, graph.appearanceSettings.read().topBar)
         entries = findViewById(R.id.settings_entries)
         show(settingsMenu())
+        rdFooter = graph.realDebrid?.let { RealDebridFooter(this, it) }
         styleMenu(theme.roles)
         entries.getChildAt(0)?.requestFocus()
     }
@@ -63,10 +65,12 @@ class SettingsActivity : Activity() {
     override fun onStart() {
         super.onStart()
         theme.start()
+        rdFooter?.start()
     }
 
     override fun onStop() {
         super.onStop()
+        rdFooter?.stop()
         optimizing.stop()
         bannerListener?.let(graph.preparedTileImages::removeListener)
         bannerListener = null
@@ -75,7 +79,10 @@ class SettingsActivity : Activity() {
         theme.stop()
     }
 
-    private fun styleMenu(roles: ColorRoles) = panel.stylePanel(roles)
+    private fun styleMenu(roles: ColorRoles) {
+        panel.stylePanel(roles)
+        rdFooter?.style(roles)
+    }
 
     override fun onResume() {
         super.onResume()
@@ -97,6 +104,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.HideApps -> R.string.settings_hide_apps
         SettingsEntry.Appearance -> R.string.settings_appearance
         SettingsEntry.Vpn -> R.string.settings_vpn
+        SettingsEntry.Notifications -> R.string.settings_notification_filters
         SettingsEntry.Layouts -> R.string.settings_layouts
         SettingsEntry.Folders -> R.string.settings_create_folder
         SettingsEntry.OptimizeWallpapers -> R.string.settings_graphics_optimization
@@ -107,6 +115,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.HideApps -> UiR.drawable.icon_eye_off
         SettingsEntry.Appearance -> UiR.drawable.icon_palette
         SettingsEntry.Vpn -> UiR.drawable.icon_tv
+        SettingsEntry.Notifications -> UiR.drawable.icon_notification_envelope
         SettingsEntry.Layouts -> UiR.drawable.icon_folder
         SettingsEntry.Folders -> UiR.drawable.icon_folder
         SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_image
@@ -115,7 +124,7 @@ class SettingsActivity : Activity() {
 
     /** At the entry's end: a screen of Luncher's, or another app. */
     private fun end(entry: SettingsEntry): Int = when (entry) {
-        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_chevron
+        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.Notifications -> UiR.drawable.icon_chevron
         SettingsEntry.SystemSettings -> UiR.drawable.icon_open
     }
 
@@ -123,6 +132,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.HideApps -> openOwnPanel(Intent(this, HideAppsActivity::class.java))
         SettingsEntry.Appearance -> openOwnPanel(Intent(this, AppearanceActivity::class.java))
         SettingsEntry.Vpn -> chooseVpn()
+        SettingsEntry.Notifications -> NotificationFilterEditor.show(this)
         SettingsEntry.Layouts -> showLayouts()
         SettingsEntry.Folders -> showFolders()
         SettingsEntry.OptimizeWallpapers -> graphicsOptimization()

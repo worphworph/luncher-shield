@@ -28,6 +28,7 @@ import com.luncher.domain.wallpaper.Wallpaper
  * adapters, and tests with fakes; this module sees the ports only, never an adapter.
  */
 interface SettingsGraph {
+    val realDebrid: com.luncher.domain.accounts.RealDebridAccount? get() = null
     val iconPacks: com.luncher.domain.apps.IconPacks<Bitmap>? get() = null
     val wallpaperOptimizer: com.luncher.domain.pictures.WallpaperPreparation? get() = null
     val originalGraphicsFolder: com.luncher.domain.pictures.OriginalGraphicsFolder<Uri>? get() = null

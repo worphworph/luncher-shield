@@ -51,4 +51,38 @@
                 android:paddingBottom="@dimen/settings_zoom_room_vertical" />
         </com.luncher.launcher.ui.LookAheadScrollView>
     </com.luncher.launcher.ui.ScrollFrame>
+    <LinearLayout
+        android:id="@+id/settings_rd_footer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:orientation="vertical"
+        android:visibility="gone">
+        <View
+            android:id="@+id/settings_rd_separator"
+            android:layout_width="match_parent"
+            android:layout_height="1dp" />
+        <com.luncher.launcher.ui.ListEntry
+            android:id="@+id/settings_rd_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:orientation="vertical"
+            android:padding="12dp">
+            <com.luncher.launcher.ui.ThemedText
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_rd_title"
+                android:duplicateParentState="true"
+                android:textSize="@dimen/text_entry" />
+            <com.luncher.launcher.ui.ThemedText
+                android:id="@+id/settings_rd_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_rd_not_linked"
+                android:duplicateParentState="true"
+                android:textSize="14sp" />
+        </com.luncher.launcher.ui.ListEntry>
+    </LinearLayout>
 </LinearLayout>

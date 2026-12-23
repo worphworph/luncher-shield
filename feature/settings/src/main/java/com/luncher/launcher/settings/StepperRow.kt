@@ -38,6 +38,12 @@ internal class StepperRow(context: Context, attrs: AttributeSet?) : ListEntry(co
     private var fitWidth = -1
     private var fits = false
 
+    override fun onMenuMetricsChanged() {
+        super.onMenuMetricsChanged()
+        fitWidth = -1
+        widestValue = 0
+    }
+
     override fun measureContent(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val label = label
         val chip = chip

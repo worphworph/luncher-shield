@@ -24,6 +24,9 @@ sealed interface SettingsEntry {
     /** Prepare bounded, lossless wallpaper display copies. */
     data object OptimizeWallpapers : SettingsEntry
 
+    /** Choose which active Android notifications Luncher shows. */
+    data object Notifications : SettingsEntry
+
     /** Opens the device's own settings app. */
     data object SystemSettings : SettingsEntry
 }

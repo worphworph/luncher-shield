@@ -219,6 +219,8 @@ internal class IconSourcePicker(
                 image.setImageDrawable(null)
                 thumbnail(entry, image)
                 (row.getChildAt(1) as TextView).text = entry.label
+                PopupAppearance.applyRowSpacing(row, style)
+                PopupAppearance.applyFonts(row, style)
                 return row
             }
             fun filter(query: String) {

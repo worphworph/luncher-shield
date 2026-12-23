@@ -107,7 +107,10 @@ class AppearanceActivity : Activity() {
                 menus.findViewById<TextView>(R.id.settings_group_title).setText(R.string.settings_menu_appearance)
                 menus.findViewById<ImageView>(R.id.settings_group_icon).setImageResource(UiR.drawable.icon_palette)
                 menus.findViewById<ImageView>(R.id.settings_group_arrow).setImageResource(UiR.drawable.icon_chevron)
-                menus.setOnClickListener { FolderPopupStyle.edit(this) }
+                menus.setOnClickListener { FolderPopupStyle.edit(this) {
+                    window.styleScreen(theme.roles)
+                    show()
+                } }
                 options.addView(menus)
                 groupViews += menus
             }
@@ -120,8 +123,8 @@ class AppearanceActivity : Activity() {
 
         appearance = settings.read()
         preview.showWallpapers(graph.wallpaper, graph.pictureImages, graph.jobs)
-        show()
         window.styleScreen(theme.roles)
+        show()
         groups.first().header.requestFocus()
     }
 

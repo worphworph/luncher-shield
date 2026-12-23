@@ -1,6 +1,10 @@
 package com.luncher.launcher.home
 
 import android.app.Notification
+import android.content.SharedPreferences
+import android.content.pm.ApplicationInfo
+import com.luncher.domain.settings.notificationKind
+import com.luncher.launcher.ui.NotificationFilterPreferences
 import android.content.pm.PackageManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -20,6 +24,15 @@ class HomeNotificationListener : NotificationListenerService() {
         if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post { action() }
     }
 
+    private val filtersChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        onMain { HomeNotifications.changed(source) }
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        NotificationFilterPreferences.preferences(this).registerOnSharedPreferenceChangeListener(filtersChanged)
+    }
+
     override fun onListenerConnected() {
         super.onListenerConnected()
         onMain { HomeNotifications.connected(source) }
@@ -31,6 +44,7 @@ class HomeNotificationListener : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        NotificationFilterPreferences.preferences(this).unregisterOnSharedPreferenceChangeListener(filtersChanged)
         onMain { HomeNotifications.disconnected(source) }
         super.onDestroy()
     }
@@ -40,15 +54,22 @@ class HomeNotificationListener : NotificationListenerService() {
 
     @Suppress("DEPRECATION")
     private fun entries(): List<HomeNotification> = try {
-        activeNotifications.orEmpty()
-            .filter { showNotificationFlags(it.notification.flags) }
-            .sortedByDescending { it.postTime }.map { sbn ->
+        val filters = NotificationFilterPreferences.read(this)
+        activeNotifications.orEmpty().sortedByDescending { it.postTime }.mapNotNull { sbn ->
+            val flags = sbn.notification.flags
+            val ongoing = flags and Notification.FLAG_ONGOING_EVENT != 0
+            val foreground = flags and Notification.FLAG_FOREGROUND_SERVICE != 0
+            if (sbn.packageName in filters.blockedPackages ||
+                (!filters.showServiceStatus && !showNotificationFlags(flags)) ||
+                (!filters.showOngoing && ongoing)) return@mapNotNull null
+            val info = try { packageManager.getApplicationInfo(sbn.packageName, 0) }
+                catch (_: PackageManager.NameNotFoundException) { null }
+            val system = sbn.packageName == "android" || (info?.flags ?: 0) and
+                (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            val kind = notificationKind(sbn.notification.category, system)
+            if (!filters.allows(sbn.packageName, kind, ongoing, foreground)) return@mapNotNull null
             val extras = sbn.notification.extras
-            val app = try {
-                packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
-            } catch (_: PackageManager.NameNotFoundException) {
-                sbn.packageName
-            }
+            val app = info?.let { packageManager.getApplicationLabel(it).toString() } ?: sbn.packageName
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
             val body = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()

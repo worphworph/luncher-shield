@@ -29,6 +29,8 @@ object FolderPopupStyle {
         var radius = value.radius
         var font = value.font
         var weight = value.weight
+        var spacing = value.rowSpacingDp
+        var textScale = value.textScalePercent
         val density = activity.resources.displayMetrics.density
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -41,11 +43,14 @@ object FolderPopupStyle {
             minimumHeight = (48 * density).roundToInt()
         }
         panel.addView(sample, LinearLayout.LayoutParams(-1, -2))
+        val sampleSize = sample.textSize
         fun redraw() {
-            val current = com.luncher.launcher.ui.PopupAppearance.Values(Color.HSVToColor(hsv), opacity, font, weight, radius)
+            val current = com.luncher.launcher.ui.PopupAppearance.Values(Color.HSVToColor(hsv), opacity, font, weight, radius, spacing, textScale)
             sample.background = com.luncher.launcher.ui.roundRect(current.background, radius * density)
             sample.setTextColor(current.foreground)
             sample.typeface = clockTypeface(font, weight)
+            sample.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sampleSize * textScale / 100f)
+            sample.minimumHeight = ((48 + spacing) * density).roundToInt()
             sample.setShadowLayer(density, 0f, density, if (current.foreground == Color.WHITE) Color.BLACK else Color.WHITE)
         }
         val labels = intArrayOf(R.string.settings_accent_hue, R.string.settings_accent_saturation,
@@ -74,6 +79,32 @@ object FolderPopupStyle {
             })
             panel.addView(slider, LinearLayout.LayoutParams(-1, -2))
         }
+        fun sliderOption(title: Int, steps: Int, initial: Int, valueLabel: (Int) -> String, update: (Int) -> Unit) {
+            val label = TextView(activity)
+            panel.addView(label)
+            val slider = SeekBar(activity).apply {
+                max = steps
+                keyProgressIncrement = 1
+                progress = initial.coerceIn(0, steps)
+                isFocusable = true
+                contentDescription = activity.getString(title)
+            }
+            fun refreshLabel(n: Int) { label.text = activity.getString(title) + ": " + valueLabel(n) }
+            refreshLabel(slider.progress)
+            slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    if (fromUser) { update(progress); refreshLabel(progress); redraw() }
+                }
+            })
+            panel.addView(slider, LinearLayout.LayoutParams(-1, -2))
+        }
+        sliderOption(R.string.settings_menu_row_spacing, 16, (spacing + 16) / 2,
+            { n -> "${n * 2 - 16} dp" }, { n -> spacing = n * 2 - 16 })
+        sliderOption(R.string.settings_menu_text_size, 10, (textScale - 80) / 5,
+            { n -> "${80 + n * 5}%" }, { n -> textScale = 80 + n * 5 })
+
         fun choice(title: Int, options: IntArray, selected: Int, changed: (Int) -> Unit) {
             panel.addView(TextView(activity).apply { setText(title) })
             panel.addView(Spinner(activity).apply {
@@ -102,7 +133,7 @@ object FolderPopupStyle {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 com.luncher.launcher.ui.PopupAppearance.save(activity, com.luncher.launcher.ui.PopupAppearance.Values(
-                    Color.HSVToColor(hsv), opacity, font, weight, radius))
+                    Color.HSVToColor(hsv), opacity, font, weight, radius, spacing, textScale))
                 changed()
             }.show()
         redraw()

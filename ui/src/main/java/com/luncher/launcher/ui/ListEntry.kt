@@ -104,6 +104,10 @@ open class ListEntry @JvmOverloads constructor(context: Context, attrs: Attribut
     }
 
     override fun style(roles: ColorRoles) {
+        val menu = PopupAppearance.read(context)
+        val metricsChanged = PopupAppearance.applyRowSpacing(this, menu)
+        PopupAppearance.applyFonts(this, menu)
+        if (metricsChanged) onMenuMetricsChanged()
         if (roles == styled) return
         styled = roles
         val radius = corner
@@ -132,6 +136,12 @@ open class ListEntry @JvmOverloads constructor(context: Context, attrs: Attribut
         if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.EXACTLY || naturalHeight == 0) naturalHeight = measuredHeight
         val list = parent as? FittedRows ?: parent?.parent as? FittedRows ?: return
         if (list.rowHeight > 0) setMeasuredDimension(measuredWidth, maxOf(list.rowHeight, naturalHeight + list.rowExtra))
+    }
+
+    /** Allow specialized rows to discard text measurements after menu typography changes. */
+    protected open fun onMenuMetricsChanged() {
+        naturalHeight = 0
+        requestLayout()
     }
 
     /** Measures the entry as tall as its content needs; a subclass that places its content itself measures it here. */

@@ -44,9 +44,20 @@ class SettingsActivityTest {
 
     @Test
     fun `lists the system settings first`() {
-        assertEquals(listOf("System settings", "Appearance", "Hide apps", "Create folder tile", "Layouts", "Graphics optimization", "VPN shortcut"), start().titles().map { it.text.toString() })
+        assertEquals(listOf("System settings", "Appearance", "Hide apps", "Create folder tile", "Layouts", "Graphics optimization", "VPN shortcut", "Notifications"), start().titles().map { it.text.toString() })
     }
 
+    @Test
+    fun `real debrid footer is separate from the scrolling settings entries`() {
+        val activity = start()
+        val entries = activity.findViewById<LinearLayout>(R.id.settings_entries)
+        val footer = activity.findViewById<View>(R.id.settings_rd_footer)
+        val panel = activity.findViewById<LinearLayout>(R.id.settings_panel)
+        assertTrue(footer.parent === panel)
+        assertTrue(footer !== entries)
+        assertEquals(panel.childCount - 1, panel.indexOfChild(footer))
+    }
+    
     @Test
     fun `lists its entries equally far apart`() {
         val entries = start().entries()
@@ -69,7 +80,7 @@ class SettingsActivityTest {
         controller.configurationChange().visible()   // Robolectric shows the new window only when told
 
         val activity = controller.get()
-        assertEquals(listOf("System settings", "Appearance", "Hide apps", "Create folder tile", "Layouts", "Graphics optimization", "VPN shortcut"), activity.titles().map { it.text.toString() })
+        assertEquals(listOf("System settings", "Appearance", "Hide apps", "Create folder tile", "Layouts", "Graphics optimization", "VPN shortcut", "Notifications"), activity.titles().map { it.text.toString() })
         assertTrue(activity.entries().first().isFocused)
     }
 

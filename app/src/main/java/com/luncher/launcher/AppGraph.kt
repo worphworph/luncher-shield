@@ -78,6 +78,8 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
     override val vpnShortcut: VpnShortcut by lazy { PreferencesVpnShortcut(appContext) }
     override val vpnStatus: VpnStatus by lazy { AndroidVpnStatus(appContext) }
 
+    override val realDebrid: com.luncher.domain.accounts.RealDebridAccount by lazy { com.luncher.launcher.accounts.AndroidRealDebridAccount(appContext) }
+
     override val installedApps: InstalledApps by lazy { PackageManagerInstalledApps(appContext) }
 
     override val iconPacks: com.luncher.domain.apps.IconPacks<Bitmap> by lazy { com.luncher.launcher.apps.AndroidIconPacks(appContext) }

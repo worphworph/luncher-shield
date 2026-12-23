@@ -43,4 +43,5 @@ fun View.fitPanelToScreen() {
 fun Window.styleScreen(roles: ColorRoles) {
     setBackgroundDrawable(ColorDrawable(roles.screen))
     decorView.styleAll(roles)
+    PopupAppearance.applyFonts(decorView, PopupAppearance.read(context))
 }
