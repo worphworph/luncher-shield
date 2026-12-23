@@ -1,5 +1,8 @@
 package com.luncher.domain.apps
 
+/** Reserved non-package identifier for the launcher's own live calendar icon. */
+const val DYNAMIC_CALENDAR_ICON = "luncher:dynamic-calendar"
+
 /** Each installed pack is a separate, discoverable source; only resource names are indexed. */
 interface IconPacks<Image> {
     data class Pack(val packageName: String, val name: String)

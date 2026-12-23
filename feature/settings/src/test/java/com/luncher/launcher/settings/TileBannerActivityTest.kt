@@ -861,6 +861,19 @@ class TileBannerActivityTest {
     }
 
     @Test
+    fun `dynamic calendar is available without any icon pack`() {
+        graph()
+        val activity = start().get()
+        activity.ok("App icon")
+        val chooser = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView
+        assertEquals("Dynamic Calendar", chooser.adapter.getItem(3).toString())
+        chooser.performItemClick(chooser.getChildAt(3) ?: View(activity), 3, chooser.adapter.getItemId(3))
+        activity.save()
+        assertEquals(com.luncher.domain.apps.DYNAMIC_CALENDAR_ICON, stored?.iconPackage)
+        assertNull(stored?.iconDrawable)
+    }
+
+    @Test
     fun `app icon pack sources load only the selected catalog and save the resource`() {
         val loaded = mutableListOf<String>()
         val snapshots = mutableListOf<com.luncher.domain.apps.IconPacks.Saved>()
@@ -885,9 +898,9 @@ class TileBannerActivityTest {
         activity.ok("App icon")
         val chooser = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
         val sources = chooser.listView
-        assertEquals(6, sources.adapter.count)
+        assertEquals(7, sources.adapter.count)
         assertTrue(loaded.isEmpty())
-        sources.performItemClick(sources.getChildAt(5) ?: View(activity), 5, sources.adapter.getItemId(5))
+        sources.performItemClick(sources.getChildAt(6) ?: View(activity), 6, sources.adapter.getItemId(6))
         drawInTheBackground()
         assertEquals(listOf("pack.second"), loaded)
         val catalog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
@@ -902,8 +915,8 @@ class TileBannerActivityTest {
         val reopened = start().get()
         reopened.ok("App icon")
         val newSources = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView
-        assertEquals("Saved Icons (1)", newSources.adapter.getItem(3).toString())
-        newSources.performItemClick(newSources.getChildAt(3) ?: View(reopened), 3, newSources.adapter.getItemId(3))
+        assertEquals("Saved Icons (1)", newSources.adapter.getItem(4).toString())
+        newSources.performItemClick(newSources.getChildAt(4) ?: View(reopened), 4, newSources.adapter.getItemId(4))
         val saved = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().findViewById<android.widget.ListView>(android.R.id.list)
         assertEquals(1, saved.adapter.count)
         assertEquals(listOf("pack.second"), loaded)

@@ -17,6 +17,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.TextView
+import com.luncher.domain.apps.DYNAMIC_CALENDAR_ICON
 import com.luncher.domain.apps.IconPacks
 import com.luncher.domain.apps.LaunchableApp
 import com.luncher.domain.jobs.Jobs
@@ -52,6 +53,7 @@ internal class IconSourcePicker(
             Source(text(if (app.isFolder) R.string.settings_folder_square_icon else R.string.settings_icon_original)) { selected(null, null) },
             Source(text(R.string.settings_icons_installed)) { showApps(false) },
             Source(text(R.string.settings_icons_system)) { showApps(true) },
+            Source(text(R.string.settings_dynamic_calendar)) { selected(DYNAMIC_CALENDAR_ICON, null) },
         )
         val savedCount = packs?.savedIcons()?.size ?: 0
         if (packs != null) sources += Source(activity.getString(R.string.settings_saved_icons_count, savedCount)) { showSaved() }

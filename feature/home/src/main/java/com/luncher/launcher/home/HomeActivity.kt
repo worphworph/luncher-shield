@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -113,6 +116,14 @@ class HomeActivity : Activity() {
 
     // Hidden or shown in the settings, over the home screen, or hidden from a tile's menu: shown at
     // once. Not while moving an app, whose own save this is, with the tiles showing it already.
+    private val calendarDateChanged = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) = refreshDynamicCalendars()
+    }
+
+    private fun refreshDynamicCalendars() {
+        for (i in 0 until tiles.childCount) (tiles.getChildAt(i) as AppTileView).refreshDynamicCalendar()
+    }
+
     private val showArrangement: () -> Unit = { if (!move.active) refresh() }
 
     /** Apps installed, updated or removed while the user moves an app, read when the mode ends. */
@@ -222,11 +233,20 @@ class HomeActivity : Activity() {
         arrangements.addListener(showArrangement)
         customizations.addListener(showAppChanges)
         installedApps.addListener(showAppChanges)
+        val dateEvents = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(calendarDateChanged, dateEvents, Context.RECEIVER_NOT_EXPORTED)
+        else @Suppress("DEPRECATION") registerReceiver(calendarDateChanged, dateEvents)
         refresh()
+        refreshDynamicCalendars()
     }
 
     override fun onStop() {
         super.onStop()
+        unregisterReceiver(calendarDateChanged)
         // Leaving the home screen (another app, the screen off) closes the menu, or the rename
         // dialog, and ends moving.
         menu?.dismiss()

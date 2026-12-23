@@ -15,6 +15,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import com.luncher.domain.apps.AppImages
 import com.luncher.domain.apps.Banner
+import com.luncher.domain.apps.DYNAMIC_CALENDAR_ICON
 import com.luncher.domain.apps.HomeApp
 import com.luncher.launcher.platform.R
 import com.luncher.launcher.ui.color
@@ -60,6 +61,10 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
     override fun render(app: HomeApp, banner: Banner.Own, width: Int, height: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
+        if (banner is Banner.OtherIcon && banner.packageName == DYNAMIC_CALENDAR_ICON) {
+            drawDynamicCalendar(canvas, width, height)
+            return bitmap
+        }
         if (app.launchable.isFolder && banner !is Banner.OtherIcon) {
             if (banner == Banner.IconOnly) {
                 val folderIcon = context.getDrawable(UiR.drawable.icon_folder) ?: return bitmap

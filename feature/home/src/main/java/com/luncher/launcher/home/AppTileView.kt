@@ -246,6 +246,15 @@ internal class AppTileView(
      * The parts at [w] x [h] px: the picture as prepared for this size, read, with its look, else
      * the app's own image; none while the tile has no size.
      */
+    /** Called only on date/time changes or when returning to the home screen. */
+    fun refreshDynamicCalendar() {
+        if ((own as? Banner.OtherIcon)?.packageName != com.luncher.domain.apps.DYNAMIC_CALENDAR_ICON) return
+        if (width <= 0 || height <= 0) return
+        render(width, height)
+        invalidateOutline()
+        invalidate()
+    }
+
     private fun render(w: Int, h: Int) {
         val prepared = if (w > 0 && h > 0) picture?.let { tiles.read(app.launchable, it.drawing(TileSize(w, h), paints.bannerQuality)) } else null
         waitsForPicture = picture != null && prepared == null && tiles.preparing(app.launchable)

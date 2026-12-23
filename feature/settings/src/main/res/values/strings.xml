@@ -547,4 +547,5 @@
     <string name="settings_icon_bare_scale">Icon size: %1$d%%</string>
     <string name="settings_icon_background_opacity">Background transparency: %1$d%%</string>
     <string name="settings_icon_background_opacity_accessibility">Background transparency</string>
+    <string name="settings_dynamic_calendar">Dynamic Calendar</string>
 </resources>
