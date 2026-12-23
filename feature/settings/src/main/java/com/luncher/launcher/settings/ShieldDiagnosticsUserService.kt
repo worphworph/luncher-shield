@@ -45,7 +45,8 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
                 a.kernelUsed?.let { putLong("kernelUsed",it) }
                 a.lost?.let { putLong("lostRam",it) }
             }
-            ShieldRemoteBattery.read(packageContext)?.let { putInt("remoteBattery",it) }
+            val vendor=runFixed(listOf("/system/bin/dumpsys","activity","service","com.nvidia.shieldtech.accessoryui/.UiService"))
+            (ShieldAccessoryBattery.parse(vendor) ?: ShieldRemoteBattery.read(packageContext))?.let { putInt("remoteBattery",it) }
         }
     }
 

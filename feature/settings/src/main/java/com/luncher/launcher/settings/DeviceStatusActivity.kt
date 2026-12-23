@@ -33,6 +33,7 @@ import android.view.Gravity
 import android.view.InputDevice
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -46,8 +47,6 @@ import com.luncher.launcher.ui.roundRect
 import com.luncher.launcher.ui.stateColors
 import com.luncher.domain.appearance.adaptiveContrast
 import com.luncher.domain.appearance.adaptiveForeground
-import org.json.JSONArray
-import org.json.JSONObject
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
@@ -66,9 +65,13 @@ class DeviceStatusActivity : Activity() {
     private data class InventoryReport(val apps:List<AppSpace>,val access:Boolean,val complete:Boolean)
     private enum class AppSort { SIZE, RECENT, OLDEST, NAME }
     private enum class AppFilter { ALL, USER, SYSTEM, UNKNOWN }
-    private enum class Page { OVERVIEW, ADVANCED, STORAGE, PROCESSES }
+    private enum class Page { OVERVIEW, ADVANCED, STORAGE, PROCESSES, USB }
+    private enum class ProcessSort { RAM, CPU, NAME }
+    private var processSort=ProcessSort.RAM
+    private var restoreFocusTag:String?=null
+    private var overviewFocusTag:String?=null
     private sealed class PageRead {
-        data class Overview(val snapshot:Snapshot,val samples:List<JSONObject>):PageRead()
+        data class Overview(val snapshot:Snapshot,val advanced:AdvancedDiagnostics.Result?):PageRead()
         data class Advanced(val result:AdvancedDiagnostics.Result):PageRead()
         data class Storage(val report:InventoryReport):PageRead()
         data class Apps(val report:InventoryReport):PageRead()
@@ -85,22 +88,15 @@ class DeviceStatusActivity : Activity() {
     private lateinit var tabs:List<ListEntry>
     private var page=Page.OVERVIEW
     private var snapshot:Snapshot?=null
-    private var samples:List<JSONObject> = emptyList()
     private var advancedResult:AdvancedDiagnostics.Result?=null
     private var storageRows:List<AppSpace> = emptyList()
     private var managerRows:List<AppSpace> = emptyList()
     private var managerLoaded=false
     private var managerComplete=false
     private var storageComplete=false
-    private var ramMode=0 // Memory, sensors, history
-    private var storageMode=0 // Summary, all apps, volumes
     private var managerApps=true
-    private var appSort=AppSort.SIZE
-    private var appFilter=AppFilter.ALL
-    private var storagePage=0
-    private var volumePage=0
-    private var managerPage=0
-    private var processPage=0
+    private var appSort=AppSort.RECENT
+    private var appFilter=AppFilter.USER
     private var storageAccess=false
     private var storageLoaded=false
     private var processReport:ProcessReport?=null
@@ -116,7 +112,6 @@ class DeviceStatusActivity : Activity() {
     private val theme by lazy { ScreenTheme(graph.appearanceSettings) { render() } }
     private val menu get()=PopupAppearance.read(this)
     private val roles:ColorRoles get()=menu.roles(theme.roles)
-    private val history get()=getSharedPreferences("device_status_history",Context.MODE_PRIVATE)
     private val gap:Int get()=dp((12+menu.rowSpacingDp/4).coerceIn(8,16))
     private val actualRoot:Int get()=composite(menu.background,theme.roles.screen)
     private val actualCard:Int get()=composite(menu.raisedSurface,actualRoot)
@@ -131,17 +126,15 @@ class DeviceStatusActivity : Activity() {
             setPadding(dp(28),dp(14),dp(28),dp(14))
         }
         root.addView(label("Device Status",27f,rootText))
-        toolbar=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
+        toolbar=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.END }
         tabs=listOf(
             action("Overview") { select(Page.OVERVIEW) },
-            action("RAM & sensors") { select(Page.ADVANCED) },
-            action("App storage") { select(Page.STORAGE) },
-            action("Apps & processes") { select(Page.PROCESSES) },
             action("Refresh") { readPage() }
         )
         tabs.forEachIndexed { i,tab ->
             tab.id=View.generateViewId()
-            toolbar.addView(tab,LinearLayout.LayoutParams(0,-2,1f).apply { if(i>0) marginStart=gap })
+            tab.tag="toolbar-"+i
+            toolbar.addView(tab,LinearLayout.LayoutParams(dp(120),-2).apply { if(i>0) marginStart=gap })
         }
         root.addView(toolbar)
         subheading=label("",14f,rootText)
@@ -162,7 +155,7 @@ class DeviceStatusActivity : Activity() {
         }
         setContentView(root)
         render()
-        tabs.first().requestFocus()
+        tabs.last().requestFocus()
     }
 
     override fun onStart() {
@@ -197,21 +190,25 @@ class DeviceStatusActivity : Activity() {
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
-        if(page==Page.STORAGE && storageMode!=0) { storageMode=0; storagePage=0; render(); return }
-        if(page==Page.ADVANCED && ramMode!=0) { ramMode=0; render(); return }
-        if(page==Page.PROCESSES && !managerApps) { managerApps=true; processPage=0; if(managerLoaded) render() else readPage(); return }
-        if(page!=Page.OVERVIEW) {
-            select(Page.OVERVIEW)
-            tabs.first().requestFocus()
-        } else super.onBackPressed()
+        if(page!=Page.OVERVIEW) select(Page.OVERVIEW)
+        else super.onBackPressed()
+    }
+
+    private fun loadVisibleApps() {
+        if(managerLoaded) return
+        val installed=diagnosticOrNull("visible application names") { packageManager.getInstalledApplications(0) }.orEmpty()
+        managerRows=installed.map { app -> AppSpace(runCatching { app.loadLabel(packageManager).toString() }.getOrDefault(app.packageName),app.packageName,null,null,"—",null,null,(app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0,app.enabled,null) }
+        managerLoaded=true
     }
 
     private fun select(next:Page) {
         if(page==next) return
+        if(page==Page.OVERVIEW) overviewFocusTag=currentFocus?.tag as? String
+        restoreFocusTag=if(next==Page.OVERVIEW) overviewFocusTag else null
         page=next
+        if(next==Page.PROCESSES && managerApps) loadVisibleApps()
         scroll.scrollTo(0,0)
-        scroll.nextFocusUpId=tabs[next.ordinal].id
-        if(next==Page.OVERVIEW && snapshot!=null) {
+        if(next==Page.OVERVIEW && snapshot!=null || next==Page.ADVANCED && advancedResult!=null || next==Page.USB && snapshot!=null) {
             generation++
             task?.cancel(true)
             shizuku?.cancel()
@@ -222,7 +219,7 @@ class DeviceStatusActivity : Activity() {
         } else readPage()
     }
 
-    /** Only the selected page is read. Entering Overview never scans installed apps or dumps processes. */
+    /** Only the selected page is read. Overview captures one reusable RAM/sensors snapshot, without scanning installed apps. */
     private fun readPage() {
         val service=pool ?: return
         task?.cancel(true)
@@ -231,18 +228,15 @@ class DeviceStatusActivity : Activity() {
         val selected=page
         failure=false
         busy=true
-        if(selected==Page.ADVANCED) advancedResult=null
-        if(selected==Page.STORAGE && storageMode!=2) storageLoaded=false
-        if(selected==Page.PROCESSES) { if(managerApps) managerLoaded=false else processReport=null }
         val readingManagerApps=managerApps
-        val readingStorageMode=storageMode
         render()
         task=service.submit(Runnable {
             val value=runCatching {
                 when(selected) {
-                    Page.OVERVIEW -> collect().let { PageRead.Overview(it,if(!Thread.currentThread().isInterrupted) diagnosticOrNull("snapshot history") { record(it) }.orEmpty() else emptyList()) }
+                    Page.OVERVIEW -> PageRead.Overview(collect(),diagnosticOrNull("overview sensors") { readAdvanced() })
                     Page.ADVANCED -> PageRead.Advanced(readAdvanced())
-                    Page.STORAGE -> if(readingStorageMode==2) PageRead.Overview(collect(),samples) else PageRead.Storage(scanApps())
+                    Page.STORAGE -> PageRead.Storage(scanApps())
+                    Page.USB -> PageRead.Overview(collect(),null)
                     Page.PROCESSES -> if(readingManagerApps) PageRead.Apps(scanApps()) else PageRead.Processes(readProcessReport())
                 }
             }
@@ -253,7 +247,7 @@ class DeviceStatusActivity : Activity() {
                 busy=false
                 failure=value.isFailure
                 when(val loaded=value.getOrNull()) {
-                    is PageRead.Overview -> { snapshot=loaded.snapshot; samples=loaded.samples }
+                    is PageRead.Overview -> { snapshot=loaded.snapshot; if(selected==Page.OVERVIEW) advancedResult=loaded.advanced }
                     is PageRead.Advanced -> advancedResult=loaded.result
                     is PageRead.Storage -> { storageAccess=loaded.report.access; storageRows=loaded.report.apps; storageComplete=loaded.report.complete; storageLoaded=true }
                     is PageRead.Apps -> { managerRows=loaded.report.apps; managerComplete=loaded.report.complete; managerLoaded=true }
@@ -360,7 +354,7 @@ class DeviceStatusActivity : Activity() {
     }
 
     private fun onShizukuChanged() {
-        if(pool==null || page==Page.OVERVIEW) return
+        if(pool==null) return
         if(authorizationPending && shizuku?.status()==DeviceShizukuClient.Status.AUTHORIZED) {
             authorizationPending=false
             readPage()
@@ -435,28 +429,19 @@ class DeviceStatusActivity : Activity() {
     }
 
     /** History consists solely of the last 40 explicit openings/refreshes; no app activity or names saved. */
-    private fun record(s:Snapshot):List<JSONObject> {
-        val old=runCatching { JSONArray(history.getString("snapshots","[]")) }.getOrDefault(JSONArray())
-        val now=JSONObject().put("at",s.at)
-        if(s.ramTotal>0 && s.ramAvailable in 0L..s.ramTotal) now.put("ram",fraction(s.ramTotal,s.ramAvailable).toDouble())
-        val disks=JSONObject()
-        for(d in s.disks) if(d.total!=null && d.free!=null && d.total>0 && d.free in 0L..d.total) disks.put(d.id,fraction(d.total,d.free).toDouble())
-        now.put("disks",disks)
-        val list=(0 until old.length()).mapNotNull { old.optJSONObject(it) }.takeLast(39)+now
-        val array=JSONArray(); list.forEach { array.put(it) }
-        history.edit().putString("snapshots",array.toString()).apply()
-        return list
-    }
 
-    /** All visual values are from the current menu/profile; the only dimensions are layout metrics. */
+
     private fun render() {
         if(!::root.isInitialized) return
         val previousScroll=scroll.scrollY
+        val previousFocus=restoreFocusTag ?: (currentFocus?.tag as? String)
+        restoreFocusTag=null
         window.setBackgroundDrawable(ColorDrawable(theme.roles.screen))
         root.background=roundRect(actualRoot,menu.corner(this))
         (root.getChildAt(0) as TextView).setTextColor(rootText)
         tabs.forEachIndexed { index,tab ->
-            tab.isActivated=index==page.ordinal
+            tab.isActivated=false
+            tab.visibility=if(index==0 && page==Page.OVERVIEW) View.GONE else View.VISIBLE
             tab.style(roles)
             (tab.getChildAt(0) as TextView).setTextColor(stateColors(rootText,roles.inverseOnSurface))
         }
@@ -470,46 +455,71 @@ class DeviceStatusActivity : Activity() {
             else -> "App storage · Installed inventory and measured sizes"
         }
         dashboard.removeAllViews()
-        scroll.nextFocusUpId=tabs[page.ordinal].id
-        if(page!=Page.OVERVIEW) drawShizukuConnection()
+        scroll.nextFocusUpId=tabs.last().id
+        if(page!=Page.USB && (page!=Page.OVERVIEW || shizuku?.status()==DeviceShizukuClient.Status.NEED_PERMISSION)) drawShizukuConnection()
         when(page) {
-            Page.OVERVIEW -> snapshot?.let { drawOverview(it,samples) } ?: emptyCard(if(busy) "Reading RAM and volumes…" else "Select Refresh to read device status.")
+            Page.OVERVIEW -> snapshot?.let { drawOverview(it) } ?: emptyCard(if(busy) "Reading RAM and volumes…" else "Select Refresh to read device status.")
             Page.ADVANCED -> drawAdvancedSections()
             Page.STORAGE -> drawStorageSections()
             Page.PROCESSES -> drawManagerSections()
+            Page.USB -> drawUsb()
         }
         PopupAppearance.applyFonts(root,menu)
         // Keep position through an asynchronous read or theme change; changing tabs resets it.
         val renderedGeneration=generation
         val renderedPage=page
-        if(previousScroll>0) scroll.post { if(generation==renderedGeneration && page==renderedPage) scroll.scrollTo(0,previousScroll) }
+        scroll.post { if(generation==renderedGeneration && page==renderedPage) {
+            scroll.scrollTo(0,previousScroll)
+            val target=previousFocus?.let { root.findViewWithTag<View>(it) }?.takeIf { it.visibility==View.VISIBLE }
+            if(target!=null) target.requestFocus() else if(currentFocus==null || currentFocus==scroll || currentFocus==tabs.first()) dashboard.getFocusables(View.FOCUS_DOWN).firstOrNull { it!==scroll }?.requestFocus()
+        } }
     }
 
     /** Compact overview: only primary categories and a short device strip; details live in their tabs. */
-    private fun drawOverview(s:Snapshot, history:List<JSONObject>) {
-        val cards=mutableListOf<LinearLayout>()
-        cards+=resourceCard("RAM","Available",s.ramTotal.takeIf { it>0 },s.ramAvailable.takeIf { s.ramTotal>0 },
-            emptyList(),"Luncher PSS · "+(s.ownPss.takeIf { it>=0L }?.let(::bytes) ?: "Unavailable"),0,true)
-        for((index,disk) in s.disks.take(2).withIndex()) {
-            cards+=resourceCard(disk.name,"Free",disk.total,disk.free,emptyList(),null,
-                if(disk.id=="internal") 1 else 2+index.coerceAtLeast(1).minus(1)%3,true)
+    private fun drawOverview(s:Snapshot) {
+        val internal=s.disks.firstOrNull { it.id=="internal" }
+        val external=s.disks.filter { it.id!="internal" }
+        val usb=external.firstOrNull()
+        val cards=listOf(
+            resourceCard("Internal storage","Free",internal?.total,internal?.free,emptyList(),null,1,true),
+            resourceCard("RAM","Available",s.ramTotal.takeIf { it>0 },s.ramAvailable.takeIf { s.ramTotal>0 },emptyList(),null,0,true),
+            resourceCard("USB storage","Free",usb?.total,usb?.free,emptyList(),if(external.size>1) "+${external.size-1} more volumes" else null,2,true)
+        )
+        val destinations=listOf(Page.PROCESSES,Page.ADVANCED,Page.USB)
+        cards.forEachIndexed { index,card ->
+            card.tag="overview-resource-"+index
+            card.isFocusable=true
+            card.isFocusableInTouchMode=true
+            card.setOnClickListener {
+                if(index==0) { managerApps=true; appSort=AppSort.RECENT; appFilter=AppFilter.USER; select(Page.PROCESSES) } else select(destinations[index])
+            }
+            card.setOnFocusChangeListener { _,focused -> card.background=roundRect(if(focused) composite(alpha(cardText,.20f),actualCard) else actualCard,menu.corner(this)) }
+            card.minimumHeight=dp(144)
         }
-        val widthDp=resources.displayMetrics.widthPixels/resources.displayMetrics.density
-        val columns=if(widthDp>=850 && menu.textScalePercent<=120) 3 else 2
-        for(i in cards.indices step columns) grid(cards.subList(i,minOf(i+columns,cards.size)),columns)
-        full(card("Device").apply {
-            addView(label(Build.MODEL+" · Android "+Build.VERSION.RELEASE+" · Uptime "+(s.uptime/86_400_000)+"d "+(s.uptime/3_600_000%24)+"h",17f,cardText))
-            if(s.disks.size>2) addView(action("All volumes ("+s.disks.size+")",cardText) {
-                storageMode=2; select(Page.STORAGE)
-            })
+        grid(cards,3)
+        val result=advancedResult
+        fun temp(value:Float?)=value?.let { String.format(Locale.ROOT,"%.1f °C",it) } ?: "—"
+        full(card("Sensors").apply {
+            addView(label("CPU  "+temp(result?.temperatures?.cpu)+"     ·     GPU  "+temp(result?.temperatures?.gpu)+
+                "     ·     Remote battery  "+(result?.remoteBattery?.let { "$it%" } ?: "—")+
+                "     ·     Fan HAL  "+(result?.temperatures?.fanState?.toString() ?: "—"),17f,cardText))
         })
+        full(card(Build.MODEL+" · Android "+Build.VERSION.RELEASE).apply {
+            addView(label("On-demand diagnostics",13f,cardText))
+        })
+    }
+
+    private fun drawUsb() {
+        val external=snapshot?.disks.orEmpty().filter { it.id!="internal" }
+        if(external.isEmpty()) emptyCard("No USB volumes reported.")
+        else external.forEachIndexed { index,disk -> full(resourceCard(disk.name,"Free",disk.total,disk.free,emptyList(),null,2+index%3,true)) }
     }
 
     private fun grid(cards:List<LinearLayout>,columns:Int) {
         val row=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
             for(index in 0 until columns) addView(cards.getOrNull(index) ?: View(this@DeviceStatusActivity),
-                LinearLayout.LayoutParams(0,-2,1f).apply { if(index>0) marginStart=gap })
+                LinearLayout.LayoutParams(0,-1,1f).apply { if(index>0) marginStart=gap })
         }
         dashboard.addView(row,LinearLayout.LayoutParams(-1,-2).apply { topMargin=gap })
     }
@@ -564,35 +574,16 @@ class DeviceStatusActivity : Activity() {
         dashboard.addView(row)
     }
     private fun drawAdvancedSections() {
-        secondaryTabs(listOf("Memory","Sensors","History"),ramMode) { ramMode=it; scroll.scrollTo(0,0); render() }
-        if(ramMode==2) {
-            val s=snapshot
-            if(s==null) emptyCard("Open Overview first to collect a RAM snapshot.")
-            else full(resourceCard("RAM history","Available",s.ramTotal,s.ramAvailable,
-                samples.map { it.optDouble("ram").toFloat().takeIf(Float::isFinite) },"Last "+samples.size+" on-demand readings",0))
-            return
-        }
+        full(card("Applications and processes").apply {
+            addView(action("Running processes",cardText) { managerApps=false; select(Page.PROCESSES) }.apply { tag="ram-processes" })
+        })
         val result=advancedResult
-        if(result==null) { emptyCard(if(busy) "Reading temperatures and PSS…" else "Select Refresh for advanced diagnostics."); return }
-        if(ramMode==1) drawSensors(result) else drawAdvanced(result)
+        if(result==null) emptyCard(if(busy) "Reading PSS…" else "Select Refresh for advanced diagnostics.")
+        else drawAdvanced(result)
     }
-    private fun drawSensors(result:AdvancedDiagnostics.Result) {
-        fun temperature(value:Float?)=value?.let { String.format(Locale.ROOT,"%.1f °C",it) } ?: "Unavailable"
-        val cpu=card("CPU temperature").apply { addView(label(temperature(result.temperatures?.cpu),28f,cardText)) }
-        val gpu=card("GPU temperature").apply { addView(label(temperature(result.temperatures?.gpu),28f,cardText)) }
-        val fan=card("Fan cooling state").apply {
-            addView(label(result.temperatures?.fanState?.toString() ?: "Unavailable",25f,cardText))
-            addView(label("HAL state · Not RPM",13f,cardText))
-        }
-        val remote=card("SHIELD remote battery").apply {
-            addView(label(result.remoteBattery?.let { "$it% (last reported)" } ?: "Unavailable",24f,cardText))
-            if(result.remoteBattery==null) {
-                addView(label("System did not expose a percentage.",14f,cardText))
-                addView(action("SHIELD Accessories",cardText,::openAccessories))
-            }
-        }
-        pair(cpu,gpu); pair(fan,remote)
-    }
+
+
+
     private fun openAccessories() {
         val intent=packageManager.getLeanbackLaunchIntentForPackage("com.nvidia.shieldtech.accessoryui")
             ?: packageManager.getLaunchIntentForPackage("com.nvidia.shieldtech.accessoryui")
@@ -647,44 +638,21 @@ class DeviceStatusActivity : Activity() {
     }
 
     private fun drawStorageSections() {
-        secondaryTabs(listOf("Summary","All apps","Volumes"),storageMode) { index ->
-            storageMode=index; storagePage=0; scroll.scrollTo(0,0)
-            if(index==2 && snapshot==null || index!=2 && !storageLoaded) readPage() else render()
-        }
-        if(storageMode==2) {
-            val disks=snapshot?.disks
-            if(disks==null) { emptyCard("Select Refresh to read storage volumes."); return }
-            val count=maxOf(1,(disks.size+1)/2)
-            val current=volumePage.coerceIn(0,count-1)
-            for((index,disk) in disks.drop(current*2).take(2).withIndex()) full(resourceCard(disk.name,"Free",disk.total,disk.free,
-                emptyList(),null,if(disk.id=="internal") 1 else 2+index%3,true))
-            if(count>1) pager(current,count) { volumePage=it; render() }
-            return
-        }
         if(!storageLoaded) { emptyCard(if(busy) "Reading installed inventory and application sizes…" else "Select Refresh to read applications."); return }
-        if(storageMode==1) drawInventory(storageRows,storageComplete,false)
-        else drawApps(storageRows,storageAccess)
+        val measured=storageRows.filter { it.bytes!=null }
+        DeviceBreakdown.calculate(measured.map { DeviceBreakdown.Entry(it.name,it.bytes!!) })?.let { breakdown ->
+            full(breakdownCard("Application storage","Share of measured package storage",breakdown,"Measured "+measured.size+" packages · Code + data, not entire disk"))
+        }
+        if(!storageAccess) full(card("Storage access").apply { addView(action("Grant usage access",cardText,::openUsageAccess)) })
+        drawInventory(storageRows,storageComplete,false)
     }
 
-    private fun drawApps(apps:List<AppSpace>,allowed:Boolean) {
-        val measured=apps.filter { it.bytes!=null }
-        val breakdown=DeviceBreakdown.calculate(measured.map { DeviceBreakdown.Entry(it.name,it.bytes!!) })
-        if(breakdown!=null) {
-            full(breakdownCard("Application storage","Share of measured package storage",breakdown,
-                "Measured "+measured.size+" / "+apps.size+" packages · Code + data · Not total disk usage",
-                { storageMode=1; storagePage=0; render() }))
-        } else emptyCard("No package sizes available.")
-        full(card(if(storageComplete) "Installed applications" else "Visible applications (partial inventory)").apply {
-            addView(label(apps.size.toString()+" listed · "+measured.size+" measured",16f,cardText))
-            if(!allowed) addView(action("Grant usage access",cardText,::openUsageAccess))
-            addView(action("All apps ("+apps.size+")",cardText) { storageMode=1; storagePage=0; render() })
-        })
-    }
+
 
     private fun drawManagerSections() {
         secondaryTabs(listOf("Apps","Processes"),if(managerApps) 0 else 1) { index ->
-            managerApps=index==0; managerPage=0; processPage=0
-            if((managerApps && managerLoaded) || (!managerApps && processReport!=null)) render() else readPage()
+            managerApps=index==0; if(managerApps) loadVisibleApps(); scroll.scrollTo(0,0)
+            if(!managerApps && processReport!=null) render() else readPage()
         }
         if(managerApps) {
             if(managerLoaded) drawInventory(managerRows,managerComplete,true)
@@ -692,16 +660,9 @@ class DeviceStatusActivity : Activity() {
         } else drawProcesses(processReport)
     }
 
-    private fun listPageSize():Int {
-        val heightDp=resources.displayMetrics.heightPixels/resources.displayMetrics.density
-        val row=(48*menu.textScalePercent/100+menu.rowSpacingDp/2).coerceAtLeast(42)
-        return ((heightDp-260)/row).toInt().coerceIn(3,8)
-    }
-    private fun pager(index:Int,count:Int,change:(Int)->Unit) {
-        secondaryTabs(listOf("Previous","Page "+(index+1)+" / "+count,"Next"),1,"pager") {
-            if(it==0 && index>0) change(index-1) else if(it==2 && index+1<count) change(index+1)
-        }
-    }
+
+
+
 
     private fun drawInventory(rows:List<AppSpace>,complete:Boolean,manage:Boolean) {
         val filtered=rows.filter { when(appFilter) {
@@ -716,49 +677,79 @@ class DeviceStatusActivity : Activity() {
             AppSort.OLDEST -> filtered.sortedWith(compareBy<AppSpace> { it.lastUsed ?: Long.MAX_VALUE }.thenBy { it.name.lowercase(Locale.ROOT) })
             AppSort.NAME -> filtered.sortedBy { it.name.lowercase(Locale.ROOT) }
         }
-        val size=listPageSize()
-        val count=maxOf(1,(ordered.size+size-1)/size)
-        val index=(if(manage) managerPage else storagePage).coerceIn(0,count-1)
-        fun pageChange(next:Int) { if(manage) managerPage=next else storagePage=next; scroll.scrollTo(0,0); render() }
-        val heading=if(manage) "Manage apps and processes" else "Application storage details"
-        full(card(heading).apply {
+        val heading=if(manage) "Installed applications" else "Application storage details"
+        val left=card(heading).apply {
             addView(label((if(complete) "Installed " else "Visible (partial) ")+rows.size+" · "+rows.count { it.bytes!=null }+" measured · "+ordered.size+" filtered",14f,cardText))
             val controls=LinearLayout(this@DeviceStatusActivity).apply { orientation=LinearLayout.HORIZONTAL }
             controls.addView(action("Sort: "+appSort.name.lowercase(Locale.ROOT),cardText) {
-                appSort=AppSort.entries[(appSort.ordinal+1)%AppSort.entries.size]; pageChange(0)
-            },LinearLayout.LayoutParams(0,-2,1f))
+                appSort=AppSort.entries[(appSort.ordinal+1)%AppSort.entries.size]; restoreFocusTag="app-sort"; render()
+            }.apply { tag="app-sort" },LinearLayout.LayoutParams(0,-2,1f))
             controls.addView(action("Filter: "+appFilter.name.lowercase(Locale.ROOT),cardText) {
-                appFilter=AppFilter.entries[(appFilter.ordinal+1)%AppFilter.entries.size]; pageChange(0)
-            },LinearLayout.LayoutParams(0,-2,1f))
+                appFilter=AppFilter.entries[(appFilter.ordinal+1)%AppFilter.entries.size]; restoreFocusTag="app-filter"; render()
+            }.apply { tag="app-filter" },LinearLayout.LayoutParams(0,-2,1f))
             addView(controls)
-            val displayed=ordered.drop(index*size).take(size)
-            if(displayed.isEmpty()) addView(label("No applications in this category.",16f,cardText))
-            for(app in displayed) {
-                val sizeText=app.bytes?.let(::bytes) ?: "Size unavailable"
-                val type=when(app.system) { true->"System";false->"User";null->"Type unknown" }
-                val used=app.lastUsed?.let { DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it)) } ?: "not reported"
-                val row=action(app.name+" · "+sizeText,cardText) { showAppDetails(app) }
-                val title=row.getChildAt(0) as TextView
-                title.gravity=Gravity.START
-                title.maxLines=1
-                title.ellipsize=TextUtils.TruncateAt.END
-                row.addView(label(type+(if(app.enabled==false) " · Disabled" else "")+" · Last used: "+used,12f,cardText).apply {
-                    isDuplicateParentStateEnabled=true
-                    setTextColor(stateColors(cardText,roles.inverseOnSurface))
-                    maxLines=1;ellipsize=TextUtils.TruncateAt.END
-                })
-                addView(row)
+            fun columnText(text:String,weight:Float,header:Boolean=false)=label(text,if(header) 12f else 14f,cardText).apply {
+                gravity=Gravity.START
+                maxLines=1
+                ellipsize=TextUtils.TruncateAt.END
+                layoutParams=LinearLayout.LayoutParams(0,-2,weight)
+                isDuplicateParentStateEnabled=!header
+                if(!header) setTextColor(stateColors(cardText,roles.inverseOnSurface))
             }
-        })
-        pager(index,count,::pageChange)
+            addView(LinearLayout(this@DeviceStatusActivity).apply {
+                orientation=LinearLayout.HORIZONTAL
+                addView(View(this@DeviceStatusActivity),LinearLayout.LayoutParams(dp(28),1))
+                addView(columnText("App",2.5f,true)); addView(columnText("Size",1f,true)); addView(columnText("Last used",1.3f,true)); addView(columnText("Type",.85f,true))
+            })
+            val list=column()
+            if(ordered.isEmpty()) list.addView(label("No applications in this category.",16f,cardText))
+            for(app in ordered) {
+                val sizeText=app.bytes?.let(::bytes) ?: "—"
+                val type=when(app.system) { true->"System";false->"User";null->"—" }
+                val used=app.lastUsed?.let { DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it)) } ?: "—"
+                val row=ListEntry(this@DeviceStatusActivity).apply {
+                    tag="app:"+app.packageName
+                    isFocusable=true; isFocusableInTouchMode=true
+                    minimumHeight=dp(34); setPadding(dp(5),dp(3),dp(5),dp(3))
+                    orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL
+                    val image=ImageView(this@DeviceStatusActivity).apply {
+                        setImageDrawable(runCatching { packageManager.getApplicationIcon(app.packageName) }.getOrNull() ?: packageManager.defaultActivityIcon)
+                        scaleType=ImageView.ScaleType.FIT_CENTER
+                    }
+                    addView(image,LinearLayout.LayoutParams(dp(23),dp(23)).apply { marginEnd=dp(5) })
+                    addView(columnText(app.name,2.5f)); addView(columnText(sizeText,1f)); addView(columnText(used,1.3f)); addView(columnText(type,.85f))
+                    contentDescription=app.name+" · "+sizeText+" · "+used+" · "+type
+                    style(roles)
+                    setOnClickListener { restoreFocusTag="app:"+app.packageName; showAppDetails(app) }
+                }
+                list.addView(row)
+            }
+            addView(ScrollView(this@DeviceStatusActivity).apply {
+                isFillViewport=false
+                isVerticalScrollBarEnabled=true
+                addView(list)
+            },LinearLayout.LayoutParams(-1,0,1f))
+        }
+        val measured=rows.filter { it.bytes!=null }
+        val breakdown=DeviceBreakdown.calculate(measured.map { DeviceBreakdown.Entry(it.name,it.bytes!!) })
+        val right=if(breakdown!=null) breakdownCard("App storage","Measured package storage",breakdown,
+            measured.size.toString()+" packages · Code + data",compact=true)
+            else card("App storage").apply { addView(label(if(busy) "Reading package sizes…" else "Package sizes unavailable",16f,cardText))
+                if(!hasUsageAccess()) addView(action("Grant usage access",cardText,::openUsageAccess)) }
+        val height=if(scroll.height>0) scroll.height else resources.displayMetrics.heightPixels-dp(140)
+        dashboard.addView(LinearLayout(this).apply {
+            orientation=LinearLayout.HORIZONTAL
+            addView(left,LinearLayout.LayoutParams(0,-1,1.6f))
+            addView(ScrollView(this@DeviceStatusActivity).apply { addView(right); isFillViewport=true },LinearLayout.LayoutParams(0,-1,1f).apply { marginStart=gap })
+        },LinearLayout.LayoutParams(-1,(height-dp(75)).coerceAtLeast(dp(260))).apply { topMargin=gap })
     }
 
     /** The complete chart and six-row legend fit together, without scrolling through dozens of apps. */
-    private fun breakdownCard(title:String,denominator:String,breakdown:DeviceBreakdown.Breakdown,footnote:String,otherClick:(()->Unit)?=null):LinearLayout =
+    private fun breakdownCard(title:String,denominator:String,breakdown:DeviceBreakdown.Breakdown,footnote:String,otherClick:(()->Unit)?=null,compact:Boolean=false):LinearLayout =
         card(title).apply {
             addView(label(denominator,14f,cardText))
-            val row=LinearLayout(this@DeviceStatusActivity).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
-            val size=dp((resources.displayMetrics.widthPixels/resources.displayMetrics.density/5).toInt().coerceIn(150,210))
+            val row=LinearLayout(this@DeviceStatusActivity).apply { orientation=if(compact) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL; gravity=Gravity.CENTER }
+            val size=dp(if(compact) 132 else (resources.displayMetrics.widthPixels/resources.displayMetrics.density/5).toInt().coerceIn(150,210))
             val shades=breakdown.entries.mapIndexed { index,entry -> DeviceChartColors.category(actualCard,index,entry.isOther) }
             val donut=FrameLayout(this@DeviceStatusActivity).apply {
                 setBackgroundColor(actualCard)
@@ -770,7 +761,7 @@ class DeviceStatusActivity : Activity() {
                 },FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
                 contentDescription=denominator+" · "+bytes(breakdown.total)
             }
-            row.addView(donut,LinearLayout.LayoutParams(size,size).apply { marginEnd=gap*2 })
+            row.addView(donut,LinearLayout.LayoutParams(size,size).apply { if(!compact) marginEnd=gap*2 })
             val legend=column().apply {
                 gravity=Gravity.CENTER_VERTICAL
                 for((index,entry) in breakdown.entries.withIndex()) {
@@ -795,7 +786,7 @@ class DeviceStatusActivity : Activity() {
                     addView(line,LinearLayout.LayoutParams(-1,-2).apply { topMargin=dp(3); bottomMargin=dp(3) })
                 }
             }
-            row.addView(legend,LinearLayout.LayoutParams(0,-2,1f))
+            row.addView(legend,if(compact) LinearLayout.LayoutParams(-1,-2) else LinearLayout.LayoutParams(0,-2,1f))
             addView(row)
             addView(label(footnote+" · Legend clockwise from top",13f,cardText))
         }
@@ -998,8 +989,9 @@ class DeviceStatusActivity : Activity() {
     private fun drawProcesses(report:ProcessReport?) {
         val controls=card("Running processes").apply {
             addView(label("Actual PSS groups. Native/system process details are read-only.",14f,cardText))
+            addView(action("Sort: "+processSort.name,cardText) { processSort=ProcessSort.entries[(processSort.ordinal+1)%ProcessSort.entries.size]; restoreFocusTag="process-sort"; render() }.apply { tag="process-sort" })
             addView(action(if(playbackReview) "Show all processes" else "Prepare playback · Review cached apps",cardText) {
-                playbackReview=!playbackReview; processPage=0; render()
+                playbackReview=!playbackReview; render()
             })
         }
         full(controls)
@@ -1007,25 +999,27 @@ class DeviceStatusActivity : Activity() {
             emptyCard(if(busy) "Reading processes and recent CPU…" else "Select Refresh to read processes.")
             return
         }
-        val shown=if(playbackReview) report.groups.filter { it.app?.cachedCandidate==true } else report.groups
-        val size=listPageSize()
-        val count=maxOf(1,(shown.size+size-1)/size)
-        val index=processPage.coerceIn(0,count-1)
+        val filtered=if(playbackReview) report.groups.filter { it.app?.cachedCandidate==true } else report.groups
+        fun cpuValue(group:ProcessGroup)=group.samples.takeIf { it.isNotEmpty() && it.all { s -> s.cpu!=null } }?.sumOf { it.cpu!!.toDouble() }
+        val shown=when(processSort) {
+            ProcessSort.RAM -> filtered.sortedByDescending { it.pss ?: -1L }
+            ProcessSort.CPU -> filtered.sortedByDescending { cpuValue(it) ?: -1.0 }
+            ProcessSort.NAME -> filtered.sortedBy { it.label.lowercase(Locale.ROOT) }
+        }
         val list=card(if(playbackReview) "Cached candidates · review only" else "Process groups ("+shown.size+")").apply {
             if(!report.pssAvailable) addView(label("PSS unavailable. Luncher and identified keyboard may still be selected.",14f,cardText))
             if(playbackReview) addView(label("All observed package processes were cached at snapshot time; check still unused before stopping.",14f,cardText))
             if(shown.isEmpty()) addView(label("No groups available.",16f,cardText))
-            for(group in shown.drop(index*size).take(size)) {
+            for(group in shown) {
                 val amount=group.pss?.let(::bytes) ?: "PSS unavailable"
                 val cpu=group.samples.takeIf { it.isNotEmpty() && it.all { s -> s.cpu!=null } }?.sumOf { it.cpu!!.toDouble() }
                     ?.let { " · CPU "+String.format(Locale.ROOT,"%.1f%%",it) } ?: ""
-                val row=action(group.label+" · "+amount+(if(group.samples.isEmpty()) " · Details unavailable" else " · "+group.samples.size+" processes")+cpu,cardText) { openProcessGroup(group) }
+                val row=action(group.label+" · "+amount+(if(group.samples.isEmpty()) " · Details unavailable" else " · "+group.samples.size+" processes")+cpu,cardText) { restoreFocusTag="process:"+group.key; openProcessGroup(group) }.apply { tag="process:"+group.key; minimumHeight=dp(34); setPadding(dp(10),dp(3),dp(10),dp(3)) }
                 (row.getChildAt(0) as TextView).apply { gravity=Gravity.START; maxLines=1; ellipsize=TextUtils.TruncateAt.END }
                 addView(row)
             }
         }
         full(list)
-        pager(index,count) { processPage=it; scroll.scrollTo(0,0); render() }
     }
 
     private fun openProcessGroup(group:ProcessGroup) {
