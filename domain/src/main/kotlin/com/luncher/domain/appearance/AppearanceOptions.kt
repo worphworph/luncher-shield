@@ -34,6 +34,7 @@ fun appearanceOptions(): AppearanceOptions =
                     AppearanceOption.HorizontalAlignment,
                     AppearanceOption.FullBottomRow,
                     AppearanceOption.CornerRadius,
+                    AppearanceOption.IconCornerRadius,
                     AppearanceOption.FocusFrame,
                     AppearanceOption.FrameThickness,
                     AppearanceOption.FrameOpacity,

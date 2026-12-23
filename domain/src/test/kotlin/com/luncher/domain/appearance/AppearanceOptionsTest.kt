@@ -23,6 +23,7 @@ class AppearanceOptionsTest {
                 AppearanceOption.HorizontalAlignment,
                 AppearanceOption.FullBottomRow,
                 AppearanceOption.CornerRadius,
+                AppearanceOption.IconCornerRadius,
                 AppearanceOption.FocusFrame,
                 AppearanceOption.FrameThickness,
                 AppearanceOption.FrameOpacity,

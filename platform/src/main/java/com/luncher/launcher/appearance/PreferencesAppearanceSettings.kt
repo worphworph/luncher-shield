@@ -97,6 +97,7 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         AppearanceOption.HorizontalAlignment -> "tile_horizontal_alignment"
         AppearanceOption.FullBottomRow -> "tile_full_bottom_row"
         AppearanceOption.CornerRadius -> "tile_corner_radius"
+        AppearanceOption.IconCornerRadius -> "icon_corner_percent"
         AppearanceOption.FocusFrame -> "tile_focus_frame"
         AppearanceOption.FrameThickness -> "tile_frame_thickness_dp"
         AppearanceOption.FrameOpacity -> "tile_frame_opacity"

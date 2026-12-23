@@ -15,3 +15,9 @@ data class TilePlacement(
         require(listOf(beforeDp, afterDp, rowTopDp, rowBottomDp, rowLeftDp).all { it in 0..400 })
     }
 }
+
+/** App icons use a square tile; its side can be edited with either normal size control. */
+fun TilePlacement.squareIcon(sideDp: Int = heightDp): TilePlacement {
+    val side = sideDp.coerceIn(48, 450)
+    return copy(widthDp = side, heightDp = side)
+}

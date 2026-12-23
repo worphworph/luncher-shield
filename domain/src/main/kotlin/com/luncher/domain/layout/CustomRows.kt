@@ -14,8 +14,10 @@ fun customRows(
     pixelsPerDp: Float,
     width: Int,
     nameHeight: Int,
+    iconTiles: List<Boolean> = List(placements.size) { false },
 ): CustomRowLayout? {
-    if (placements.none { it != null }) return null
+    require(iconTiles.size == placements.size)
+    if (placements.none { it != null } && iconTiles.none { it }) return null
     fun px(dp: Int) = (dp * pixelsPerDp).roundToInt().coerceAtLeast(1)
     fun padding(dp: Int) = (dp * pixelsPerDp).roundToInt().coerceAtLeast(0)
     val normal = TileLayouts(geometry, pixelsPerDp, nameHeight)
@@ -28,16 +30,14 @@ fun customRows(
             nameRoom = if ((row.first().rowAppName ?: geometry.appName) == com.luncher.domain.appearance.AppName.OFF) 0 else nameHeight,
             centerSection = row.first().centerSection, sectionAlignment = row.first().sectionAlignment)
     }
-    val automatic = placements.count { it == null }
-    if (automatic > 0) {
+    val automatic = placements.indices.filter { placements[it] == null }
+    if (automatic.isNotEmpty()) {
         val columns = TileGrid.columnsFor(width, px(geometry.tileWidthDp), normal.gap)
         val size = normal.tileSize(width)
         val tile = CustomRowTile(size.width.coerceAtLeast(1), size.height.coerceAtLeast(1))
-        var remaining = automatic
-        while (remaining > 0) {
-            val count = minOf(columns, remaining)
-            rows += CustomRow(tile.height, List(count) { tile }, alignment = geometry.horizontalAlignment)
-            remaining -= count
+        val square = CustomRowTile(tile.height, tile.height)
+        for (group in automatic.chunked(columns)) {
+            rows += CustomRow(tile.height, group.map { if (iconTiles[it]) square else tile }, alignment = geometry.horizontalAlignment)
         }
     }
     return CustomRowLayout(rows, width.coerceAtLeast(0), normal.gap, normal.nameRoom)

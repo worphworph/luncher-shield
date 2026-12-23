@@ -27,6 +27,7 @@ internal class TilePaints(context: Context) {
 
     /** The tiles' corners, from the home screen's style. */
     var corners: Corners = TileStyle().corners
+    var iconCornerPercent = TileStyle().iconCornerPercent
 
     /** Whether the focused tile is framed, else lifted, from the home screen's style. */
     var framed: Boolean = TileStyle().focusFrame

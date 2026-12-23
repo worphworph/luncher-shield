@@ -201,7 +201,8 @@ internal class AppTileView(
      * which zooms the tile, and lifts it without the frame, and puts it at once where the new one
      * has it; new corners give the shadow a new outline. Then redraws.
      */
-    fun restyle() {
+    fun restyle(iconCornersChanged: Boolean = false) {
+        if (iconCornersChanged && own.isIconOnly()) render(width, height)
         chooseAnimator()
         invalidateOutline()
         invalidate()
@@ -252,7 +253,7 @@ internal class AppTileView(
             w <= 0 || h <= 0 -> null
             prepared != null -> paints.painter.parts(prepared.image, prepared.seeThrough, prepared.shape, picture!!.look, w, h, app.customization.image?.dim ?: 0)
             own.isIconOnly() -> paints.painter.parts(images.render(app, own, w, h), seeThrough = true,
-                look = com.luncher.domain.apps.TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE), dim = app.customization.image?.dim ?: 0, iconCorner = app.customization.image?.iconCorner ?: 16)
+                look = com.luncher.domain.apps.TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE), dim = app.customization.image?.dim ?: 0, iconCorner = paints.iconCornerPercent, iconBackgroundColor = app.customization.image?.iconBackgroundColor, iconScale = app.customization.image?.iconScale ?: 80, iconBackgroundCorner = app.customization.image?.iconBackgroundCorner ?: 16)
             else -> paints.painter.parts(images.render(app, own, w, h), dim = app.customization.image?.dim ?: 0)
         }
     }

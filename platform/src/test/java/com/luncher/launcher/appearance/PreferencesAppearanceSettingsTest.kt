@@ -59,6 +59,7 @@ class PreferencesAppearanceSettingsTest {
         "tile_horizontal_alignment" to "RIGHT",
         "tile_full_bottom_row" to "false",
         "tile_corner_radius" to "16",
+        "icon_corner_percent" to "16",
         "tile_focus_frame" to "false",
         "tile_frame_thickness_dp" to "3",
         "tile_frame_opacity" to "100",

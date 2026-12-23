@@ -59,7 +59,13 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
     override fun render(app: HomeApp, banner: Banner.Own, width: Int, height: Int): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        if (app.launchable.isFolder) {
+        if (app.launchable.isFolder && banner !is Banner.OtherIcon) {
+            if (banner == Banner.IconOnly) {
+                val folderIcon = context.getDrawable(UiR.drawable.icon_folder) ?: return bitmap
+                val bounds = iconOnlyBounds(width, height, folderIcon.intrinsicWidth, folderIcon.intrinsicHeight)
+                draw(folderIcon, canvas, bounds.left, bounds.top, bounds.right, bounds.bottom)
+                return bitmap
+            }
             canvas.drawColor(cardColor)
             val size = (minOf(width, height) * 0.62f).toInt().coerceAtLeast(1)
             val left = (width - size) / 2
@@ -71,7 +77,8 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
         val drawn = when (banner) {
             Banner.IconOnly, is Banner.OtherIcon -> {
                 val icon = if (banner is Banner.OtherIcon) load { packageManager.getApplicationIcon(banner.packageName) }
-                    ?: load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon
+                    ?: if (app.launchable.isFolder) context.getDrawable(UiR.drawable.icon_folder) ?: packageManager.defaultActivityIcon
+                    else load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon
                 else load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon
                 val bounds = iconOnlyBounds(width, height, icon.intrinsicWidth, icon.intrinsicHeight)
                 draw(icon, canvas, bounds.left, bounds.top, bounds.right, bounds.bottom)
@@ -162,14 +169,13 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
 }
 
 
-/** Center the icon within a square safe area without distorting its intrinsic aspect ratio. */
+/** Fit the icon to the whole tile, preserving its aspect ratio without an extra margin. */
 internal fun iconOnlyBounds(width: Int, height: Int, intrinsicWidth: Int, intrinsicHeight: Int): Rect {
-    val size = (minOf(width, height) * 0.82f).toInt().coerceAtLeast(1)
     val w = if (intrinsicWidth > 0 && intrinsicHeight > 0) intrinsicWidth else 1
     val h = if (intrinsicWidth > 0 && intrinsicHeight > 0) intrinsicHeight else 1
-    val scale = size.toDouble() / maxOf(w, h)
-    val iconWidth = (w * scale).toInt().coerceIn(1, size)
-    val iconHeight = (h * scale).toInt().coerceIn(1, size)
+    val scale = minOf(width.toDouble() / w, height.toDouble() / h)
+    val iconWidth = (w * scale).toInt().coerceIn(1, width)
+    val iconHeight = (h * scale).toInt().coerceIn(1, height)
     val left = (width - iconWidth) / 2
     val top = (height - iconHeight) / 2
     return Rect(left, top, left + iconWidth, top + iconHeight)

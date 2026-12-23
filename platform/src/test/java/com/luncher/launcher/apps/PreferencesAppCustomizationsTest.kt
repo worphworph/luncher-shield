@@ -208,6 +208,14 @@ class PreferencesAppCustomizationsTest {
     }
 
     @Test
+    fun `icon background color and scale survive storage`() {
+        val value = mapOf(movies to AppCustomization(image = TileImage(null, useAppIcon = true,
+            iconCorner = 30, iconBackgroundColor = 0xff336699.toInt(), iconScale = 65, iconBackgroundCorner = 40)))
+        PreferencesAppCustomizations(context).save(value)
+        assertEquals(value, PreferencesAppCustomizations(context).read())
+    }
+
+    @Test
     fun `an empty standalone folder survives a restart`() {
         val folder = LaunchableApp.folder("example")
         val value = mapOf(folder to AppCustomization.NONE)

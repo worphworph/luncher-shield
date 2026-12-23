@@ -32,6 +32,16 @@ class CustomRowLayoutTest {
         assertEquals(100, layout.top(2))
     }
 
+    @Test fun `automatic icon tiles are square without changing adjacent banner dimensions`() {
+        val geometry = com.luncher.domain.appearance.TileGeometry(gapDp = 10)
+        val standard = TileLayouts(geometry, 1f, 0).tileSize(800)
+        val layout = customRows(listOf(null, null), geometry, 1f, 800, 0, listOf(true, false))!!
+        assertEquals(standard.height, layout.width(0))
+        assertEquals(standard.height, layout.height(0))
+        assertEquals(standard.width, layout.width(1))
+        assertEquals(standard.height, layout.height(1))
+    }
+
     @Test fun `explicit name modes reserve space only where names can show`() {
         val geometry = com.luncher.domain.appearance.TileGeometry(gapDp = 10, appName = com.luncher.domain.appearance.AppName.OFF)
         val first = com.luncher.domain.apps.TilePlacement(1, 120, 60, rowAppName = com.luncher.domain.appearance.AppName.ALWAYS)

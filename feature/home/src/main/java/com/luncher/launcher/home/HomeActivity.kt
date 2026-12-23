@@ -33,6 +33,7 @@ import com.luncher.domain.apps.AppAction
 import com.luncher.domain.apps.ArrangedApps
 import com.luncher.domain.apps.HomeApp
 import com.luncher.domain.apps.TilePlacement
+import com.luncher.domain.apps.squareIcon
 import com.luncher.domain.apps.MAX_APP_NAME
 import com.luncher.domain.apps.appActions
 import com.luncher.domain.apps.appName
@@ -517,7 +518,12 @@ class HomeActivity : Activity() {
         val current = arranged ?: return
         val geometry = appearanceSettings.read().tileGeometry
         val width = geometry.tileWidthDp.coerceIn(48, 800)
-        val placement = app.customization.placement ?: TilePlacement(1, width, (width * 9 / 16).coerceIn(32, 450))
+        val image = app.customization.image
+        val iconTile = image?.let { it.useAppIcon && it.picture == null } == true
+        val icon = iconTile && image?.iconBackgroundColor == null
+        val defaultPlacement = TilePlacement(1, width, (width * 9 / 16).coerceIn(32, 450))
+        val base = app.customization.placement ?: if (iconTile) defaultPlacement.squareIcon() else defaultPlacement
+        val placement = if (icon) base.squareIcon() else base
         val labels = arrayOf(
             getString(R.string.home_placement_row, placement.row),
             getString(R.string.home_placement_width, placement.widthDp),
@@ -550,11 +556,11 @@ class HomeActivity : Activity() {
                                 rowLeftDp = target?.rowLeftDp ?: 0, rowAppName = target?.rowAppName, centerSection = target?.centerSection ?: false, sectionAlignment = target?.sectionAlignment ?: VerticalAlignment.CENTER))
                         }
                     }
-                    1 -> choosePlacement(R.string.home_placement_choose_width, (48..800 step 16).toList(), placement.widthDp) {
-                        savePlacement(app, placement.copy(widthDp = it))
+                    1 -> choosePlacement(R.string.home_placement_choose_width, (48..(if (icon) 450 else 800) step 16).toList(), placement.widthDp) {
+                        savePlacement(app, if (icon) placement.squareIcon(it) else placement.copy(widthDp = it))
                     }
-                    2 -> choosePlacement(R.string.home_placement_choose_height, (32..450 step 16).toList(), placement.heightDp) {
-                        savePlacement(app, placement.copy(heightDp = it))
+                    2 -> choosePlacement(R.string.home_placement_choose_height, ((if (icon) 48 else 32)..450 step 16).toList(), placement.heightDp) {
+                        savePlacement(app, if (icon) placement.squareIcon(it) else placement.copy(heightDp = it))
                     }
                     3 -> choosePlacement(R.string.home_placement_choose_row_height, (32..600 step 16).toList(), placement.rowHeightDp) {
                         savePlacement(app, placement.copy(rowHeightDp = it), wholeRow = true)
@@ -582,16 +588,21 @@ class HomeActivity : Activity() {
                     14 -> chooseSection(app, placement)
                     12 -> {
                         val latest = arranged ?: return@setItems
-                        val currentApp = latest.shown.firstOrNull { it.launchable == app.launchable } ?: return@setItems
-                        if (currentApp.customization.placement != null) {
-                            groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setMessage(R.string.home_placement_uniform_confirm)
-                                .setNegativeButton(android.R.string.cancel, null)
-                                .setPositiveButton(android.R.string.ok) { _, _ ->
-                                    val updated = arranged ?: return@setPositiveButton
-                                    updated.shown.firstOrNull { it.launchable == app.launchable }
-                                        ?.let { customizations.save(updated.withUniformRowTileSize(it)) }
-                                }.create().also { it.show() }
-                        } else savePlacement(app, placement)
+                        if (latest.shown.none { it.launchable == app.launchable }) return@setItems
+                        groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+                            .setMessage(R.string.home_placement_uniform_confirm)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(android.R.string.ok) { _, _ ->
+                                val updated = arranged ?: return@setPositiveButton
+                                val selected = updated.shown.firstOrNull { it.launchable == app.launchable } ?: return@setPositiveButton
+                                val explicit = if (selected.customization.placement != null) updated else {
+                                    val index = updated.shown.indexOf(selected)
+                                    val placements = tiles.automaticPlacements(updated.shown, index, null) ?: return@setPositiveButton
+                                    updated.withMovedTiles(updated.shown, placements)
+                                }
+                                explicit.shown.firstOrNull { it.launchable == app.launchable }
+                                    ?.let { customizations.save(explicit.withUniformRowTileSize(it)) }
+                            }.create().also { it.show() }
                     }
                 }
             }.setNegativeButton(R.string.home_rename_cancel, null)

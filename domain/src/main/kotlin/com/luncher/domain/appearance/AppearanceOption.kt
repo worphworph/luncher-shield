@@ -66,6 +66,12 @@ sealed interface AppearanceOption<T> : Option<Appearance, AppearanceContext, T> 
             model.copy(tileStyle = model.tileStyle.copy(corners = value))
     }
 
+    data object IconCornerRadius : AppearanceOption<Int> {
+        override val values = (0..50 step 2).toList()
+        override fun get(model: Appearance) = model.tileStyle.iconCornerPercent
+        override fun set(model: Appearance, value: Int) = model.copy(tileStyle = model.tileStyle.copy(iconCornerPercent = value))
+    }
+
     /** Whether the focused tile is framed; without a frame, it's lifted with a shadow. */
     data object FocusFrame : AppearanceOption<Boolean> {
         override val values: List<Boolean> = listOf(false, true)

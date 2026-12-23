@@ -102,7 +102,6 @@ class BannerImagesTest {
         val image = banners.render(movies, Banner.IconOnly, 300, 169)
         val renamed = banners.render(movies.copy(customization = AppCustomization(name = "Cinema")), Banner.IconOnly, 300, 169)
         assertEquals(Color.TRANSPARENT, image.getPixel(1, 1))
-        assertEquals(Color.TRANSPARENT, image.getPixel(150, 168))
         assertTrue(image.sameAs(renamed))
         assertTrue((0 until image.width).any { x -> (0 until image.height).any { y -> Color.alpha(image.getPixel(x, y)) > 0 } })
     }
@@ -110,10 +109,19 @@ class BannerImagesTest {
     @Test
     fun `icon only preserves aspect ratio in wide and tall tiles`() {
         val wide = iconOnlyBounds(400, 200, 100, 50)
-        assertEquals(Rect(118, 59, 282, 141), wide)
+        assertEquals(Rect(0, 0, 400, 200), wide)
         val tall = iconOnlyBounds(200, 400, 50, 100)
-        assertEquals(Rect(59, 118, 141, 282), tall)
-        assertEquals(Rect(118, 18, 282, 182), iconOnlyBounds(400, 200, 100, 100))
+        assertEquals(Rect(0, 0, 200, 400), tall)
+        assertEquals(Rect(100, 0, 300, 200), iconOnlyBounds(400, 200, 100, 100))
+    }
+
+    @Test
+    fun `folder can render as a transparent icon instead of its banner card`() {
+        val folder = HomeApp(InstalledApp(LaunchableApp.folder("test"), "Folder", false, 0L))
+        val icon = banners.render(folder, Banner.IconOnly, 300, 169)
+        assertEquals(Color.TRANSPARENT, icon.getPixel(0, 0))
+        assertTrue((0 until icon.width).any { x -> (0 until icon.height).any { y -> Color.alpha(icon.getPixel(x, y)) > 0 } })
+        assertEquals(cardColor, banners.render(folder, Banner.AppIcon, 300, 169).getPixel(0, 0))
     }
 
     @Test

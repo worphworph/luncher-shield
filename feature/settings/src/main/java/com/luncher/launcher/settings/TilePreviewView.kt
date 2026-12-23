@@ -19,6 +19,7 @@ import com.luncher.domain.apps.AppImages
 import com.luncher.domain.apps.Banner
 import com.luncher.domain.apps.iconBanner
 import com.luncher.domain.apps.isIconOnly
+import com.luncher.domain.apps.squareIcon
 import com.luncher.domain.apps.HomeApp
 import com.luncher.domain.apps.LaunchableApp
 import com.luncher.domain.apps.PreparedTile
@@ -183,7 +184,10 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
     }
 
     private fun updateTileSize(appearance: Appearance) {
-        val newSize = context.homeTileSize(appearance.tileGeometry, app?.customization?.placement)
+        val placement = app?.customization?.placement
+        val icon = choice.useAppIcon && choice.picture == null
+        val measured = context.homeTileSize(appearance.tileGeometry, if (icon && choice.iconBackgroundColor == null) placement?.squareIcon() else placement)
+        val newSize = if (icon && placement == null) TileSize(measured.height, measured.height) else measured
         val changed = newSize != tileSize
         tileSize = newSize
         radius = appearance.tileStyle.corners.pixels(tileSize.height, pixelsPerDp)
@@ -210,7 +214,10 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
      * around it, at the home tile's size, and [gap] between them.
      */
     fun shape(): ScreenSize {
-        val size = context.homeTileSize(appearance?.tileGeometry ?: return ScreenSize(2, 1), app?.customization?.placement)
+        val placement = app?.customization?.placement
+        val icon = choice.useAppIcon && choice.picture == null
+        val measured = context.homeTileSize(appearance?.tileGeometry ?: return ScreenSize(2, 1), if (icon && choice.iconBackgroundColor == null) placement?.squareIcon() else placement)
+        val size = if (icon && placement == null) TileSize(measured.height, measured.height) else measured
         val panelWidth = (size.width * FOCUSED_TILE_ZOOM).roundToInt() + 2 * room
         val panelHeight = (size.height * FOCUSED_TILE_ZOOM).roundToInt() + 2 * room
         return ScreenSize(2 * panelWidth + gap, panelHeight)
@@ -330,14 +337,22 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
 
     /** The parts the tile shown is drawn with, with the draft's look: made again for a new tile or look. */
     private var partsIconCorner: Int? = null
+    private var partsIconBackground: Int? = null
+    private var partsIconScale: Int = 80
+    private var partsBackgroundCorner: Int = 16
 
     private fun showParts() {
         val tile = tile ?: return
         val look = if ((madeFrom as? Source.Own)?.banner?.isIconOnly() == true) TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE) else choice.look
-        val iconCorner = choice.iconCorner.takeIf { (madeFrom as? Source.Own)?.banner?.isIconOnly() == true }
-        if (parts != null && look == partsLook && partsDim == choice.dim && partsIconCorner == iconCorner) return
-        parts = painter.parts(tile.image, tile.seeThrough, tile.shape, look, tileSize.width, tileSize.height, choice.dim, iconCorner)
+        val iconCorner = (appearance?.tileStyle?.iconCornerPercent ?: 16).takeIf { (madeFrom as? Source.Own)?.banner?.isIconOnly() == true }
+        val background = choice.iconBackgroundColor.takeIf { iconCorner != null }
+        val backgroundCorner = choice.iconBackgroundCorner
+        if (parts != null && look == partsLook && partsDim == choice.dim && partsIconCorner == iconCorner && partsIconBackground == background && partsIconScale == choice.iconScale && partsBackgroundCorner == backgroundCorner) return
+        parts = painter.parts(tile.image, tile.seeThrough, tile.shape, look, tileSize.width, tileSize.height, choice.dim, iconCorner, background, choice.iconScale, backgroundCorner)
         partsIconCorner = iconCorner
+        partsIconBackground = background
+        partsIconScale = choice.iconScale
+        partsBackgroundCorner = backgroundCorner
         partsDim = choice.dim
         partsLook = look
         restyleTiles()

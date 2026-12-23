@@ -22,6 +22,9 @@ data class TileImage(
     val dim: Int = 0,
     val iconPackage: String? = null,
     val iconCorner: Int = 16,
+    val iconBackgroundColor: Int? = null,
+    val iconScale: Int = 80,
+    val iconBackgroundCorner: Int = 16,
 ) : PictureChoice<TileImage> {
 
     override fun framed(framing: Framing): TileImage = copy(framing = framing)

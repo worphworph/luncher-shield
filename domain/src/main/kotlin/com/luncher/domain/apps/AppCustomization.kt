@@ -23,3 +23,7 @@ data class AppCustomization(
         val NONE = AppCustomization()
     }
 }
+
+/** Explicit icon-only tiles without a custom background are square, retaining their row and gaps. */
+fun AppCustomization.withIconGeometry(): AppCustomization =
+    if (image?.useAppIcon == true && image.picture == null && image.iconBackgroundColor == null && placement != null) copy(placement = placement.squareIcon()) else this

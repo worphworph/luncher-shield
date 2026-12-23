@@ -228,6 +228,40 @@ class ArrangedAppsTest {
     }
 
     @Test
+    fun `uniform row copies icon size without changing icon artwork or other rows`() {
+        val own = TileImage(null, useAppIcon = true, iconPackage = "source", iconCorner = 40,
+            iconBackgroundColor = 0xff334455.toInt(), iconScale = 60, iconBackgroundCorner = 20)
+        val other = TileImage(null, useAppIcon = true, iconPackage = "destination")
+        val placement = TilePlacement(1, 128, 128, beforeDp = 8, afterDp = 12)
+        val stored = mapOf(id("news") to AppCustomization(image = own, placement = placement),
+            id("games") to AppCustomization(image = other, placement = TilePlacement(1, 100, 100)),
+            id("music") to AppCustomization(image = other, placement = TilePlacement(2, 100, 100)))
+        val arranged = homeApps(installed, "com.luncher.launcher", AppArrangement.NONE, stored, Locale.ENGLISH)
+        val result = arranged.withUniformRowTileSize(arranged.shown.first { it.launchable == id("news") })
+        assertEquals(other, result[id("games")]?.image)
+        assertEquals(placement.copy(rowHeightDp = 100), result[id("games")]?.placement)
+        assertEquals(stored[id("music")], result[id("music")])
+    }
+
+    @Test
+    fun `icon uses actual square placement while retaining row and spacing`() {
+        val placement = TilePlacement(2, 320, 192, rowHeightDp = 220, beforeDp = 12, afterDp = 16)
+        val arranged = homeApps(installed, "com.luncher.launcher", AppArrangement.NONE,
+            mapOf(id("news") to AppCustomization(placement = placement)), Locale.ENGLISH)
+        val app = arranged.shown.first { it.launchable == id("news") }
+        val selected = arranged.withImage(app, TileImage(null, useAppIcon = true))
+        assertEquals(placement.copy(widthDp = 192), selected[id("news")]?.placement)
+        val withBackground = arranged.withImage(app, TileImage(null, useAppIcon = true, iconBackgroundColor = 0xff222222.toInt()))
+        assertEquals(placement, withBackground[id("news")]?.placement)
+        val reloaded = homeApps(installed, "com.luncher.launcher", AppArrangement.NONE,
+            mapOf(id("news") to AppCustomization(image = TileImage(null, useAppIcon = true), placement = placement)), Locale.ENGLISH)
+        val icon = reloaded.shown.first { it.launchable == id("news") }
+        assertEquals(placement.copy(widthDp = 192), icon.customization.placement)
+        val resized = reloaded.withPlacement(icon, placement.squareIcon(256))
+        assertEquals(placement.copy(widthDp = 256, heightDp = 256), resized[id("news")]?.placement)
+    }
+
+    @Test
     fun `the app's own banner again, or an image without a picture, stores none, and its name stays`() {
         val stored = mapOf(showing("news", beach, given = "Arts"), showing("games", alps))
         val arranged = homeApps(installed, "com.luncher.launcher", AppArrangement.NONE, stored, Locale.ENGLISH)

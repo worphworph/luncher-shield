@@ -504,6 +504,14 @@
     <string name="settings_icon_original">Original app icon</string>
     <string name="settings_icons_system">System apps</string>
     <string name="settings_icons_installed">Installed apps</string>
+    <string name="settings_icon_background">Icon background</string>
+    <string name="settings_icon_background_off">Icon background: Off</string>
+    <string name="settings_icon_background_color">Icon background: %1$s</string>
+    <string name="settings_icon_background_remove">Remove background</string>
+    <string name="settings_icon_scale">Icon size within background: %1$d%%</string>
+    <string name="settings_icon_scale_accessibility">Icon size within background</string>
+    <string name="settings_icon_background_corner_accessibility">Background corner radius</string>
+    <string name="settings_icon_background_corner">Background corner radius: %1$d%%</string>
     <string name="settings_icon_corner">Icon corner radius</string>
     <string name="settings_icon_corner_percent">Icon corner radius: %1$d%%</string>
     <string name="settings_menu_corner">Corner radius</string>
@@ -512,6 +520,7 @@
     <string name="settings_folder_popup">App list appearance</string>
     <string name="settings_folder_preview">App list preview</string>
     <string name="settings_folder_opacity">Background opacity</string>
+    <string name="settings_folder_square_icon">Square folder icon</string>
     <string name="settings_default_folder">Folder</string>
     <string name="settings_folder_created">Folder created. Hold OK and choose Apps in tile to add applications.</string>
     <string name="settings_date_font">Date font</string>

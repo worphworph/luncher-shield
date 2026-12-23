@@ -61,7 +61,7 @@ class ArrangedApps internal constructor(
         val updated = customizations.toMutableMap()
         val visible = order.map { app ->
             val placement = placements[app.launchable] ?: return@map app
-            val customization = app.customization.copy(placement = placement)
+            val customization = app.customization.copy(placement = placement).withIconGeometry()
             updated[app.launchable] = customization
             app.copy(customization = customization)
         }
@@ -108,11 +108,11 @@ class ArrangedApps internal constructor(
      * everything else as [renamed] keeps it.
      */
     fun withImage(app: HomeApp, image: TileImage?): Map<LaunchableApp, AppCustomization> =
-        changed(app) { it.copy(image = image?.takeIf { it.picture != null || it.useAppIcon || it.dim != 0 }) }
+        changed(app) { it.copy(image = image?.takeIf { it.picture != null || it.useAppIcon || it.dim != 0 }).withIconGeometry() }
 
     /** Assign or clear a tile's explicit row/size, preserving its other settings. */
     fun withPlacement(app: HomeApp, placement: TilePlacement?): Map<LaunchableApp, AppCustomization> =
-        changed(app) { it.copy(placement = placement) }
+        changed(app) { it.copy(placement = placement).withIconGeometry() }
 
     /** Changing row geometry applies to all configured tiles in that row, including hidden ones. */
     fun withRowHeight(app: HomeApp, placement: TilePlacement): Map<LaunchableApp, AppCustomization> =
@@ -123,14 +123,14 @@ class ArrangedApps internal constructor(
             else customization
         }
 
-    /** Copy tile dimensions and side gaps to every tile in the selected explicit row. */
+    /** Copy dimensions and side gaps, leaving each tile's artwork and appearance settings intact. */
     fun withUniformRowTileSize(app: HomeApp): Map<LaunchableApp, AppCustomization> {
         val placement = app.customization.placement ?: return customizations
         return customizations.mapValues { (_, customization) ->
             val current = customization.placement
             if (current?.row == placement.row) customization.copy(placement = current.copy(
                 widthDp = placement.widthDp, heightDp = placement.heightDp,
-                beforeDp = placement.beforeDp, afterDp = placement.afterDp))
+                beforeDp = placement.beforeDp, afterDp = placement.afterDp)).withIconGeometry()
             else customization
         }
     }

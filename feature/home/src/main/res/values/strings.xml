@@ -85,6 +85,7 @@
     <string name="home_placement_row_left">Row left margin: %1$d dp</string>
     <string name="home_placement_gap">Extra space (dp)</string>
     <string name="home_placement_uniform_row">Apply tile size and gaps to entire row</string>
+    <string name="home_placement_uniform_icon_confirm">Apply size and gaps to the row, and copy icon and background corner radii, background color and icon size to its icon tiles? Artwork and app assignments will be kept.</string>
     <string name="home_placement_uniform_confirm">Apply this width, height, left gap and right gap to every tile in the row? Artwork and app assignments will be kept.</string>
     <string name="home_placement_row_names">Row App Name: %1$s</string>
     <string name="home_row_name_title">App names for this row</string>

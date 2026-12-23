@@ -15,4 +15,5 @@ data class TileStyle(
     val frameOpacity: Int = 100,
     val frameFade: Boolean = false,
     val frameThicknessDp: Int = 3,
+    val iconCornerPercent: Int = 16,
 )

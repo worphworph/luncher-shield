@@ -126,6 +126,9 @@ class TilePainter(context: Context) {
         displayHeight: Int = image.height,
         dim: Int = 0,
         iconCorner: Int? = null,
+        iconBackgroundColor: Int? = null,
+        iconScale: Int = 80,
+        iconBackgroundCorner: Int = 16,
     ): TileParts {
         // Frosted is drawn as light glass at rest while the screen has no frost.
         val glass = when {
@@ -134,7 +137,7 @@ class TilePainter(context: Context) {
             look.backdrop == TileBackdrop.NONE -> null
             else -> lightGlass
         }
-        return TileParts(image, seeThrough, if (seeThrough && look.focus == TileFocusShape.SHAPE) shape else null, look.backdrop, glass, displayWidth, displayHeight, dim, iconCorner)
+        return TileParts(image, seeThrough, if (seeThrough && look.focus == TileFocusShape.SHAPE) shape else null, look.backdrop, glass, displayWidth, displayHeight, dim, iconCorner, iconBackgroundColor, iconScale, iconBackgroundCorner)
     }
 
     /**
@@ -194,21 +197,23 @@ class TilePainter(context: Context) {
         bounds.set(0f, 0f, parts.displayWidth.toFloat(), parts.displayHeight.toFloat())
         val icon = parts.iconBounds
         if (icon != null) {
+            val background = parts.iconBackgroundColor
+            if (background != null) {
+                glassPaint.color = background
+                canvas.drawRoundRect(icon, parts.iconRadius, parts.iconRadius, glassPaint)
+                canvas.save()
+                parts.backgroundClip?.let { canvas.clipPath(it) }
+                val scale = parts.iconScale.coerceIn(25, 100) / 100f
+                canvas.scale(scale, scale, icon.centerX(), icon.centerY())
+            }
             imagePaint.colorFilter = parts.dimFilter
             imagePaint.shader = parts.shader
-            canvas.drawRoundRect(icon, parts.iconRadius, parts.iconRadius, imagePaint)
+            val graphic = parts.graphicBounds ?: icon
+            canvas.drawRoundRect(graphic, parts.graphicRadius, parts.graphicRadius, imagePaint)
             imagePaint.shader = null
             imagePaint.colorFilter = null
-            val frame = if (held) heldFrame else if (framed && (focused || fadeFrame && focus > 0f)) focusFrame else null
-            if (frame != null) {
-                val inset = (frame.strokeWidth / 2).coerceAtMost(minOf(icon.width(), icon.height()) / 4)
-                frameBounds.set(icon.left + inset, icon.top + inset, icon.right - inset, icon.bottom - inset)
-                val previous = frame.alpha
-                if (!held) frame.alpha = (previous * frameOpacity / 100f * (if (fadeFrame) { if (focused) pulse else focus } else 1f)).toInt().coerceIn(0,255)
-                val r = (parts.iconRadius - inset).coerceAtLeast(0f)
-                canvas.drawRoundRect(frameBounds, r, r, frame)
-                frame.alpha = previous
-            }
+            if (background != null) canvas.restore()
+            drawFrame(canvas, icon, parts.iconRadius, focus, focused, framed, held, pulse)
             return
         }
         val band = parts.band
@@ -244,21 +249,24 @@ class TilePainter(context: Context) {
             else -> fill(canvas, parts.shader, radius)
         }
         imagePaint.colorFilter = null
+        drawFrame(canvas, bounds, radius, focus, focused, framed && parts.castsOutlineShadow, held, pulse)
+    }
+
+    /** The same focus and move frame for icons and banners, following the graphic's bounds. */
+    private fun drawFrame(canvas: Canvas, rect: RectF, radius: Float, focus: Float, focused: Boolean,
+                          framed: Boolean, held: Boolean, pulse: Float) {
         val frame = when {
             held -> heldFrame
-            (focused || (fadeFrame && focus > 0f)) && framed && parts.castsOutlineShadow -> focusFrame
-            else -> null
+            (focused || (fadeFrame && focus > 0f)) && framed -> focusFrame
+            else -> return
         }
-        if (frame != null) {
-            // The line's middle runs half its width inside the edge, its corners as much tighter.
-            val inset = frame.strokeWidth / 2
-            frameBounds.set(inset, inset, bounds.right - inset, bounds.bottom - inset)
-            val frameRadius = (radius - inset).coerceAtLeast(0f)
-            val previousAlpha = frame.alpha
-            if (!held) frame.alpha = (previousAlpha * frameOpacity / 100f * (if (fadeFrame) { if (focused) pulse else focus } else 1f)).toInt().coerceIn(0,255)
-            canvas.drawRoundRect(frameBounds, frameRadius, frameRadius, frame)
-            frame.alpha = previousAlpha
-        }
+        val inset = (frame.strokeWidth / 2).coerceAtMost(minOf(rect.width(), rect.height()) / 4)
+        frameBounds.set(rect.left + inset, rect.top + inset, rect.right - inset, rect.bottom - inset)
+        val frameRadius = (radius - inset).coerceAtLeast(0f)
+        val previousAlpha = frame.alpha
+        if (!held) frame.alpha = (previousAlpha * frameOpacity / 100f * (if (fadeFrame) { if (focused) pulse else focus } else 1f)).toInt().coerceIn(0,255)
+        canvas.drawRoundRect(frameBounds, frameRadius, frameRadius, frame)
+        frame.alpha = previousAlpha
     }
 
     /** Fills the tile's shape, its corners [radius] px round, through [shader]. */
@@ -397,12 +405,15 @@ class TileParts internal constructor(
     val displayHeight: Int = image.height,
     dim: Int = 0,
     iconCorner: Int? = null,
+    internal val iconBackgroundColor: Int? = null,
+    internal val iconScale: Int = 80,
+    iconBackgroundCorner: Int = 16,
 ) {
     internal val dimFilter = graphicDim(dim)
     private val imageScaleX = displayWidth.toFloat() / image.width
     private val imageScaleY = displayHeight.toFloat() / image.height
     // Scan once per icon, not during rendering. Ignore transparent padding.
-    internal val iconBounds: RectF? = iconCorner?.let {
+    internal val graphicBounds: RectF? = iconCorner?.let {
         val row = IntArray(image.width)
         var left = image.width
         var right = -1
@@ -418,9 +429,15 @@ class TileParts internal constructor(
         if (right < left || bottom < top) null else RectF(left * imageScaleX, top * imageScaleY,
             (right + 1) * imageScaleX, (bottom + 1) * imageScaleY)
     }
-    internal val iconRadius: Float = iconBounds?.let {
+    internal val graphicRadius: Float = graphicBounds?.let {
         minOf(it.width(), it.height()) * (iconCorner ?: 0).coerceIn(0, 50) / 100f
     } ?: 0f
+    internal val iconBounds: RectF? = if (iconBackgroundColor != null && iconCorner != null)
+        RectF(0f, 0f, displayWidth.toFloat(), displayHeight.toFloat()) else graphicBounds
+    internal val iconRadius: Float = if (iconBackgroundColor != null) minOf(displayWidth, displayHeight) * iconBackgroundCorner.coerceIn(0, 50) / 100f else graphicRadius
+    internal val backgroundClip = iconBounds?.takeIf { iconBackgroundColor != null }?.let { rect ->
+        android.graphics.Path().apply { addRoundRect(rect, iconRadius, iconRadius, android.graphics.Path.Direction.CW) }
+    }
     internal val shader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
         // On API 36 a bitmap inside a ComposeShader is sampled without the paint's filtering; the
         // shader can be told itself from API 33. The same as the paint's for the picture alone.

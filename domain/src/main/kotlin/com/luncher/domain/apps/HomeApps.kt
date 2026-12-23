@@ -31,7 +31,7 @@ fun homeApps(
     val tvApps = installed.filter { it.launchable.packageName != launcherPackage && !it.launchable.isFolder } +
         customizations.keys.filter { it.isFolder }.map { InstalledApp(it, "Folder", false, 0L) }
     val ids = tvApps.mapTo(HashSet()) { it.launchable }
-    val customized = matched(customizations, ids)
+    val customized = matched(customizations, ids).mapValues { (_, value) -> value.withIconGeometry() }
     val apps = tvApps.map { HomeApp(it, customized[it.launchable] ?: AppCustomization.NONE) }
     val byId = apps.associateBy { it.launchable }
     val stored = matched(arrangement, ids)

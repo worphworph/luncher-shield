@@ -390,12 +390,22 @@ class SettingsActivity : Activity() {
 
     private fun createFolder() {
         val name = EditText(this).apply { setSingleLine(true); setText(getString(R.string.settings_default_folder)) }
-        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_create_folder).setView(name)
+        val square = android.widget.CheckBox(this).apply { setText(R.string.settings_folder_square_icon); isFocusable = true }
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (16 * resources.displayMetrics.density).toInt()
+            setPadding(padding, 0, padding, 0)
+            addView(name, LinearLayout.LayoutParams(-1, -2))
+            addView(square, LinearLayout.LayoutParams(-1, -2))
+        }
+        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_create_folder).setView(controls)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val id = com.luncher.domain.apps.LaunchableApp.folder(java.util.UUID.randomUUID().toString())
                 val label = name.text.toString().trim().take(100).ifBlank { getString(R.string.settings_default_folder) }
-                graph.appCustomizations.save(graph.appCustomizations.read() + (id to com.luncher.domain.apps.AppCustomization(name = label)))
+                val image = if (square.isChecked) com.luncher.domain.apps.TileImage(null, useAppIcon = true) else null
+                graph.appCustomizations.save(graph.appCustomizations.read() + (id to com.luncher.domain.apps.AppCustomization(name = label, image = image)))
+                if (square.isChecked) startActivity(TileBannerActivity.intent(this, id))
                 Toast.makeText(this, R.string.settings_folder_created, Toast.LENGTH_SHORT).show()
             }.show()
     }

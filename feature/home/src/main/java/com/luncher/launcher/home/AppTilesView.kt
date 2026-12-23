@@ -112,13 +112,15 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     var tileStyle: TileStyle = TileStyle()
         set(value) {
             if (field == value) return
+            val iconCornersChanged = field.iconCornerPercent != value.iconCornerPercent
             field = value
             paints.corners = value.corners
+            paints.iconCornerPercent = value.iconCornerPercent
             paints.framed = value.focusFrame
             paints.painter.frameThicknessDp = value.frameThicknessDp
             paints.painter.frameOpacity = value.frameOpacity
             paints.painter.fadeFrame = value.frameFade
-            for (i in 0 until childCount) (getChildAt(i) as AppTileView).restyle()
+            for (i in 0 until childCount) (getChildAt(i) as AppTileView).restyle(iconCornersChanged)
         }
 
     /**
@@ -134,6 +136,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     private var layoutTileCount = 0
     private var layoutGeometry = tileGeometry
     private var layoutPlacements: List<TilePlacement?> = emptyList()
+    private var layoutIcons: List<Boolean> = emptyList()
 
     /** Where the D-pad takes the focus among the tiles as [tileLayout] places them: made with it. */
     private var tileFocus: TileFocus = layouts.focus(childCount, width = 0)
@@ -150,6 +153,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     /** How tiles move among [tileCount] of them, in the arrangement this view shows them in. */
     fun movesFor(tileCount: Int): TileMoves {
         val custom = tileLayout as? CustomRowLayout ?: return layouts.moves(tileCount, width - paddingLeft - paddingRight)
+        if (layoutPlacements.none { it != null }) return custom
         // Row changes are explicit tile settings; Move keeps the order within each row.
         return object : TileMoves by custom {
             override fun indexToward(index: Int, direction: Direction): Int? =
@@ -190,14 +194,17 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val tilesWidth = width - paddingLeft - paddingRight
         val tilesHeight = height - paddingTop - paddingBottom
-        val placementsChanged = layoutPlacements.size != childCount || (0 until childCount).any {
+        val iconTiles = (0 until childCount).map { i ->
+            (getChildAt(i) as? AppTileView)?.app?.customization?.image?.let { it.useAppIcon && it.picture == null } == true
+        }
+        val placementsChanged = layoutIcons != iconTiles || layoutPlacements.size != childCount || (0 until childCount).any {
             layoutPlacements[it] != (getChildAt(it) as? AppTileView)?.app?.customization?.placement
         }
         if (tilesWidth != layoutWidth || tilesHeight != layoutHeight || childCount != layoutTileCount ||
             tileGeometry != layoutGeometry || placementsChanged
         ) {
             val placements = if (placementsChanged) (0 until childCount).map { (getChildAt(it) as? AppTileView)?.app?.customization?.placement } else layoutPlacements
-            val custom = customRows(placements, tileGeometry, pixelsPerDp, tilesWidth, paints.nameHeight)
+            val custom = customRows(placements, tileGeometry, pixelsPerDp, tilesWidth, paints.nameHeight, iconTiles)
             tileLayout = custom ?: layouts.tiles(childCount, tilesWidth, tilesHeight)
             layoutGeneration++
             rowScroller.forceFinished(true)
@@ -207,6 +214,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             for (row in rowOffsets.indices) rowOffsets[row] = rowOffsets[row].coerceIn(0, custom!!.maxRowScroll(row, tilesWidth))
             tileFocus = if (custom == null) layouts.focus(childCount, tilesWidth) else TileFocus(custom, childCount)
             layoutPlacements = placements
+            layoutIcons = iconTiles
             layoutWidth = tilesWidth
             layoutHeight = tilesHeight
             layoutTileCount = childCount
