@@ -553,9 +553,14 @@ class DeviceStatusActivity : Activity() {
             ?.let(ComponentName::unflattenFromString)?.packageName }.getOrNull()
         val vpn=runCatching { graph.vpnShortcut.read()?.packageName }.getOrNull()
         val rows=details.processes.orEmpty().associate { it.process to it.bytes }
-        val names=rows.keys+listOfNotNull(keyboard)
+        val names=rows.keys+listOfNotNull(keyboard,packageName)
         val apps=names.mapNotNull { name ->
             if(Thread.currentThread().isInterrupted) return@mapNotNull null
+            if(name==packageName) {
+                val ownPss=rows[name] ?: runCatching { Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss.toLong()*1024 }
+                    .getOrNull()?.takeIf { it>0L }
+                return@mapNotNull ManagedApp(name,"Luncher",ownPss,false,false)
+            }
             val app=ordinaryApp(name) ?: return@mapNotNull null
             val label=runCatching { app.loadLabel(packageManager).toString() }.getOrDefault(name)
             val protected=ProcessManagement.protectedForPlayback(name,keyboard,vpn) ||
@@ -563,7 +568,7 @@ class DeviceStatusActivity : Activity() {
                     packageManager.queryIntentServices(Intent("android.net.VpnService").setPackage(name),0).isNotEmpty()
                 }.getOrDefault(true)
             ManagedApp(name,label,rows[name],name==keyboard,name in details.cachedPackages && !protected)
-        }.sortedWith(compareByDescending<ManagedApp> { it.keyboard }.thenByDescending { it.pss ?: 0L })
+        }.sortedWith(compareByDescending<ManagedApp> { it.pss ?: -1L }.thenBy { it.label })
         return ProcessReport(apps,details.processes!=null)
     }
 
@@ -581,6 +586,27 @@ class DeviceStatusActivity : Activity() {
         }
         runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,Uri.fromParts("package",name,null))) }
             .onFailure { Toast.makeText(this,"Android app info is not available",Toast.LENGTH_SHORT).show() }
+    }
+
+    /** The selected row alone determines which explicit operation is offered. */
+    private fun openProcessActions(app:ManagedApp) {
+        when(ProcessManagement.route(app.packageName,packageName)) {
+            ProcessManagement.Route.OWN_RESTART -> confirmRestartLuncher()
+            ProcessManagement.Route.APP_INFO -> {
+                if(ordinaryApp(app.packageName)==null) {
+                    Toast.makeText(this,"Application is no longer available",Toast.LENGTH_SHORT).show()
+                    return
+                }
+                LuncherAlertDialogBuilder(this)
+                    .setTitle(app.label)
+                    .setMessage((app.pss?.let { "Measured PSS: "+bytes(it)+". " } ?: "")+
+                        "Open Android app info to choose Force stop. You may need to open the app again afterwards.")
+                    .setNegativeButton(android.R.string.cancel,null)
+                    .setPositiveButton("App info / Force stop") { _,_ -> openProcessInfo(app.packageName) }
+                    .show()
+            }
+            ProcessManagement.Route.NONE -> Unit
+        }
     }
 
     private fun confirmRestartLuncher() {
@@ -601,8 +627,7 @@ class DeviceStatusActivity : Activity() {
 
     private fun drawProcesses(report:ProcessReport?) {
         val controls=card("Process management").apply {
-            addView(label("Restart Luncher for a fresh process test, or open an ordinary application's Android app info. Nothing else is stopped automatically.",15f,cardText))
-            addView(action("Restart Luncher",cardText,::confirmRestartLuncher))
+            addView(label("Select a process or app to manage it. Nothing is stopped automatically.",15f,cardText))
             val review=action(if(playbackReview) "Show all measured apps" else "Prepare playback · Review cached apps",cardText) {
                 playbackReview=!playbackReview
                 render()
@@ -617,15 +642,15 @@ class DeviceStatusActivity : Activity() {
             return
         }
         val shown=if(playbackReview) report.apps.filter { it.cachedCandidate } else report.apps
-        val list=card(if(playbackReview) "Review cached apps" else "Measured ordinary apps").apply {
+        val list=card(if(playbackReview) "Review cached apps" else "Measured applications").apply {
             addView(label(if(playbackReview)
                 "Only apps whose observed package-name processes were cached. This is a snapshot, not proof they are unused. Verify before stopping. Android may restart them."
-                else "Select an app to open official Android app info; Force stop is your choice. System apps and Luncher are excluded.",15f,cardText))
-            if(!report.pssAvailable) addView(label("Process PSS unavailable; only an identifiable active keyboard may be offered without a measurement.",15f,cardText))
-            if(shown.isEmpty()) addView(label(if(playbackReview) "No verified cached candidates." else "No ordinary apps available.",17f,cardText))
+                else "Select an application for its actions. System services and raw process IDs are excluded.",15f,cardText))
+            if(!report.pssAvailable) addView(label("Other process PSS unavailable; Luncher and an identifiable active keyboard can still be selected.",15f,cardText))
+            if(shown.isEmpty()) addView(label(if(playbackReview) "No verified cached candidates." else "No applications available.",17f,cardText))
             for(app in shown) {
                 val amount=app.pss?.let(::bytes) ?: "PSS unavailable"
-                val row=action(app.label+" · "+amount+(if(app.keyboard) " · Active keyboard" else ""),cardText) { openProcessInfo(app.packageName) }
+                val row=action(app.label+" · "+amount+(if(app.keyboard) " · Active keyboard" else ""),cardText) { openProcessActions(app) }
                 (row.getChildAt(0) as TextView).gravity=Gravity.START or Gravity.CENTER_VERTICAL
                 addView(row)
             }
