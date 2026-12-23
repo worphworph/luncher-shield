@@ -1,0 +1,151 @@
+package com.luncher.launcher.settings
+
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import android.util.Base64
+import com.tananaev.adblib.AdbBase64
+import com.tananaev.adblib.AdbConnection
+import com.tananaev.adblib.AdbCrypto
+import java.io.File
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Opt-in legacy ADB lifecycle control for the local SHIELD only.
+ * The transport is never exposed to other apps, and no caller supplies a command or host.
+ * Android's own RSA confirmation is required; keys stay in noBackupFilesDir.
+ */
+object LocalShizukuLifecycle {
+    enum class Result { RUNNING, STOPPED, BUSY, UNAVAILABLE, UNCONFIRMED }
+    private val occupied=AtomicBoolean(false)
+    private val bootAttempted=AtomicBoolean(false)
+    private val marker="__LUNCHER_ADB_DONE__"
+    private val base64=AdbBase64 { data -> Base64.encodeToString(data,Base64.NO_WRAP) }
+
+    /** Called only by an explicit UI action, or the previously authorized boot opt-in. */
+    fun change(context:Context,start:Boolean,allowPrompt:Boolean):Result {
+        if(!Build.MANUFACTURER.equals("NVIDIA",ignoreCase=true) || Build.VERSION.SDK_INT<26) return Result.UNAVAILABLE
+        if(!occupied.compareAndSet(false,true)) return Result.BUSY
+        val app=context.applicationContext
+        val socket=Socket()
+        val timedOut=AtomicBoolean(false)
+        val watchdog=Thread {
+            try { Thread.sleep(if(allowPrompt) 60_000L else 18_000L); timedOut.set(true); socket.close() }
+            catch(_:InterruptedException) { Thread.currentThread().interrupt() }
+            catch(_:Exception) {}
+        }.apply { isDaemon=true; start() }
+        var connection:AdbConnection?=null
+        try {
+            val dir=File(app.noBackupFilesDir,"local_shizuku_adb")
+            if(!dir.exists() && (!allowPrompt || !dir.mkdirs())) return Result.UNAVAILABLE
+            val privateKey=File(dir,"private.key")
+            val publicKey=File(dir,"public.key")
+            val crypto=if(privateKey.isFile && publicKey.isFile) AdbCrypto.loadAdbKeyPair(base64,privateKey,publicKey)
+            else {
+                if(!allowPrompt || privateKey.exists() || publicKey.exists()) return Result.UNAVAILABLE
+                AdbCrypto.generateAdbKeyPair(base64).also { it.saveAdbKeyPair(privateKey,publicKey) }
+            }
+            socket.connect(InetSocketAddress("127.0.0.1",5555),1500)
+            socket.soTimeout=if(allowPrompt) 45_000 else 8_000
+            val adb=AdbConnection.create(socket,crypto)
+            connection=adb
+            if(!adb.connect(if(allowPrompt) 45L else 6L,TimeUnit.SECONDS,!allowPrompt)) return Result.UNAVAILABLE
+            if(command(adb,"id -u")?.trim()!="2000") return Result.UNAVAILABLE
+            if(command(adb,"getprop ro.build.fingerprint")?.trim()!=Build.FINGERPRINT) return Result.UNAVAILABLE
+            val own=app.packageName
+            if(!Regex("""[A-Za-z][A-Za-z0-9_.]+""").matches(own)) return Result.UNAVAILABLE
+            val apk=command(adb,"pm path "+own)?.lineSequence()?.firstOrNull { it.startsWith("package:") }?.substringAfter("package:")?.trim()
+            if(apk!=app.applicationInfo.sourceDir) return Result.UNAVAILABLE
+            val before=serverPids(adb) ?: return Result.UNCONFIRMED
+            if(start && !DeviceShizukuPreference(app).enabled) return Result.UNCONFIRMED
+            if(start && before.isEmpty()) {
+                val manager=command(adb,"pm path moe.shizuku.privileged.api")?.lineSequence()?.firstOrNull { it.startsWith("package:") }?.substringAfter("package:")?.trim() ?: return Result.UNAVAILABLE
+                val installed=runCatching { app.packageManager.getApplicationInfo(DeviceShizukuPreference.MANAGER_PACKAGE,0).sourceDir }.getOrNull()
+                if(manager!=installed || !safeApkPath(manager)) return Result.UNAVAILABLE
+                val starter=manager.substringBeforeLast('/')+"/lib/arm64/libshizuku.so"
+                // The installed official starter executable, with a strictly validated local APK directory.
+                command(adb,starter) ?: return Result.UNCONFIRMED
+            } else if(!start && before.isNotEmpty()) {
+                for(pid in before) {
+                    // Recheck the exact shell-owned server immediately before signalling only this PID.
+                    val verified=serverPids(adb) ?: return Result.UNCONFIRMED
+                    if(pid !in verified) continue
+                    command(adb,"kill -TERM "+pid) ?: return Result.UNCONFIRMED
+                }
+            }
+            repeat(4) {
+                if(timedOut.get() || Thread.currentThread().isInterrupted) return Result.UNCONFIRMED
+                val after=serverPids(adb) ?: return Result.UNCONFIRMED
+                if(start && after.isNotEmpty()) {
+                    if(allowPrompt) {
+                        File(dir,"authorized").writeText("yes")
+                        bootCount(app)?.let { DeviceShizukuPreference(app).lastBoot=it }
+                    }
+                    return Result.RUNNING
+                }
+                if(!start && after.isEmpty()) return Result.STOPPED
+                Thread.sleep(300)
+            }
+            return Result.UNCONFIRMED
+        } catch(_:Exception) {
+            return Result.UNAVAILABLE
+        } finally {
+            watchdog.interrupt()
+            runCatching { socket.close() }
+            runCatching { connection?.close() }
+            occupied.set(false)
+        }
+    }
+
+    private fun safeApkPath(path:String)=path.startsWith("/data/app/") && path.endsWith("/base.apk") &&
+        Regex("""/[A-Za-z0-9_./~+=-]+""").matches(path) && !path.contains("..")
+
+    /** Package/process arguments are generated above only; no public shell interface. */
+    private fun command(adb:AdbConnection,command:String):String? {
+        val stream=adb.open("shell:"+command+"; printf '\\n"+marker+"%s\\n' \$?")
+        try {
+            val out=StringBuilder()
+            while(out.length<32768) {
+                val chunk=stream.read()
+                out.append(chunk.toString(Charsets.UTF_8))
+                val end=out.indexOf(marker)
+                if(end>=0) {
+                    val exit=out.substring(end+marker.length).trim().toIntOrNull()
+                    if(exit!=null) return if(exit==0) out.substring(0,end).trim() else null
+                }
+            }
+            return null
+        } finally { runCatching { stream.close() } }
+    }
+
+    private fun serverPids(adb:AdbConnection):Set<Int>? {
+        val output=command(adb,"ps -A -o PID,USER,NAME") ?: return null
+        return parseServerPids(output)
+    }
+    internal fun parseServerPids(output:String):Set<Int>? {
+        val lines=output.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
+        if(lines.firstOrNull()?.split(Regex("""\s+"""))!=listOf("PID","USER","NAME")) return null
+        return lines.drop(1).mapNotNull { line ->
+            val parts=line.split(Regex("""\s+"""),limit=3)
+            if(parts.size==3 && parts[1]=="shell" && parts[2]=="shizuku_server") parts[0].toIntOrNull()?.takeIf { it>1 } else null
+        }.toSet()
+    }
+
+    private fun bootCount(app:Context):Int?=runCatching { Settings.Global.getInt(app.contentResolver,Settings.Global.BOOT_COUNT) }.getOrNull()
+
+    /** No service, alarm or polling; once after a different boot, on actual Home foreground. */
+    fun onLauncherForeground(context:Context) {
+        val app=context.applicationContext
+        val pref=DeviceShizukuPreference(app)
+        val authorized=File(app.noBackupFilesDir,"local_shizuku_adb/authorized").isFile
+        val boot=bootCount(app) ?: return
+        if(!authorized || !pref.enabled || !pref.autoStart || pref.lastBoot==boot || !bootAttempted.compareAndSet(false,true)) return
+        pref.lastBoot=boot
+        Thread {
+            if(DeviceShizukuPreference(app).enabled) change(app,true,false)
+        }.apply { isDaemon=true; start() }
+    }
+}

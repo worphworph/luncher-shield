@@ -129,4 +129,11 @@ class AdvancedDiagnosticsTest {
         assertNull(DeviceVpnStatus.parseRanges("OwnerUid: 10535"))
         assertNull(DeviceVpnStatus.parseRanges("Uids: <{10517, invalid}>"))
     }
+    @Test fun incompleteVpnInventoryShowsOnlyVerifiedLowerBound() {
+        val observed=DeviceVpnStatus.Observation(DeviceVpnStatus.State.SPLIT,listOf(10517..10517),setOf(10535))
+        val visible=listOf(DeviceVpnStatus.Installed("bridge",10517,true),DeviceVpnStatus.Installed("owner",10535,true))
+        assertEquals("Split (≥1)",DeviceVpnStatus.label(observed,"Not visible",visible,false))
+        assertEquals("active · Split",DeviceVpnStatus.label(observed,"Not visible",visible.drop(1),false))
+        assertEquals("Split (1)",DeviceVpnStatus.label(observed,"Not visible",visible,true))
+    }
 }

@@ -40,6 +40,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.luncher.domain.appearance.ColorRoles
 import com.luncher.launcher.ui.AdaptiveTheme
+import com.luncher.launcher.ui.applyPopupAppearance
 import com.luncher.launcher.ui.ListEntry
 import com.luncher.launcher.ui.LuncherAlertDialogBuilder
 import com.luncher.launcher.ui.PopupAppearance
@@ -138,6 +139,9 @@ class DeviceStatusActivity : Activity() {
     private val playbackSelected=mutableSetOf<String>()
     private var restartRequested=false
     private var authorizationPending=false
+    private var lifecycleAuthorizing=false
+    private var lifecycleRunning=false
+    private var lifecycleResult:LocalShizukuLifecycle.Result?=null
     private val shizukuPreference by lazy { DeviceShizukuPreference(this) }
     private val shizukuRaw by lazy { if(Build.VERSION.SDK_INT>=26) DeviceShizukuClient(this,::onShizukuChanged) else null }
     private val shizuku get()=shizukuRaw.takeIf { shizukuPreference.enabled }
@@ -204,7 +208,7 @@ class DeviceStatusActivity : Activity() {
         theme.start()
         shizuku?.start()
         if(!managerLoaded) { loadVisibleApps(); render() }
-        readPage()
+        if(!lifecycleRunning) readPage()
     }
 
     override fun onResume() {
@@ -243,10 +247,24 @@ class DeviceStatusActivity : Activity() {
         super.onBackPressed()
     }
 
+    private fun installedShizukuManager():ApplicationInfo? = diagnosticOrNull("installed Shizuku manager") {
+        packageManager.getApplicationInfo(DeviceShizukuPreference.MANAGER_PACKAGE,0)
+    }
+
+    private fun visibleInstalledApplications():List<ApplicationInfo> {
+        val visible=diagnosticOrNull("visible application names") { packageManager.getInstalledApplications(0) }.orEmpty()
+        // The manager has a narrow manifest package query, even without its server or TV launcher.
+        return (visible+listOfNotNull(installedShizukuManager())).distinctBy { it.packageName }
+    }
+
+    private fun unmeasuredApp(app:ApplicationInfo)=AppSpace(
+        runCatching { app.loadLabel(packageManager).toString() }.getOrDefault(app.packageName),app.packageName,
+        null,null,"—",null,null,(app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0,
+        app.enabled,null,DeviceInventory.volumeForApk(app.sourceDir),app.uid)
+
     private fun loadVisibleApps() {
         if(managerLoaded) return
-        val installed=diagnosticOrNull("visible application names") { packageManager.getInstalledApplications(0) }.orEmpty()
-        managerRows=installed.map { app -> AppSpace(runCatching { app.loadLabel(packageManager).toString() }.getOrDefault(app.packageName),app.packageName,null,null,"—",null,null,(app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0,app.enabled,null,DeviceInventory.volumeForApk(app.sourceDir),app.uid) }
+        managerRows=visibleInstalledApplications().map(::unmeasuredApp)
         managerLoaded=true
     }
 
@@ -272,6 +290,7 @@ class DeviceStatusActivity : Activity() {
 
     /** One snapshot per device-screen opening or explicit refresh; tab switches reuse it. */
     private fun readPage() {
+        if(lifecycleRunning) return
         val service=pool ?: return
         task?.cancel(true)
         shizuku?.cancel()
@@ -457,6 +476,22 @@ class DeviceStatusActivity : Activity() {
             inputType=android.text.InputType.TYPE_CLASS_TEXT
             imeOptions=android.view.inputmethod.EditorInfo.IME_ACTION_DONE
         }
+        fun styleSearchInput() {
+            // Generic popup styling inverts focused TextViews but EditText has no matching
+            // filled focus surface. Give it an explicit opaque surface and a non-stateful color.
+            val surface=actualCard
+            val text=readable(menu.foreground,surface,4.5)
+            query.background=roundRect(surface,menu.corner(this))
+            query.setPadding(dp(10),dp(5),dp(10),dp(5))
+            query.setTextColor(text)
+            query.setHintTextColor(text)
+            val accent=DeviceChartColors.category(surface,0)
+            val selection=composite(alpha(accent,.30f),surface)
+            query.highlightColor=if(adaptiveContrast(text,selection)>=4.5) selection else composite(alpha(text,.10f),surface)
+            if(Build.VERSION.SDK_INT>=29) query.textCursorDrawable?.mutate()?.let { cursor ->
+                cursor.setTint(text); query.textCursorDrawable=cursor
+            }
+        }
         val controls=LinearLayout(this).apply {
             orientation=LinearLayout.HORIZONTAL
             addView(query,LinearLayout.LayoutParams(0,-2,1f))
@@ -464,6 +499,7 @@ class DeviceStatusActivity : Activity() {
         }
         content.addView(controls)
         val results=column()
+        val managerFallback=installedShizukuManager()?.let(::unmeasuredApp)
         val resultScroll=ScrollView(this).apply { isFillViewport=false; addView(results) }
         content.addView(resultScroll,LinearLayout.LayoutParams(-1,dp(270)))
         fun finish(action:()->Unit) { globalSearchDialog?.dismiss(); action() }
@@ -474,7 +510,7 @@ class DeviceStatusActivity : Activity() {
                 results.addView(label("Type a name, package or process to search",14f,rootText))
                 return
             }
-            val apps=managerRows.distinctBy { it.packageName }.sortedBy { it.name.lowercase(Locale.ROOT) }
+            val apps=(managerRows+listOfNotNull(managerFallback)).distinctBy { it.packageName }.sortedBy { it.name.lowercase(Locale.ROOT) }
             val packages=apps.map { it.packageName }.toSet()
             val groups=processReport?.groups.orEmpty().distinctBy { it.key }
             val joined=groups.groupBy { group -> DeviceGlobalSearch.appFor(group.key,group.samples.map { it.name },packages) }
@@ -531,8 +567,11 @@ class DeviceStatusActivity : Activity() {
                 true
             } else false
         }
-        val dialog=LuncherAlertDialogBuilder(this).setTitle("Search").setView(content).setNegativeButton(android.R.string.cancel,null).show()
+        val dialog=LuncherAlertDialogBuilder(this).setTitle("Search").setView(content).setNegativeButton(android.R.string.cancel,null).create()
+        dialog.setOnShowListener { dialog.applyPopupAppearance(); styleSearchInput() }
         globalSearchDialog=dialog
+        dialog.show()
+        styleSearchInput()
         searchResultsChanged=::update
         dialog.setOnDismissListener {
             searchResultsChanged=null; globalSearchDialog=null
@@ -542,40 +581,51 @@ class DeviceStatusActivity : Activity() {
         query.requestFocus()
     }
 
+    /** One user click controls the actual local server. Android may request RSA authorization once. */
     private fun showShizukuControl() {
-        val enabled=shizukuPreference.enabled
+        if(lifecycleRunning || busy) return
         val status=shizukuRaw?.status()
-        val running=status!=null && status!=DeviceShizukuClient.Status.OFFLINE
-        val explanation="Luncher diagnostics: "+(if(enabled) "ON" else "OFF")+
-            "\nServer: "+(if(running) "running (binder confirmed)" else "unavailable; manager can verify")+
-            "\nOnly the Shizuku manager can officially stop/start the global server. Stopping it affects other authorized apps."
-        val builder=LuncherAlertDialogBuilder(this).setTitle("Shizuku").setMessage(explanation)
-            .setNegativeButton(android.R.string.cancel,null)
-            .setNeutralButton("Open manager") { _,_ -> openShizukuManager() }
-        if(enabled && status==DeviceShizukuClient.Status.NEED_PERMISSION) builder.setPositiveButton("Authorize Luncher") { _,_ -> authorizeShizuku() }
-        else if(enabled) builder.setPositiveButton("Turn off diagnostics") { _,_ -> setShizukuEnabled(false); if(running) openShizukuManager() }
-        else builder.setPositiveButton("Turn on diagnostics") { _,_ -> setShizukuEnabled(true)
-            if(status==DeviceShizukuClient.Status.NEED_PERMISSION) authorizeShizuku()
-            else if(status!=DeviceShizukuClient.Status.AUTHORIZED) openShizukuManager()
-        }
-        builder.show()
-    }
-
-    private fun setShizukuEnabled(enabled:Boolean) {
-        if(shizukuPreference.enabled==enabled) return
-        shizukuPreference.enabled=enabled
+        if(status==null) { Toast.makeText(this,"Shizuku unavailable on this device",Toast.LENGTH_LONG).show(); return }
+        val running=status!=DeviceShizukuClient.Status.OFFLINE || lifecycleResult==LocalShizukuLifecycle.Result.RUNNING
+        val start=!running
+        shizukuPreference.enabled=start
+        shizukuPreference.autoStart=false
         generation++
-        task?.cancel(true)
-        task=null
-        busy=false
-        authorizationPending=false
+        task?.cancel(true); task=null
         shizukuRaw?.stop()
-        if(enabled) shizukuRaw?.start()
-        panelCache.clear()
-        processReport=null
-        advancedResult=null
-        playbackSelected.clear()
-        readPage()
+        lifecycleRunning=true
+        lifecycleAuthorizing=false
+        authorizationPending=false
+        busy=true
+        if(start) Toast.makeText(this,"Starting Shizuku. Allow Android USB debugging if prompted.",Toast.LENGTH_LONG).show()
+        render(reuseExisting=true)
+        Thread {
+            val result=LocalShizukuLifecycle.change(applicationContext,start,true)
+            runOnUiThread {
+                lifecycleRunning=false
+                lifecycleResult=result
+                if(result==LocalShizukuLifecycle.Result.RUNNING && start) shizukuPreference.autoStart=true
+                if(pool==null || isFinishing || isDestroyed) return@runOnUiThread
+                busy=false
+                panelCache.clear()
+                processReport=null; advancedResult=null; playbackSelected.clear()
+                if(start && result==LocalShizukuLifecycle.Result.RUNNING) {
+                    lifecycleAuthorizing=true
+                    shizukuRaw?.start()
+                    onShizukuChanged()
+                    if(lifecycleAuthorizing) Toast.makeText(this,"Shizuku server started; waiting for authorization.",Toast.LENGTH_LONG).show()
+                } else {
+                    if(start && result!=LocalShizukuLifecycle.Result.RUNNING) shizukuPreference.enabled=false
+                    val message=when(result) {
+                        LocalShizukuLifecycle.Result.STOPPED -> "Shizuku server stopped."
+                        LocalShizukuLifecycle.Result.BUSY -> "Shizuku operation already running."
+                        else -> "Shizuku state could not be changed or verified. Check local ADB authorization."
+                    }
+                    Toast.makeText(this,message,Toast.LENGTH_LONG).show()
+                    readPage()
+                }
+            }
+        }.apply { isDaemon=true; start() }
     }
 
     private fun openShizukuManager() {
@@ -589,6 +639,14 @@ class DeviceStatusActivity : Activity() {
 
     private fun onShizukuChanged() {
         if(pool==null) return
+        if(lifecycleAuthorizing) {
+            when(shizuku?.status()) {
+                DeviceShizukuClient.Status.NEED_PERMISSION -> { lifecycleAuthorizing=false; authorizeShizuku() }
+                DeviceShizukuClient.Status.AUTHORIZED -> { lifecycleAuthorizing=false; readPage() }
+                else -> if(!busy) render(reuseExisting=true)
+            }
+            return
+        }
         if(authorizationPending && shizuku?.status()==DeviceShizukuClient.Status.AUTHORIZED) {
             authorizationPending=false
             readPage()
@@ -631,7 +689,7 @@ class DeviceStatusActivity : Activity() {
         val access=hasUsageAccess()
         val stats=if(Build.VERSION.SDK_INT>=26 && access) diagnosticOrNull("storage stats") { getSystemService(StorageStatsManager::class.java) } else null
         val pm=packageManager
-        val local=diagnosticOrNull("visible applications") { pm.getInstalledApplications(0) }.orEmpty().associateBy { it.packageName }
+        val local=visibleInstalledApplications().associateBy { it.packageName }
         val shell=shizuku?.inventory()
         val all=shell ?: local.values.map { app -> DeviceInventory.Package(app.packageName,app.uid,
             (app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0,app.enabled,null) }
@@ -728,7 +786,7 @@ class DeviceStatusActivity : Activity() {
         val actual=shizukuRaw?.status()
         val state=when {
             actual==DeviceShizukuClient.Status.AUTHORIZED && shizukuPreference.enabled -> "Authorized"
-            actual!=null && actual!=DeviceShizukuClient.Status.OFFLINE -> "Server running"
+            actual!=null && actual!=DeviceShizukuClient.Status.OFFLINE || lifecycleResult==LocalShizukuLifecycle.Result.RUNNING -> "Server running"
             else -> "Server unavailable"
         }
         val color=when(state) {
@@ -742,11 +800,10 @@ class DeviceStatusActivity : Activity() {
             minimumHeight=dp(36); setPadding(dp(6),dp(4),dp(6),dp(4))
             addView(OverviewIcon(this@DeviceStatusActivity,OverviewIcon.Kind.LINK,color),LinearLayout.LayoutParams(dp(20),dp(20)).apply { marginEnd=dp(5) })
             addView(label("Shizuku",13f,rootText).apply { isDuplicateParentStateEnabled=true; setTextColor(stateColors(rootText,roles.inverseOnSurface)) })
-            contentDescription="Shizuku · "+state+" · Diagnostics "+(if(shizukuPreference.enabled) "ON" else "OFF")
+            contentDescription="Shizuku · "+state+" · "+(if(state=="Server unavailable") "Start" else "Stop")
             style(roles)
             setOnClickListener { showShizukuControl() }
         }
-        statusStrip.addView(control,LinearLayout.LayoutParams(dp(99),-2))
         statusStrip.addView(ListEntry(this).apply {
             tag="global-search"; isFocusable=true; isFocusableInTouchMode=true; gravity=Gravity.CENTER
             minimumHeight=dp(36); contentDescription="Search apps and processes"; style(roles)
@@ -754,6 +811,7 @@ class DeviceStatusActivity : Activity() {
             setOnClickListener { showGlobalSearch() }
         },LinearLayout.LayoutParams(dp(36),-2))
         statusStrip.addView(refreshButton,LinearLayout.LayoutParams(dp(92),-2))
+        statusStrip.addView(control,LinearLayout.LayoutParams(dp(99),-2))
         refreshButton.nextFocusDownId=tabs[when(page){Page.ADVANCED->1;Page.USB->2;else->0}].id
         val snap=snapshot
         val internal=snap?.disks?.firstOrNull { it.id=="internal" }

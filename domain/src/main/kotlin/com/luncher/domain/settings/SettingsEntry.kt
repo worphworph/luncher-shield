@@ -30,6 +30,12 @@ sealed interface SettingsEntry {
     /** On-demand device memory and storage information. */
     data object DeviceStatus : SettingsEntry
 
+    /** User-confirmed device restart via optional privileged service. */
+    data object RestartShield : SettingsEntry
+
+    /** Opens NVIDIA's remote-locator feature. */
+    data object FindRemote : SettingsEntry
+
     /** Opens the device's own settings app. */
     data object SystemSettings : SettingsEntry
 }

@@ -65,12 +65,17 @@ internal object DeviceVpnStatus {
         if(state==State.INACTIVE) return if(localVpn=="Connected") "active" else "not active"
         val count=count(observation,installed,complete)
         val scope=observed.ranges
+        val visible=if(count==null && scope!=null) installed.distinctBy { it.packageName }.count { app ->
+            app.uid?.let { uid -> uid !in observed.owners && scope.any { uid in it } }==true
+        }.takeIf { it>0 } else null
         val ordinary=installed.filter { it.ordinary==true && it.uid?.let { uid -> uid !in observed.owners }==true }
         val partial=complete && scope!=null && ordinary.any { app -> app.uid?.let { uid -> scope.none { uid in it } }==true }
         val split=state==State.SPLIT || partial
         return when {
             count!=null && split -> "Split ($count)"
             count!=null -> "active · "+count+(if(count==1) " app" else " apps")
+            visible!=null && split -> "Split (≥$visible)"
+            visible!=null -> "active · ≥$visible apps"
             split -> "active · Split"
             else -> "active"
         }

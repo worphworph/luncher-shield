@@ -109,6 +109,11 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
         }
     }
 
+    override fun rebootShield():Boolean {
+        if(!isOwner() || !android.os.Build.MANUFACTURER.equals("NVIDIA",ignoreCase=true)) return false
+        return runFixed(listOf("/system/bin/svc","power","reboot"))!=null
+    }
+
     override fun destroy() {
         // Shizuku itself invokes the reserved destroy transaction when unbinding.
         if(Binder.getCallingUid()==ownerUid || Binder.getCallingUid()==2000) exitProcess(0)

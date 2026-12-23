@@ -48,6 +48,8 @@ class SettingsActivity : Activity() {
     private lateinit var panel: View
     private lateinit var entries: LinearLayout
     private var rdFooter: RealDebridFooter? = null
+    private var rebootClient:DeviceShizukuClient?=null
+    private var rebootWorker:Thread?=null
     private val theme by lazy { ScreenTheme(graph.appearanceSettings) { styleMenu(it) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,6 +73,8 @@ class SettingsActivity : Activity() {
     override fun onStop() {
         super.onStop()
         rdFooter?.stop()
+        rebootWorker?.interrupt(); rebootWorker=null
+        rebootClient?.stop(); rebootClient=null
         optimizing.stop()
         bannerListener?.let(graph.preparedTileImages::removeListener)
         bannerListener = null
@@ -106,6 +110,8 @@ class SettingsActivity : Activity() {
         SettingsEntry.Vpn -> R.string.settings_vpn
         SettingsEntry.Notifications -> R.string.settings_notification_filters
         SettingsEntry.DeviceStatus -> R.string.settings_device_status
+        SettingsEntry.RestartShield -> R.string.settings_restart_shield
+        SettingsEntry.FindRemote -> R.string.settings_find_remote
         SettingsEntry.Layouts -> R.string.settings_layouts
         SettingsEntry.Folders -> R.string.settings_create_folder
         SettingsEntry.OptimizeWallpapers -> R.string.settings_graphics_optimization
@@ -118,6 +124,8 @@ class SettingsActivity : Activity() {
         SettingsEntry.Vpn -> UiR.drawable.icon_tv
         SettingsEntry.Notifications -> UiR.drawable.icon_notification_envelope
         SettingsEntry.DeviceStatus -> UiR.drawable.icon_tv
+        SettingsEntry.RestartShield -> R.drawable.settings_restart
+        SettingsEntry.FindRemote -> R.drawable.settings_remote
         SettingsEntry.Layouts -> UiR.drawable.icon_folder
         SettingsEntry.Folders -> UiR.drawable.icon_folder
         SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_image
@@ -127,7 +135,7 @@ class SettingsActivity : Activity() {
     /** At the entry's end: a screen of Luncher's, or another app. */
     private fun end(entry: SettingsEntry): Int = when (entry) {
         SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.Notifications, SettingsEntry.DeviceStatus -> UiR.drawable.icon_chevron
-        SettingsEntry.SystemSettings -> UiR.drawable.icon_open
+        SettingsEntry.SystemSettings, SettingsEntry.RestartShield, SettingsEntry.FindRemote -> UiR.drawable.icon_open
     }
 
     private fun open(entry: SettingsEntry) = when (entry) {
@@ -136,10 +144,63 @@ class SettingsActivity : Activity() {
         SettingsEntry.Vpn -> chooseVpn()
         SettingsEntry.Notifications -> NotificationFilterEditor.show(this)
         SettingsEntry.DeviceStatus -> openOwnPanel(Intent(this, DeviceStatusActivity::class.java))
+        SettingsEntry.RestartShield -> askRestartShield()
+        SettingsEntry.FindRemote -> findRemote()
         SettingsEntry.Layouts -> showLayouts()
         SettingsEntry.Folders -> showFolders()
         SettingsEntry.OptimizeWallpapers -> graphicsOptimization()
         SettingsEntry.SystemSettings -> openSystemSettings()
+    }
+
+    private fun askRestartShield() {
+        if(!android.os.Build.MANUFACTURER.equals("NVIDIA",ignoreCase=true) || android.os.Build.VERSION.SDK_INT<26) {
+            Toast.makeText(this,"Restart is unavailable on this device. Use Android system settings.",Toast.LENGTH_LONG).show()
+            return
+        }
+        val client=rebootClient ?: DeviceShizukuClient(this) {
+            Toast.makeText(this,"Shizuku status changed. Select Restart Shield again.",Toast.LENGTH_SHORT).show()
+        }.also { rebootClient=it; it.start() }
+        when(client.status()) {
+            DeviceShizukuClient.Status.AUTHORIZED -> com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+                .setTitle("Restart Shield?")
+                .setMessage("This restarts the whole device, closes apps and interrupts playback and connections.")
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton("Restart") { _,_ ->
+                    if(rebootWorker?.isAlive==true) return@setPositiveButton
+                    if(client.status()!=DeviceShizukuClient.Status.AUTHORIZED) {
+                        Toast.makeText(this,"Shizuku is no longer authorized.",Toast.LENGTH_LONG).show()
+                        return@setPositiveButton
+                    }
+                    rebootWorker=Thread {
+                        val result=client.rebootShield()
+                        main.post {
+                            if(!isFinishing && !isDestroyed) Toast.makeText(this,
+                                if(result==true) "Restart request accepted. Waiting for Android."
+                                else "Restart could not be confirmed. Check the device before retrying.",Toast.LENGTH_LONG).show()
+                        }
+                    }.apply { isDaemon=true; start() }
+                }.show()
+            DeviceShizukuClient.Status.NEED_PERMISSION -> com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+                .setTitle("Authorize Shizuku").setMessage("Allow Luncher to request a device restart. No restart is sent until you confirm it separately.")
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton("Authorize") { _,_ -> if(!client.requestPermission()) Toast.makeText(this,"Authorization unavailable. Open Shizuku manager.",Toast.LENGTH_LONG).show() }.show()
+            else -> com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+                .setTitle("Restart unavailable").setMessage("Start and authorize Shizuku first, or use Android system settings.")
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton("System settings") { _,_ -> openSystemSettings() }.show()
+        }
+    }
+
+    private fun findRemote() {
+        val pkg="com.nvidia.remotelocator"
+        val component=android.content.ComponentName(pkg,"com.nvidia.remotelocator.ShieldRemoteLocatorActivity")
+        val available=runCatching {
+            val info=packageManager.getActivityInfo(component,0)
+            info.enabled && info.exported && (info.permission.isNullOrEmpty() || checkCallingOrSelfPermission(info.permission)==android.content.pm.PackageManager.PERMISSION_GRANTED)
+        }.getOrDefault(false)
+        if(available && runCatching { startActivity(Intent(Intent.ACTION_VIEW).setComponent(component)) }.isSuccess) return
+        Toast.makeText(this,"Open Remotes & Accessories → SHIELD Accessories → SHIELD remote → Find this remote.",Toast.LENGTH_LONG).show()
+        openSystemSettings()
     }
 
     private fun assignedWallpapers(): List<com.luncher.domain.pictures.Picture> {

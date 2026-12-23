@@ -140,5 +140,11 @@ class DeviceStatusDashboardTest {
         org.junit.Assert.assertNull(DeviceGlobalSearch.appFor("native",listOf("com.example.app:worker","com.other"),known))
         org.junit.Assert.assertNull(DeviceGlobalSearch.appFor("com.example.application",listOf(),known))
         assertTrue(DeviceGlobalSearch.matches("  WORKER ",listOf("com.example.app:worker")))
+        assertTrue(DeviceGlobalSearch.matches("Shizuku",listOf(DeviceShizukuPreference.MANAGER_PACKAGE)))
+    }
+    @Test fun localAdbOnlyRecognizesExactShellOwnedShizukuServer() {
+        val output="PID USER NAME\n123 shell shizuku_server\n124 root shizuku_server\n125 shell shizuku_server_helper\n126 u0_a12 moe.shizuku.privileged.api"
+        assertEquals(setOf(123),LocalShizukuLifecycle.parseServerPids(output))
+        org.junit.Assert.assertNull(LocalShizukuLifecycle.parseServerPids("unavailable"))
     }
 }

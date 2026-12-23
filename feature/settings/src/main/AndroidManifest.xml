@@ -12,6 +12,7 @@
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.nvidia.shieldtech.accessoryui" />
+        <package android:name="com.nvidia.remotelocator" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />

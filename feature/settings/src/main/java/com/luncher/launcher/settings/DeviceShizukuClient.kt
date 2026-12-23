@@ -69,6 +69,7 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
     fun inventory():List<DeviceInventory.Package>?=call { decodeInventory(it.readInventory()) }
     fun forceStop(packageName:String):Boolean?=call { it.forceStopPackage(packageName) }
     fun movePackage(packageName:String,target:String):Bundle?=call { it.movePackage(packageName,target) }
+    fun rebootShield():Boolean?=call { it.rebootShield() }
 
     private fun <T> call(action:(IShieldDiagnosticsService)->T):T? {
         if(status()!=Status.AUTHORIZED || Thread.currentThread().isInterrupted) return null
@@ -96,7 +97,7 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
         val service=AtomicReference<IShieldDiagnosticsService?>()
         private var bound=false // main-thread only
         private val args=Shizuku.UserServiceArgs(ComponentName(appContext.packageName,ShieldDiagnosticsUserService::class.java.name))
-            .daemon(false).processNameSuffix("shield_diagnostics").tag("shield-diagnostics").version(3)
+            .daemon(false).processNameSuffix("shield_diagnostics").tag("shield-diagnostics").version(4)
 
         fun bind() { main.post {
             if(closed.get() || status()!=Status.AUTHORIZED) { ready.countDown(); return@post }

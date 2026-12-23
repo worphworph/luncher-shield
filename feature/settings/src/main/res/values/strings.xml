@@ -595,4 +595,6 @@
     <string name="settings_notify_ongoing">Persistent notifications</string>
     <string name="settings_notify_services">Foreground service status</string>
     <string name="settings_notification_filters">Notifications</string>
+    <string name="settings_restart_shield">Restart Shield</string>
+    <string name="settings_find_remote">Find my remote</string>
 </resources>
