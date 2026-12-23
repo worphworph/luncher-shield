@@ -171,7 +171,7 @@ class DeviceStatusActivity : Activity() {
         }
     }
 
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
         if(page!=Page.OVERVIEW) {
             select(Page.OVERVIEW)
