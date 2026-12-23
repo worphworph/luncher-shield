@@ -27,8 +27,15 @@ object PopupAppearance {
             Color.red(color), Color.green(color), Color.blue(color))
         val foreground: Int get() = if (opacity >= 65 && (Color.red(color) * .299f +
             Color.green(color) * .587f + Color.blue(color) * .114f) > 155f) Color.BLACK else Color.WHITE
+        /** A subtle tone of this menu itself, never a color from the unrelated home palette. */
+        val raisedSurface: Int get() {
+            val hsv = FloatArray(3)
+            Color.colorToHSV(color, hsv)
+            hsv[2] = (hsv[2] + if (hsv[2] < .72f) .10f else -.10f).coerceIn(0f, 1f)
+            return Color.HSVToColor(Color.alpha(background), hsv)
+        }
         fun corner(context: Context): Float = radius * context.resources.displayMetrics.density
-        fun roles(base: ColorRoles): ColorRoles = base.copy(surface = background,
+        fun roles(base: ColorRoles): ColorRoles = base.copy(surface = background, surfaceHigh = raisedSurface,
             onSurface = foreground, onSurfaceVariant = foreground)
     }
 
@@ -101,9 +108,19 @@ fun AlertDialog.applyPopupAppearance() {
         if (view is ViewGroup) for (i in 0 until view.childCount) paint(view.getChildAt(i))
     }
     window?.decorView?.let(::paint)
+    for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)) {
+        getButton(which)?.let { button ->
+            val start = button.paddingStart
+            val top = button.paddingTop
+            val end = button.paddingEnd
+            val bottom = button.paddingBottom
+            button.background = stateBackground(roundRect(highlight, style.corner(context)), null, null)
+            button.setPaddingRelative(start, top, end, bottom)
+        }
+    }
     listView?.let { list ->
         list.setBackgroundColor(Color.TRANSPARENT)
-        list.selector = stateBackground(roundRect(highlight, style.corner(context).coerceAtMost(12f * context.resources.displayMetrics.density)), null, null)
+        list.selector = stateBackground(roundRect(highlight, style.corner(context)), null, null)
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView?, state: Int) = Unit
             override fun onScroll(view: AbsListView?, first: Int, visible: Int, total: Int) {

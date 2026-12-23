@@ -366,6 +366,8 @@
     <string name="settings_pictures_folder_note">OK adds a copy to Luncher\'s pictures. After that, the file and the USB drive are no longer needed.</string>
     <!-- In place of that list, while Luncher looks for pictures, or when there are none. -->
     <string name="settings_pictures_folder_looking">Looking for pictures…</string>
+    <string name="settings_pictures_selected_folder">Original graphics folder: %1$s</string>
+    <string name="settings_pictures_saved_library">Saved library</string>
     <string name="settings_pictures_folder_empty">No pictures in the folder yet</string>
     <!-- The names of picture formats some TVs can't show, the same in every language. -->
     <string name="settings_pictures_format_heif" translatable="false">HEIF (HEIC)</string>

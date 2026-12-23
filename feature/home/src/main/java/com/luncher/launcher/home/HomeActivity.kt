@@ -621,7 +621,7 @@ class HomeActivity : Activity() {
                                     updated.withMovedTiles(updated.shown, placements)
                                 }
                                 explicit.shown.firstOrNull { it.launchable == app.launchable }
-                                    ?.let { customizations.save(explicit.withUniformRowTileSize(it)) }
+                                    ?.let { customizations.save(explicit.withUniformRowStyle(it)) }
                             }.create().also { it.show() }
                     }
                 }

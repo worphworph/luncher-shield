@@ -83,7 +83,7 @@ class TileWallpaperActivity : Activity() {
         status = TextView(this).apply {
             textSize = 14f
             setTextColor(theme.roles.onSurfaceVariant)
-            text = dropFolder()
+            text = graph.originalGraphicsFolder?.destination() ?: dropFolder()
         }
         list = ListView(this).apply {
             adapter = rows
@@ -107,6 +107,7 @@ class TileWallpaperActivity : Activity() {
         if (!::list.isInitialized) return
         active = true
         theme.start()
+        status.text = graph.originalGraphicsFolder?.destination() ?: dropFolder()
         val request = ++generation
         selected = if (logoMode) graph.appearanceSettings.read().topBar.logoPicture else {
             val arrangements = arranged()
@@ -268,7 +269,10 @@ class TileWallpaperActivity : Activity() {
                 }
                 is Entry.Library -> {
                     label.text = entry.picture.name
-                    detail.text = details(entry.picture.width, entry.picture.height, entry.picture.bytes)
+                    detail.text = details(entry.picture.width, entry.picture.height, entry.picture.bytes).let { detailText ->
+                        if (graph.originalGraphicsFolder?.destination() != null) getString(R.string.settings_pictures_saved_library) + " · " + detailText
+                        else detailText
+                    }
                     selected == entry.picture.id
                 }
                 is Entry.Folder -> {

@@ -81,7 +81,6 @@ class SettingsActivity : Activity() {
 
     private fun styleMenu(roles: ColorRoles) {
         panel.stylePanel(roles)
-        rdFooter?.style(roles)
     }
 
     override fun onResume() {
@@ -96,7 +95,8 @@ class SettingsActivity : Activity() {
             view.findViewById<ImageView>(R.id.settings_entry_icon).setImageResource(icon(entry))
             view.findViewById<ImageView>(R.id.settings_entry_end).setImageResource(end(entry))
             view.setOnClickListener { open(entry) }
-            entries.addView(view)
+            // The account status is part of the scroll, always after every normal menu entry.
+            entries.addView(view, entries.indexOfChild(findViewById<View>(R.id.settings_rd_footer)))
         }
     }
 

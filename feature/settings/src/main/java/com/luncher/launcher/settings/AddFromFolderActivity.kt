@@ -140,7 +140,7 @@ class AddFromFolderActivity : Activity() {
         // A screen opened anew starts with none kept (one killed while it showed left them); made
         // anew by a configuration change, it finds them.
         if (savedInstanceState == null) folders.forgetPreviews()
-        findViewById<FolderLine>(R.id.settings_pictures_folder_where).show(getString(R.string.settings_pictures_folder_where, dropFolder()), dropFolder())
+        showFolderLocation()
         list.adapter = rows
         list.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) = showPreview(pictures[position])
@@ -161,9 +161,17 @@ class AddFromFolderActivity : Activity() {
         preview.clipToOutline = true
     }
 
+    private fun showFolderLocation() {
+        val selected = graph.originalGraphicsFolder?.destination()
+        val location = selected ?: dropFolder()
+        val label = getString(if (selected == null) R.string.settings_pictures_folder_where else R.string.settings_pictures_selected_folder, location)
+        findViewById<FolderLine>(R.id.settings_pictures_folder_where).show(label, location)
+    }
+
     override fun onStart() {
         super.onStart()
         theme.start()
+        showFolderLocation()
         started = true
         val request = ++listing
         folders.list { found ->

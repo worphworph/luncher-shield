@@ -44,6 +44,26 @@ class RowMoveSessionTest {
         assertEquals(small.rowTopDp, position.rowTopDp)
         assertEquals(small.rowHeightDp, position.rowHeightDp)
     }
+    @Test fun `matching row copies icon style but retains moved tile artwork and identity`() {
+        val reference = com.luncher.domain.apps.TileImage(null, useAppIcon = true, iconPackage = "ref", iconDrawable = "ref_icon",
+            iconCorner = 20, iconBackgroundColor = 0x66334455, iconScale = 160, iconBackgroundCorner = 8, bareIconScale = 145)
+        val heldImage = com.luncher.domain.apps.TileImage(null, useAppIcon = true, iconPackage = "held", iconDrawable = "held_icon")
+        val positions = mapOf(a.launchable to AppCustomization(image = reference, placement = small),
+            b.launchable to AppCustomization(image = reference, placement = small),
+            c.launchable to AppCustomization(image = heldImage, placement = large))
+        val apps = listOf(a,b,c)
+        val start = homeApps(apps, "com.luncher.launcher", AppArrangement(order=apps.map { it.launchable }, hidden=emptyList()), positions, Locale.ENGLISH)
+        val matched = RowMoveSession(start, c.launchable, true)
+        assertTrue(matched.move(Direction.UP))
+        val got = matched.arranged.shown[matched.heldIndex].customization
+        assertEquals(reference.copy(iconPackage = heldImage.iconPackage, iconDrawable = heldImage.iconDrawable), got.image)
+        assertEquals(small, got.placement)
+        val kept = RowMoveSession(start, c.launchable, false)
+        assertTrue(kept.move(Direction.UP))
+        assertEquals(heldImage, kept.arranged.shown[kept.heldIndex].customization.image)
+        assertEquals(large.heightDp, kept.arranged.shown[kept.heldIndex].customization.placement!!.heightDp)
+    }
+
     @Test fun `down creates row only when it splits an existing row`() {
         val move = session(true)
         assertFalse(move.move(Direction.DOWN))

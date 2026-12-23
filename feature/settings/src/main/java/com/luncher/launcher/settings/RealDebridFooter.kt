@@ -7,19 +7,16 @@ import android.os.Looper
 import android.view.View
 import android.widget.TextView
 import com.luncher.domain.accounts.RealDebridAccount
-import com.luncher.domain.appearance.ColorRoles
 import com.luncher.launcher.ui.LuncherAlertDialogBuilder
-import com.luncher.launcher.ui.roundRect
 import java.text.DateFormat
 import java.util.Date
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
-/** A footer independent of the menu's list. All work is bound to Settings' visible lifetime. */
+/** The last item of the scrolling menu. All work is bound to Settings' visible lifetime. */
 internal class RealDebridFooter(private val activity: Activity, private val account: RealDebridAccount) {
     private val footer = activity.findViewById<View>(R.id.settings_rd_footer)
-    private val row = activity.findViewById<View>(R.id.settings_rd_row)
     private val label = activity.findViewById<TextView>(R.id.settings_rd_status)
     private val main = Handler(Looper.getMainLooper())
     private val generation = AtomicInteger()
@@ -29,13 +26,7 @@ internal class RealDebridFooter(private val activity: Activity, private val acco
 
     init {
         footer.visibility = View.VISIBLE
-        row.setOnClickListener { options() }
-    }
-
-    fun style(roles: ColorRoles) {
-        val radius = 8f * activity.resources.displayMetrics.density
-        footer.background = roundRect(roles.surfaceHigh, radius)
-        activity.findViewById<View>(R.id.settings_rd_separator).setBackgroundColor(roles.outlineVariant)
+        footer.setOnClickListener { options() }
     }
 
     fun start() {

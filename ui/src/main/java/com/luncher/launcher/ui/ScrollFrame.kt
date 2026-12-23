@@ -40,10 +40,12 @@ open class ScrollFrame @JvmOverloads constructor(context: Context, attrs: Attrib
      * Its corners' radius, in px, which what scrolls under its edges is cut along:
      * `corner_container`'s; set, from then on (a tile's menu, whose corners follow the tiles').
      */
-    var corner: Float = resources.getDimension(R.dimen.corner_container)
+    private var appliedCorner = resources.getDimension(R.dimen.corner_container)
+    var corner: Float
+        get() = appliedCorner
         set(value) {
-            if (value == field) return
-            field = value
+            if (value == appliedCorner) return
+            appliedCorner = value
             invalidateOutline()
             styled?.let { styled = null; style(it) }
         }
@@ -70,7 +72,10 @@ open class ScrollFrame @JvmOverloads constructor(context: Context, attrs: Attrib
     }
 
     override fun style(roles: ColorRoles) {
-        if (roles == styled) return
+        val radius = PopupAppearance.read(context).corner(context)
+        if (roles == styled && appliedCorner == radius) return
+        appliedCorner = radius
+        invalidateOutline()
         styled = roles
         val color = if (fill == FILL_HIGH) roles.surfaceHigh else roles.surface
         background = if (fill == FILL_NONE) null else roundRect(color, corner)

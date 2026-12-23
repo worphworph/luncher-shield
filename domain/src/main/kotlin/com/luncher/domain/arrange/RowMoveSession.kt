@@ -1,6 +1,7 @@
 package com.luncher.domain.arrange
 
 import com.luncher.domain.apps.ArrangedApps
+import com.luncher.domain.apps.AppCustomization
 import com.luncher.domain.apps.LaunchableApp
 import com.luncher.domain.apps.TilePlacement
 import com.luncher.domain.layout.Direction
@@ -40,6 +41,7 @@ class RowMoveSession(
             if (destinationIndex < 0) return false
             val placement = app.customization.placement!!
             val changes = mutableMapOf<LaunchableApp, TilePlacement>()
+            val styles = mutableMapOf<LaunchableApp, AppCustomization>()
             val target = rows.getOrNull(destinationIndex)
             if (target == null) {
                 // A singleton at the bottom would just create another empty row on every press.
@@ -50,7 +52,16 @@ class RowMoveSession(
                 rows.add(mutableListOf(app))
                 changes[held] = placement.copy(row = nextRow, centerSection = false)
             } else {
-                val reference = target[column.coerceAtMost(target.lastIndex)].customization.placement!!
+                val referenceApp = target[column.coerceAtMost(target.lastIndex)]
+                val reference = referenceApp.customization.placement!!
+                if (fit) {
+                    // Prefer the same destination column, or its closest icon tile for icon styling.
+                    val isIcon = app.customization.image?.let { it.useAppIcon && it.picture == null } == true
+                    val style = if (isIcon) target.withIndex().filter { (_, tile) ->
+                        tile.customization.image?.let { it.useAppIcon && it.picture == null } == true
+                    }.minByOrNull { kotlin.math.abs(it.index - column) }?.value ?: referenceApp else referenceApp
+                    styles[held] = style.customization
+                }
                 // When the start of a section disappears, its next remaining row inherits the marker.
                 if (source.size == 1 && placement.centerSection) {
                     val next = rows.getOrNull(sourceIndex + 1)
@@ -73,7 +84,7 @@ class RowMoveSession(
                     rowAppName = rowSettings.rowAppName, centerSection = rowSettings.centerSection,
                     sectionAlignment = rowSettings.sectionAlignment)
             }
-            arranged = arranged.withMovedTiles(rows.flatten(), changes)
+            arranged = arranged.withMovedTiles(rows.flatten(), changes, styles)
         }
         moved = true
         return true

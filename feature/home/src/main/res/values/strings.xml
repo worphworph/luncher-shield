@@ -84,9 +84,9 @@
     <string name="home_placement_row_bottom">Row bottom gap: %1$d dp</string>
     <string name="home_placement_row_left">Row left margin: %1$d dp</string>
     <string name="home_placement_gap">Extra space (dp)</string>
-    <string name="home_placement_uniform_row">Apply tile size and gaps to entire row</string>
+    <string name="home_placement_uniform_row">Apply tile style to entire row</string>
     <string name="home_placement_uniform_icon_confirm">Apply size and gaps to the row, and copy icon and background corner radii, background color and icon size to its icon tiles? Artwork and app assignments will be kept.</string>
-    <string name="home_placement_uniform_confirm">Apply this width, height, left gap and right gap to every tile in the row? Artwork and app assignments will be kept.</string>
+    <string name="home_placement_uniform_confirm">Apply this tile’s dimensions, gaps, row settings and visual style to the entire row? Icon size, color, transparency and corners will be copied to icon tiles. Artwork, app assignments and wallpapers will be kept.</string>
     <string name="home_placement_row_names">Row App Name: %1$s</string>
     <string name="home_row_name_title">App names for this row</string>
     <string name="home_row_name_global">Use global setting</string>
@@ -99,9 +99,9 @@
     <string name="home_section_top">New section · Top</string>
     <string name="home_section_center">New section · Center</string>
     <string name="home_section_bottom">New section · Bottom</string>
-    <string name="home_move_size_title">Tile size when moving between rows</string>
-    <string name="home_move_fit">Match destination row size and gaps</string>
-    <string name="home_move_keep">Keep tile size and gaps</string>
+    <string name="home_move_size_title">Tile style when moving between rows</string>
+    <string name="home_move_fit">Match destination row style</string>
+    <string name="home_move_keep">Keep current tile style</string>
     <string name="home_delete_folder">Delete folder tile</string>
     <string name="home_delete_folder_confirm">Delete this folder tile? The applications inside will stay installed.</string>
     <string name="home_group_main_app">%1$s (main app)</string>

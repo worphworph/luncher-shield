@@ -34,8 +34,7 @@ import com.luncher.launcher.ui.R as UiR
  * [AppAction]s), each with its icon, the first one focused. No title: the tile under it, focused
  * and zoomed, says which app it's for. One the device can't do is dimmed, and the focus passes it by. OK on one closes the
  * menu and does it (one that opens a screen keeps it up until the screen comes over it:
- * [Handover.toScreen]); Back closes it, as any dialog. In the theme's colors, its corners as round as
- * the tiles' up to a panel's ([style], [menuCorner]).
+ * [Handover.toScreen]); Back closes it, as any dialog. In the theme's colors, its corners follow the shared menu appearance ([style]).
  *
  * A window of its own, so Android keeps the keys and the focus in it while it shows, and the tile
  * under it keeps its focus, zoomed as it is. Made once, the first time it's needed, and shown again
@@ -55,7 +54,6 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
 
     /** The menu's corners and its entries', in px, as [style] last set them. */
     private var corner = 0f
-    private var entryCorner = 0f
 
     /** The app whose menu shows; null while it doesn't. */
     var app: HomeApp? = null
@@ -76,8 +74,8 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
     private val entrance = if (WindowEntrance.NEEDED) WindowEntrance(checkNotNull(window).decorView, from = GROWN_FROM) else null
 
     /**
-     * In the theme's colors, [roles], its corners following the tiles' [corners] (see
-     * [menuCorner]), its entries' concentric with them ([entryCorner]). Made anew only when either changes.
+     * In the theme's colors, [roles], its window and entries share the menu appearance.
+     * Tile corners remain independent.
      */
     fun style(roles: ColorRoles, corners: Corners) {
         val next = com.luncher.launcher.ui.PopupAppearance.read(context)
@@ -85,12 +83,7 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
         popup = next
         this.roles = roles
         this.corners = corners
-        val resources = context.resources
         corner = next.corner(context)
-        val density = resources.displayMetrics.density
-        entryCorner = entryCorner(corner, resources.getDimension(R.dimen.home_menu_padding), resources.getDimension(R.dimen.home_menu_entry_corner_least), density)
-        for (i in 0 until entries.childCount) (entries.getChildAt(i) as ListEntry).corner = entryCorner
-        panel.corner = corner
         checkNotNull(window).stylePanel(roles, corner)
     }
 
@@ -116,7 +109,6 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
     /** The view of [entry]: its icon and label; unavailable, dimmed, out of the focus's way, and OK does nothing. */
     private fun entryView(entry: AppMenuEntry, act: (AppAction) -> Unit): ListEntry {
         val view = layoutInflater.inflate(R.layout.home_tile_menu_entry, entries, false) as ListEntry
-        if (roles != null) view.corner = entryCorner
         view.findViewById<TextView>(R.id.home_tile_menu_label).setText(label(entry.action))
         view.findViewById<ImageView>(R.id.home_tile_menu_icon).setImageResource(icon(entry.action))
         if (entry.available) {

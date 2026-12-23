@@ -435,33 +435,25 @@ class TileMenuTest {
         assertEquals("abcdefgh", activity.labels())
     }
 
-    // Of a piece with the tiles, up to a panel's corners; its entries' concentric with its own.
     @Test
-    fun `the menu's corners follow the tiles', up to a panel's, its entries' inside them`() {
-        val settings = (RuntimeEnvironment.getApplication() as HomeTestApplication).graph.appearanceSettings as FakeAppearanceSettings
-        val density = RuntimeEnvironment.getApplication().resources.displayMetrics.density
-        // The tiles' corners; the menu's and its entries' in dp.
-        val cases = listOf(
-            Corners.Radius(0) to (0f to 0f),
-            Corners.Radius(4) to (4f to 2f),
-            Corners.Radius(8) to (8f to 2f),
-            Corners.Radius(12) to (12f to 4f),
-            Corners.Radius(16) to (16f to 6f),
-            Corners.Radius(24) to (24f to 14f),
-            Corners.Radius(32) to (28f to 18f),
-            Corners.Pill to (28f to 18f),
-        )
-        for ((corners, expected) in cases) {
-            settings.appearance = settings.appearance.copy(tileStyle = TileStyle(corners = corners))
-            val controller = start()
-            val menu = controller.get().longPress("a")
-
-            val panel = checkNotNull(menu.window).decorView.background as android.graphics.drawable.GradientDrawable
-            assertEquals("the menu's, with $corners", expected.first * density, panel.cornerRadius, 0.5f)
-            for (entry in menu.entries()) assertEquals("an entry's, with $corners", expected.second * density, entry.corner, 0.5f)
-            menu.dismiss()
-            controller.pause().stop().destroy()
-        }
+    fun `window and every menu row use the shared radius independently of tiles`() {
+        val app = RuntimeEnvironment.getApplication() as HomeTestApplication
+        val settings = app.graph.appearanceSettings as FakeAppearanceSettings
+        val density = app.resources.displayMetrics.density
+        val before = com.luncher.launcher.ui.PopupAppearance.read(app)
+        try {
+            for ((radius, tileCorners) in listOf(0 to Corners.Pill, 7 to Corners.Radius(32), 24 to Corners.Radius(0))) {
+                com.luncher.launcher.ui.PopupAppearance.save(app, before.copy(radius = radius))
+                settings.appearance = settings.appearance.copy(tileStyle = TileStyle(corners = tileCorners))
+                val controller = start()
+                val menu = controller.get().longPress("a")
+                val panel = checkNotNull(menu.window).decorView.background as android.graphics.drawable.GradientDrawable
+                assertEquals(radius * density, panel.cornerRadius, 0.5f)
+                for (entry in menu.entries()) assertEquals(radius * density, entry.corner, 0.5f)
+                menu.dismiss()
+                controller.pause().stop().destroy()
+            }
+        } finally { com.luncher.launcher.ui.PopupAppearance.save(app, before) }
     }
 
     @Test

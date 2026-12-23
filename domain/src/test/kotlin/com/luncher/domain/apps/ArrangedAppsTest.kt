@@ -244,6 +244,44 @@ class ArrangedAppsTest {
     }
 
     @Test
+    fun `uniform row style copies icon appearance and row geometry without copying artwork`() {
+        val own = TileImage(null, useAppIcon = true, iconPackage = "source", iconDrawable = "one",
+            iconCorner = 40, iconBackgroundColor = 0x66334455, iconScale = 160, iconBackgroundCorner = 20,
+            bareIconScale = 115, dim = 12)
+        val other = TileImage(null, useAppIcon = true, iconPackage = "destination", iconDrawable = "two")
+        val placement = TilePlacement(1, 220, 128, rowHeightDp = 180, beforeDp = 8, afterDp = 12,
+            rowTopDp = 16, rowBottomDp = 24, rowLeftDp = 32)
+        val stored = mapOf(
+            id("news") to AppCustomization(image = own, placement = placement),
+            id("games") to AppCustomization(name = "My games", image = other, placement = TilePlacement(1, 100, 100),
+                groupMembers = listOf(id("music"))),
+            id("music") to AppCustomization(image = other, placement = TilePlacement(2, 100, 100))
+        )
+        val arranged = homeApps(installed, "com.luncher.launcher", AppArrangement.NONE, stored, Locale.ENGLISH)
+        val result = arranged.withUniformRowStyle(arranged.shown.first { it.launchable == id("news") })
+        val expected = own.copy(iconPackage = other.iconPackage, iconDrawable = other.iconDrawable, framing = other.framing)
+        assertEquals(stored.getValue(id("games")).copy(image = expected, placement = placement), result[id("games")])
+        assertEquals(stored[id("music")], result[id("music")])
+        assertEquals(stored[id("news")], result[id("news")])
+    }
+
+    @Test
+    fun `uniform row style copies no background and bare icon scale while preserving banners`() {
+        val own = TileImage(null, useAppIcon = true, iconDrawable = "today", bareIconScale = 170)
+        val other = TileImage(null, useAppIcon = true, iconDrawable = "video", iconBackgroundColor = 0xff000000.toInt())
+        val placement = TilePlacement(1, 128, 128, beforeDp = 8, afterDp = 12)
+        val stored = mapOf(id("news") to AppCustomization(image = own, placement = placement),
+            id("games") to AppCustomization(image = other, placement = TilePlacement(1, 200, 120)),
+            id("music") to AppCustomization(placement = TilePlacement(1, 160, 90)))
+        val arranged = homeApps(installed, "com.luncher.launcher", AppArrangement.NONE, stored, Locale.ENGLISH)
+        val result = arranged.withUniformRowStyle(arranged.shown.first { it.launchable == id("news") })
+        assertEquals(other.copy(iconBackgroundColor = null, bareIconScale = 170), result[id("games")]?.image)
+        assertEquals(placement, result[id("games")]?.placement)
+        assertEquals(null, result[id("music")]?.image)
+        assertEquals(placement, result[id("music")]?.placement)
+    }
+
+    @Test
     fun `icon uses actual square placement while retaining row and spacing`() {
         val placement = TilePlacement(2, 320, 192, rowHeightDp = 220, beforeDp = 12, afterDp = 16)
         val arranged = homeApps(installed, "com.luncher.launcher", AppArrangement.NONE,

@@ -32,7 +32,7 @@ class SettingsActivityTest {
 
     private fun SettingsActivity.entries(): List<View> {
         val entries = findViewById<LinearLayout>(R.id.settings_entries)
-        return (0 until entries.childCount).map { entries.getChildAt(it) }
+        return (0 until entries.childCount).map { entries.getChildAt(it) }.filter { it.id != R.id.settings_rd_footer }
     }
 
     private fun SettingsActivity.titles(): List<TextView> = entries().map { it.findViewById(R.id.settings_entry_title) }
@@ -48,16 +48,55 @@ class SettingsActivityTest {
     }
 
     @Test
-    fun `real debrid footer is separate from the scrolling settings entries`() {
+    fun `real debrid is the last item inside the scrolling settings menu`() {
         val activity = start()
         val entries = activity.findViewById<LinearLayout>(R.id.settings_entries)
         val footer = activity.findViewById<View>(R.id.settings_rd_footer)
-        val panel = activity.findViewById<LinearLayout>(R.id.settings_panel)
-        assertTrue(footer.parent === panel)
-        assertTrue(footer !== entries)
-        assertEquals(panel.childCount - 1, panel.indexOfChild(footer))
+        assertTrue(footer.parent === entries)
+        assertEquals(entries.childCount - 1, entries.indexOfChild(footer))
+        assertTrue(footer is com.luncher.launcher.ui.ListEntry)
+        assertEquals("Notifications", activity.titles().last().text.toString())
     }
-    
+
+    @Test
+    fun `settings panel and D-pad rows follow a single radius`() {
+        val app = RuntimeEnvironment.getApplication()
+        val previous = com.luncher.launcher.ui.PopupAppearance.read(app)
+        try {
+            for (radius in listOf(0, 7, 24)) {
+                com.luncher.launcher.ui.PopupAppearance.save(app, previous.copy(radius = radius))
+                val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+                val activity = controller.get()
+                val expected = radius * activity.resources.displayMetrics.density
+                val panel = activity.findViewById<View>(R.id.settings_panel).background as android.graphics.drawable.GradientDrawable
+                assertEquals(expected, panel.cornerRadius, .5f)
+                for (entry in activity.entries()) assertEquals(expected, (entry as com.luncher.launcher.ui.ListEntry).corner, .5f)
+                controller.pause().stop().destroy()
+            }
+        } finally { com.luncher.launcher.ui.PopupAppearance.save(app, previous) }
+    }
+
+    @Test
+    fun `native menu lists use the same selected radius as their window`() {
+        val app = RuntimeEnvironment.getApplication()
+        val previous = com.luncher.launcher.ui.PopupAppearance.read(app)
+        try {
+            val activity = start()
+            for (radius in listOf(0, 7, 24)) {
+                com.luncher.launcher.ui.PopupAppearance.save(app, previous.copy(radius = radius))
+                val dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(activity)
+                    .setItems(arrayOf("Layouts", "Graphics optimization")) { _, _ -> }.show()
+                val px = radius * activity.resources.displayMetrics.density
+                val panel = dialog.window!!.decorView.background as android.graphics.drawable.GradientDrawable
+                assertEquals(px, panel.cornerRadius, .5f)
+                val selector = dialog.listView.selector as android.graphics.drawable.StateListDrawable
+                selector.state = intArrayOf(android.R.attr.state_selected)
+                assertEquals(px, (selector.current as android.graphics.drawable.GradientDrawable).cornerRadius, .5f)
+                dialog.dismiss()
+            }
+        } finally { com.luncher.launcher.ui.PopupAppearance.save(app, previous) }
+    }
+
     @Test
     fun `lists its entries equally far apart`() {
         val entries = start().entries()

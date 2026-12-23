@@ -56,12 +56,14 @@ class ArrangedApps internal constructor(
     }
 
     /** Apply explicit placement changes and the current visible order together. */
-    fun withMovedTiles(order: List<HomeApp>, placements: Map<LaunchableApp, TilePlacement>): ArrangedApps {
+    fun withMovedTiles(order: List<HomeApp>, placements: Map<LaunchableApp, TilePlacement>,
+                       visualStyles: Map<LaunchableApp, AppCustomization> = emptyMap()): ArrangedApps {
         require(order.size == shown.size && order.map { it.launchable }.toSet() == shown.map { it.launchable }.toSet())
         val updated = customizations.toMutableMap()
         val visible = order.map { app ->
             val placement = placements[app.launchable] ?: return@map app
-            val customization = app.customization.copy(placement = placement).withIconGeometry()
+            val base = app.customization.copy(placement = placement)
+            val customization = (visualStyles[app.launchable]?.let { base.withVisualStyleFrom(it) } ?: base).withIconGeometry()
             updated[app.launchable] = customization
             app.copy(customization = customization)
         }
@@ -132,6 +134,19 @@ class ArrangedApps internal constructor(
                 widthDp = placement.widthDp, heightDp = placement.heightDp,
                 beforeDp = placement.beforeDp, afterDp = placement.afterDp)).withIconGeometry()
             else customization
+        }
+    }
+
+    /**
+     * Apply the selected tile's visual style and geometry to its explicit row.
+     * Keep every tile's identity, source artwork, icon resource, image framing, name, group and wallpaper.
+     * Icon styling is applicable to existing icon tiles only; never convert a banner into an icon.
+     */
+    fun withUniformRowStyle(app: HomeApp): Map<LaunchableApp, AppCustomization> {
+        val placement = app.customization.placement ?: return customizations
+        return customizations.mapValues { (_, customization) ->
+            if (customization.placement?.row != placement.row) customization
+            else customization.withVisualStyleFrom(app.customization).copy(placement = placement).withIconGeometry()
         }
     }
 

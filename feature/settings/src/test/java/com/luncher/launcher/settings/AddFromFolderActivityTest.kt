@@ -103,6 +103,24 @@ class AddFromFolderActivityTest {
     }
 
     @Test
+    fun `selected originals folder is displayed instead of the default media path`() {
+        val location = "primary/Tapety sideloader"
+        application.graph = object : TestPicturesGraph(FakePictures()) {
+            override val folderPictures = FakeFolderPictures(wallpaper, draw = { picture, width, height -> sample(picture.name, width, height) })
+            override val originalGraphicsFolder = object : com.luncher.domain.pictures.OriginalGraphicsFolder<android.net.Uri> {
+                override fun destination() = location
+                override fun select(folder: android.net.Uri, done: (Boolean) -> Unit) = done(true)
+                override fun deselect() = Unit
+            }
+        }
+        val activity = start()
+        val title = activity.findViewById<TextView>(R.id.settings_pictures_folder_where).text.toString()
+        assertTrue(title.contains(location))
+        assertFalse(title.contains("Android/media"))
+        assertTrue(activity.rows().single().startsWith("wallpaper-4k.jpg"))
+    }
+
+    @Test
     fun `says when the folders have no pictures`() {
         graph()
 

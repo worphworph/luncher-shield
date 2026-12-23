@@ -27,3 +27,20 @@ data class AppCustomization(
 /** Explicit icon-only tiles without a custom background are square, retaining their row and gaps. */
 fun AppCustomization.withIconGeometry(): AppCustomization =
     if (image?.useAppIcon == true && image.picture == null && image.iconBackgroundColor == null && placement != null) copy(placement = placement.squareIcon()) else this
+
+/** Copy transferable visual settings, never the artwork or the identity of either tile. */
+fun AppCustomization.withVisualStyleFrom(reference: AppCustomization): AppCustomization {
+    val source = reference.image ?: TileImage(null)
+    val target = image ?: TileImage(null)
+    var styled = target.copy(look = source.look, dim = source.dim)
+    if (source.useAppIcon && source.picture == null && target.useAppIcon && target.picture == null) {
+        styled = styled.copy(
+            iconCorner = source.iconCorner,
+            iconBackgroundColor = source.iconBackgroundColor,
+            iconScale = source.iconScale,
+            iconBackgroundCorner = source.iconBackgroundCorner,
+            bareIconScale = source.bareIconScale,
+        )
+    }
+    return copy(image = styled.takeIf { image != null || it.dim != 0 })
+}

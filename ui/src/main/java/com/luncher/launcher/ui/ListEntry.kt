@@ -26,8 +26,7 @@ import com.luncher.domain.appearance.ColorRoles
  * (`zooms="true"`) grows a little ([R.animator.entry_zoom]) and dips under its resting size while
  * pressed, keeping its fill, with no shadow, so whatever holds it leaves room around it for that
  * (docs: ui/README.md). A row that has a long-click listener opens what it opens after Luncher's own
- * hold ([OkHold]). Its corners are `corner_entry`'s, or `entryCorner`'s
- * in a container, concentric with the container's. Its texts and icons are [ThemedText]s and
+ * hold ([OkHold]). Its corners follow the shared menu appearance, including the moving focus fill. Its texts and icons are [ThemedText]s and
  * [ThemedIcon]s that take its state (`duplicateParentState`).
  *
  * In a list that scrolls a row ahead ([LookAheadListView], [LookAheadScrollView]), a row is as tall
@@ -45,13 +44,14 @@ open class ListEntry @JvmOverloads constructor(context: Context, attrs: Attribut
     private var styled: ColorRoles? = null
 
     /**
-     * Its corners' radius, in px: `entryCorner`'s, or `corner_entry`'s; set, it's drawn with it
-     * from then on (a tile's menu, whose corners follow the tiles').
+     * The resolved menu radius in pixels. XML supplies the initial fallback until styled.
      */
-    var corner: Float = 0f
+    private var appliedCorner = 0f
+    var corner: Float
+        get() = appliedCorner
         set(value) {
-            if (value == field) return
-            field = value
+            if (value == appliedCorner) return
+            appliedCorner = value
             styled?.let { styled = null; style(it) }
         }
 
@@ -108,9 +108,10 @@ open class ListEntry @JvmOverloads constructor(context: Context, attrs: Attribut
         val metricsChanged = PopupAppearance.applyRowSpacing(this, menu)
         PopupAppearance.applyFonts(this, menu)
         if (metricsChanged) onMenuMetricsChanged()
-        if (roles == styled) return
+        val radius = menu.corner(context)
+        if (roles == styled && appliedCorner == radius) return
+        appliedCorner = radius
         styled = roles
-        val radius = corner
         focusFill = roundRect(roles.inverseSurface, radius)
         background = stateBackground(
             focused = roundRect(roles.inverseSurface, radius),
