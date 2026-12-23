@@ -9,6 +9,20 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
         </intent>
+        <intent><action android:name="org.adw.launcher.THEMES" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="org.adw.launcher.THEMES" /></intent>
+        <intent><action android:name="com.novalauncher.THEME" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="com.novalauncher.THEME" /></intent>
+        <intent><action android:name="com.teslacoilsw.launcher.THEME" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="com.teslacoilsw.launcher.THEME" /></intent>
+        <intent><action android:name="com.anddoes.launcher.THEME" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="com.anddoes.launcher.THEME" /></intent>
+        <intent><action android:name="com.gau.go.launcherex.theme" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="com.gau.go.launcherex.theme" /></intent>
+        <intent><action android:name="com.dlto.atom.launcher.THEME" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="com.dlto.atom.launcher.THEME" /></intent>
+        <intent><action android:name="com.smartlauncher.THEMES" /></intent>
+        <intent><action android:name="android.intent.action.MAIN" /><category android:name="com.smartlauncher.THEMES" /></intent>
     </queries>
 
     <!-- As the app declares it, so the JVM tests, which have no app manifest, follow a

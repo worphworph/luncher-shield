@@ -25,6 +25,8 @@ data class TileImage(
     val iconBackgroundColor: Int? = null,
     val iconScale: Int = 80,
     val iconBackgroundCorner: Int = 16,
+    /** Stable resource name inside the chosen icon pack, not a numeric Android resource ID. */
+    val iconDrawable: String? = null,
 ) : PictureChoice<TileImage> {
 
     override fun framed(framing: Framing): TileImage = copy(framing = framing)

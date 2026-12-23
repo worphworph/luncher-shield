@@ -80,6 +80,8 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
 
     override val installedApps: InstalledApps by lazy { PackageManagerInstalledApps(appContext) }
 
+    override val iconPacks: com.luncher.domain.apps.IconPacks<Bitmap> by lazy { com.luncher.launcher.apps.AndroidIconPacks(appContext) }
+
     override val appArrangements: AppArrangements by lazy { PreferencesAppArrangements(appContext) }
 
     override val appCustomizations: AppCustomizations by lazy { PreferencesAppCustomizations(appContext) }

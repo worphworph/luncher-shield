@@ -65,6 +65,14 @@ class BannerTest {
     }
 
     @Test
+    fun `pack icon keeps stable resource name and launched app`() {
+        val image = TileImage(null, useAppIcon = true, iconPackage = "example.icons", iconDrawable = "cinema_blue")
+        val app = HomeApp(app("movies", hasBanner = true), AppCustomization(image = image))
+        assertEquals(Banner.OtherIcon("example.icons", "cinema_blue"), bannerFor(app))
+        assertEquals(Banner.AppBanner, ownBanner(app))
+    }
+
+    @Test
     fun `explicit app icon overrides an existing TV banner`() {
         val app = HomeApp(app("movies", hasBanner = true), AppCustomization(image = TileImage(null, useAppIcon = true)))
         assertEquals(Banner.IconOnly, bannerFor(app))

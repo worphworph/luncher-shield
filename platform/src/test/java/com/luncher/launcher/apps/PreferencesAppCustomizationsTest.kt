@@ -63,6 +63,14 @@ class PreferencesAppCustomizationsTest {
     }
 
     @Test
+    fun `pack selection and optional icon background survive restart`() {
+        val changed = mapOf(movies to AppCustomization(image = TileImage(null, useAppIcon = true,
+            iconPackage = "example.icons", iconDrawable = "cinema_blue", iconBackgroundColor = 0xff123456.toInt())))
+        PreferencesAppCustomizations(context).save(changed)
+        assertEquals(changed, PreferencesAppCustomizations(context).read())
+    }
+
+    @Test
     fun `keeps custom row and group through a new preferences reader`() {
         val changed = mapOf(movies to AppCustomization(name = "Cinema", image = beach,
             groupMembers = listOf(news, music), placement = TilePlacement(2, 240, 120, 150, rowAppName = com.luncher.domain.appearance.AppName.ALWAYS, centerSection = true, sectionAlignment = com.luncher.domain.appearance.VerticalAlignment.TOP)))

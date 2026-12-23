@@ -280,6 +280,8 @@ class TileBannerActivity : Activity() {
         started = false
         installedApps.removeListener(showApp)
         pictures.removeListener(showLibrary)
+        iconPicker?.close()
+        iconPicker = null
         list.stop()
         preview.stop()
         preparing.stop()
@@ -327,63 +329,18 @@ class TileBannerActivity : Activity() {
      * Chooses [picture] in the draft ([choosing]): the stored picture as it's stored, another one
      * as it is, in the middle, its fit kept; null, the app's own banner.
      */
-    private fun choose(picture: PictureId?) = setDraft(draft.value.choosing(picture, stored).copy(useAppIcon = false, iconPackage = null))
+    private fun choose(picture: PictureId?) = setDraft(draft.value.choosing(picture, stored).copy(useAppIcon = false, iconPackage = null, iconDrawable = null))
 
-    private data class IconChoice(val name: String, val source: String?, val header: Boolean = false)
+    private var iconPicker: IconSourcePicker? = null
 
-    /** Own icon first; then the icons Android exposes for installed applications, grouped by origin. */
+    /** Choose sources separately, automatically discovering packs every time the picker opens. */
     private fun chooseIcon() {
-        val pm = packageManager
-        val rows = mutableListOf(IconChoice(getString(if (app.launchable.isFolder) R.string.settings_folder_square_icon else R.string.settings_icon_original), null))
-        val apps = pm.getInstalledApplications(0).filter { it.icon != 0 && it.packageName != app.launchable.packageName }
-            .map { info -> Triple(info.packageName, info.loadLabel(pm).toString(),
-                info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM != 0) }
-            .sortedBy { it.second.lowercase(Locale.getDefault()) }
-        for (system in listOf(false, true)) {
-            val group = apps.filter { it.third == system }
-            if (group.isEmpty()) continue
-            rows += IconChoice(getString(if (system) R.string.settings_icons_system else R.string.settings_icons_installed), null, true)
-            rows += group.map { IconChoice(it.second, it.first) }
-        }
-        val density = resources.displayMetrics.density
-        fun dp(v: Int) = (v * density).toInt()
-        val adapter = object : android.widget.ArrayAdapter<IconChoice>(this, android.R.layout.simple_list_item_1, rows) {
-            override fun areAllItemsEnabled() = false
-            override fun isEnabled(position: Int) = !rows[position].header
-            override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View {
-                val row = (convertView as? android.widget.LinearLayout) ?: android.widget.LinearLayout(this@TileBannerActivity).apply {
-                    orientation = android.widget.LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    setPadding(dp(16), dp(8), dp(16), dp(8))
-                    minimumHeight = dp(50)
-                    addView(android.widget.ImageView(this@TileBannerActivity), android.widget.LinearLayout.LayoutParams(dp(36), dp(36)))
-                    addView(TextView(this@TileBannerActivity).apply { textSize = 16f; setPadding(dp(12), 0, 0, 0) },
-                        android.widget.LinearLayout.LayoutParams(0, -2, 1f))
-                }
-                val item = rows[position]
-                val image = row.getChildAt(0) as android.widget.ImageView
-                image.visibility = if (item.header) View.GONE else View.VISIBLE
-                image.setImageDrawable(if (item.header) null else runCatching {
-                    if (item.source == null && app.launchable.isFolder) getDrawable(com.luncher.launcher.ui.R.drawable.icon_folder)
-                    else if (item.source == null) pm.getActivityIcon(android.content.ComponentName(app.launchable.packageName, app.launchable.activityName))
-                    else pm.getApplicationIcon(item.source)
-                }.getOrElse { pm.defaultActivityIcon })
-                (row.getChildAt(1) as TextView).apply {
-                    text = item.name
-                    val style = com.luncher.launcher.ui.PopupAppearance.read(this@TileBannerActivity)
-                    setTextColor(style.foreground)
-                    typeface = com.luncher.launcher.ui.clockTypeface(style.font, style.weight)
-                }
-                row.alpha = if (item.header) 0.65f else 1f
-                return row
-            }
-        }
-        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_choose_icon)
-            .setAdapter(adapter) { _, which ->
-                val chosen = rows[which]
-                if (!chosen.header) setDraft(TileImage(null, useAppIcon = true, dim = draft.value.dim,
-                    iconPackage = chosen.source, iconCorner = draft.value.iconCorner, iconBackgroundColor = draft.value.iconBackgroundColor, iconScale = draft.value.iconScale, iconBackgroundCorner = draft.value.iconBackgroundCorner))
-            }.setNegativeButton(android.R.string.cancel, null).show()
+        iconPicker?.close()
+        iconPicker = IconSourcePicker(this, app.launchable, graph.iconPacks, graph.jobs) { pkg, drawable ->
+            setDraft(TileImage(null, useAppIcon = true, dim = draft.value.dim,
+                iconPackage = pkg, iconCorner = draft.value.iconCorner, iconBackgroundColor = draft.value.iconBackgroundColor,
+                iconScale = draft.value.iconScale, iconBackgroundCorner = draft.value.iconBackgroundCorner, iconDrawable = drawable))
+        }.also { it.show() }
     }
 
     /** A remote-friendly full color palette, with an explicit no-background choice. */
@@ -553,6 +510,7 @@ class TileBannerActivity : Activity() {
             state.putInt("draft_dim", draft.dim)
             state.putInt("draft_icon_corner", draft.iconCorner)
             state.putString("draft_icon_package", draft.iconPackage)
+            state.putString("draft_icon_drawable", draft.iconDrawable)
             draft.iconBackgroundColor?.let { state.putInt("draft_icon_background", it) }
             state.putInt("draft_icon_scale", draft.iconScale)
             state.putInt("draft_background_corner", draft.iconBackgroundCorner)
@@ -564,7 +522,7 @@ class TileBannerActivity : Activity() {
             val framing = state.choiceFraming() ?: return null
             val backdrop = enumIn<TileBackdrop>(state.getString(BACKDROP)) ?: return null
             val focus = enumIn<TileFocusShape>(state.getString(FOCUS)) ?: return null
-            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100), state.getString("draft_icon_package"), state.getInt("draft_icon_corner", 16).coerceIn(0, 50), if (state.containsKey("draft_icon_background")) state.getInt("draft_icon_background") else null, state.getInt("draft_icon_scale", 80).coerceIn(25, 100), state.getInt("draft_background_corner", 16).coerceIn(0, 50))
+            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100), state.getString("draft_icon_package"), state.getInt("draft_icon_corner", 16).coerceIn(0, 50), if (state.containsKey("draft_icon_background")) state.getInt("draft_icon_background") else null, state.getInt("draft_icon_scale", 80).coerceIn(25, 100), state.getInt("draft_background_corner", 16).coerceIn(0, 50), state.getString("draft_icon_drawable"))
         }
     }
 

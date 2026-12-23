@@ -500,7 +500,12 @@
     <string name="settings_create_folder">Create folder tile</string>
     <string name="settings_menu_appearance">Menus and app lists</string>
     <string name="settings_menu_preview">Menu preview</string>
-    <string name="settings_choose_icon">Choose app icon</string>
+    <string name="settings_choose_icon">Choose icon source</string>
+    <string name="settings_icon_sources_back">Icon sources</string>
+    <string name="settings_icon_search">Search icons</string>
+    <string name="settings_icon_pack_loading">Loading icon names…</string>
+    <string name="settings_icon_pack_empty">No selectable icons found in this pack.</string>
+    <string name="settings_icon_pack_count">%1$d icons</string>
     <string name="settings_icon_original">Original app icon</string>
     <string name="settings_icons_system">System apps</string>
     <string name="settings_icons_installed">Installed apps</string>

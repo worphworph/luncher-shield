@@ -76,7 +76,7 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
         val component = ComponentName(app.launchable.packageName, app.launchable.activityName)
         val drawn = when (banner) {
             Banner.IconOnly, is Banner.OtherIcon -> {
-                val icon = if (banner is Banner.OtherIcon) load { packageManager.getApplicationIcon(banner.packageName) }
+                val icon = if (banner is Banner.OtherIcon) load { banner.drawable.let { resource -> if (resource == null) packageManager.getApplicationIcon(banner.packageName) else packDrawable(packageManager, banner.packageName, resource) } }
                     ?: if (app.launchable.isFolder) context.getDrawable(UiR.drawable.icon_folder) ?: packageManager.defaultActivityIcon
                     else load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon
                 else load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon
