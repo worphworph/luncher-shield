@@ -218,7 +218,7 @@ class PreferencesAppCustomizationsTest {
     @Test
     fun `icon background color and scale survive storage`() {
         val value = mapOf(movies to AppCustomization(image = TileImage(null, useAppIcon = true,
-            iconCorner = 30, iconBackgroundColor = 0x80336699.toInt(), iconScale = 65, iconBackgroundCorner = 40, bareIconScale = 145)))
+            iconCorner = 30, iconBackgroundColor = 0x80336699.toInt(), iconScale = 145, iconBackgroundCorner = 40, bareIconScale = 145)))
         PreferencesAppCustomizations(context).save(value)
         assertEquals(value, PreferencesAppCustomizations(context).read())
     }

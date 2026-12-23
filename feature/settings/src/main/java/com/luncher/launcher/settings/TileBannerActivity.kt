@@ -184,7 +184,7 @@ class TileBannerActivity : Activity() {
         iconBackgroundButton = android.widget.Button(this).apply { setOnClickListener { chooseIconBackground() } }
         iconScaleLabel = TextView(this)
         iconScaleSlider = android.widget.SeekBar(this).apply {
-            max = 75
+            max = 175
             keyProgressIncrement = 5
             isFocusable = true
             contentDescription = getString(R.string.settings_icon_scale_accessibility)
@@ -193,7 +193,7 @@ class TileBannerActivity : Activity() {
                     if (fromUser) {
                         val value = draft.value
                         setDraft(if (value.iconBackgroundColor == null) value.copy(bareIconScale = (progress + 25).coerceIn(25, 200))
-                            else value.copy(iconScale = (progress + 25).coerceIn(25, 100)))
+                            else value.copy(iconScale = (progress + 25).coerceIn(25, 200)))
                     }
                 }
                 override fun onStartTrackingTouch(bar: android.widget.SeekBar?) = Unit
@@ -444,7 +444,7 @@ class TileBannerActivity : Activity() {
         iconScaleLabel.visibility = View.VISIBLE
         iconScaleSlider.visibility = View.VISIBLE
         val scale = if (background == null) draft.value.bareIconScale else draft.value.iconScale
-        iconScaleSlider.max = if (background == null) 175 else 75
+        iconScaleSlider.max = 175
         iconScaleSlider.progress = scale - 25
         iconScaleLabel.text = getString(if (background == null) R.string.settings_icon_bare_scale else R.string.settings_icon_scale, scale)
         val backgroundVisibility = if (background == null) View.GONE else View.VISIBLE
@@ -564,7 +564,7 @@ class TileBannerActivity : Activity() {
             val framing = state.choiceFraming() ?: return null
             val backdrop = enumIn<TileBackdrop>(state.getString(BACKDROP)) ?: return null
             val focus = enumIn<TileFocusShape>(state.getString(FOCUS)) ?: return null
-            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100), state.getString("draft_icon_package"), state.getInt("draft_icon_corner", 16).coerceIn(0, 50), if (state.containsKey("draft_icon_background")) state.getInt("draft_icon_background") else null, state.getInt("draft_icon_scale", 80).coerceIn(25, 100), state.getInt("draft_background_corner", 16).coerceIn(0, 50), state.getString("draft_icon_drawable"), state.getInt("draft_bare_icon_scale", 100).coerceIn(25, 200))
+            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100), state.getString("draft_icon_package"), state.getInt("draft_icon_corner", 16).coerceIn(0, 50), if (state.containsKey("draft_icon_background")) state.getInt("draft_icon_background") else null, state.getInt("draft_icon_scale", 80).coerceIn(25, 200), state.getInt("draft_background_corner", 16).coerceIn(0, 50), state.getString("draft_icon_drawable"), state.getInt("draft_bare_icon_scale", 100).coerceIn(25, 200))
         }
     }
 

@@ -71,6 +71,15 @@ class TilePainterTest {
     }
 
     @Test
+    fun `icon background permits zoom beyond 100 percent`() {
+        val parts = painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE), iconCorner = 0,
+            iconBackgroundColor = Color.BLUE, iconScale = 150, iconBackgroundCorner = 0)
+        val out = drawn(parts, 0f)
+        assertEquals(Color.RED, out.getPixel(110, 85))
+        assertEquals(Color.BLUE, out.getPixel(5, 5))
+    }
+
+    @Test
     fun `icon background transparency never dims the icon`() {
         val parts = painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE), iconCorner = 0,
             iconBackgroundColor = 0x800000ff.toInt(), iconScale = 100, iconBackgroundCorner = 0)

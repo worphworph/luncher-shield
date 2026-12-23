@@ -204,7 +204,7 @@ class TilePainter(context: Context) {
                 canvas.drawRoundRect(icon, parts.iconRadius, parts.iconRadius, glassPaint)
                 canvas.save()
                 parts.backgroundClip?.let { canvas.clipPath(it) }
-                val scale = parts.iconScale.coerceIn(25, 100) / 100f
+                val scale = parts.iconScale.coerceIn(25, 200) / 100f
                 canvas.scale(scale, scale, icon.centerX(), icon.centerY())
             } else if (parts.bareScale != 1f) {
                 canvas.save()

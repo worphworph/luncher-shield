@@ -868,9 +868,45 @@ class TileBannerActivityTest {
         val chooser = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView
         assertEquals("Dynamic Calendar", chooser.adapter.getItem(3).toString())
         chooser.performItemClick(chooser.getChildAt(3) ?: View(activity), 3, chooser.adapter.getItemId(3))
+        val calendars = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView
+        assertEquals("Built-in calendar", calendars.adapter.getItem(0).toString())
+        calendars.performItemClick(calendars.getChildAt(0) ?: View(activity), 0, calendars.adapter.getItemId(0))
         activity.save()
         assertEquals(com.luncher.domain.apps.DYNAMIC_CALENDAR_ICON, stored?.iconPackage)
         assertNull(stored?.iconDrawable)
+    }
+
+    @Test
+    fun `dynamic calendar chooser uses a series from a discovered pack`() {
+        val pack = com.luncher.domain.apps.IconPacks.Pack("pack.test", "Test pack")
+        val snapshots = mutableListOf<String>()
+        val packs = object : com.luncher.domain.apps.IconPacks<Bitmap> {
+            override fun discover() = listOf(pack)
+            override fun icons(pack: com.luncher.domain.apps.IconPacks.Pack, stopped: () -> Boolean) = emptyList<com.luncher.domain.apps.IconPacks.Icon>()
+            override fun thumbnail(pack: com.luncher.domain.apps.IconPacks.Pack, icon: com.luncher.domain.apps.IconPacks.Icon, size: Int): Bitmap? = null
+            override fun calendars(stopped: () -> Boolean) = listOf(com.luncher.domain.apps.IconPacks.CalendarSeries(pack, "calendar_"))
+            override fun saveCalendar(packageName: String, drawable: String, stopped: () -> Boolean): Boolean {
+                snapshots += "$packageName/$drawable"
+                return true
+            }
+        }
+        graph(packs = packs)
+        val activity = start().get()
+        activity.ok("App icon")
+        val chooser = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView
+        chooser.performItemClick(chooser.getChildAt(3) ?: View(activity), 3, chooser.adapter.getItemId(3))
+        drawInTheBackground()
+        val calendars = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView
+        assertEquals("Test pack (1)", calendars.adapter.getItem(1).toString())
+        calendars.performItemClick(calendars.getChildAt(1) ?: View(activity), 1, calendars.adapter.getItemId(1))
+        val styles = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().findViewById<android.widget.ListView>(android.R.id.list)
+        assertEquals(1, styles.adapter.count)
+        styles.performItemClick(styles.getChildAt(0) ?: View(activity), 0, styles.adapter.getItemId(0))
+        drawInTheBackground()
+        activity.save()
+        assertEquals("pack.test", stored?.iconPackage)
+        assertEquals("calendar-series:calendar_", stored?.iconDrawable)
+        assertEquals(listOf("pack.test/calendar-series:calendar_"), snapshots)
     }
 
     @Test

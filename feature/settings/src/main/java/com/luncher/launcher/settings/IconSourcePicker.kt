@@ -19,6 +19,7 @@ import android.widget.ListView
 import android.widget.TextView
 import com.luncher.domain.apps.DYNAMIC_CALENDAR_ICON
 import com.luncher.domain.apps.IconPacks
+import com.luncher.domain.apps.calendarSeriesPrefix
 import com.luncher.domain.apps.LaunchableApp
 import com.luncher.domain.jobs.Jobs
 import com.luncher.domain.jobs.JobPriority
@@ -53,7 +54,7 @@ internal class IconSourcePicker(
             Source(text(if (app.isFolder) R.string.settings_folder_square_icon else R.string.settings_icon_original)) { selected(null, null) },
             Source(text(R.string.settings_icons_installed)) { showApps(false) },
             Source(text(R.string.settings_icons_system)) { showApps(true) },
-            Source(text(R.string.settings_dynamic_calendar)) { selected(DYNAMIC_CALENDAR_ICON, null) },
+            Source(text(R.string.settings_dynamic_calendar)) { showDynamicCalendars() },
         )
         val savedCount = packs?.savedIcons()?.size ?: 0
         if (packs != null) sources += Source(activity.getString(R.string.settings_saved_icons_count, savedCount)) { showSaved() }
@@ -92,6 +93,72 @@ internal class IconSourcePicker(
             showEntries(pack.name, icons.map { Entry(it.name, pack.packageName, it.drawable) }) { entry, image ->
                 val drawable = entry.drawable
                 if (drawable != null) image.setImageBitmap(catalog.thumbnail(pack, IconPacks.Icon(drawable, entry.label), dp(48)))
+            }
+        }
+    }
+
+    private fun showDynamicCalendars() {
+        close()
+        val catalog = packs
+        if (catalog == null) { showCalendarSources(emptyList()); return }
+        val loading = LuncherAlertDialogBuilder(activity).setTitle(R.string.settings_dynamic_calendar)
+            .setMessage(R.string.settings_calendar_searching).setNegativeButton(android.R.string.cancel, null).show()
+        dialog = loading
+        loading.setOnDismissListener { request.stop() }
+        request.load({ stopped -> catalog.calendars(stopped) }) { series ->
+            if (!loading.isShowing || activity.isFinishing || activity.isDestroyed) return@load
+            loading.dismiss()
+            showCalendarSources(series)
+        }
+    }
+
+    private fun showCalendarSources(series: List<IconPacks.CalendarSeries>) {
+        close()
+        val catalog = packs
+        val sources = mutableListOf(Source(text(R.string.settings_calendar_builtin)) { selected(DYNAMIC_CALENDAR_ICON, null) })
+        if (catalog != null) {
+            val saved = catalog.savedIcons().filter { calendarSeriesPrefix(it.drawable) != null }
+            val packsById = series.groupBy { it.pack.packageName }
+            val ids = (packsById.keys + saved.map { it.packageName }).distinct()
+            for (pkg in ids) {
+                val available = packsById[pkg].orEmpty()
+                val pack = available.firstOrNull()?.pack ?: IconPacks.Pack(pkg, pkg)
+                val local = saved.filter { it.packageName == pkg }
+                val entries = available.map { item ->
+                    val snapshot = local.firstOrNull { it.drawable == item.drawable }
+                    Entry(item.name, pkg, item.drawable, snapshot)
+                } + local.filter { item -> available.none { it.drawable == item.drawable } }
+                    .map { Entry(it.name, pkg, it.drawable, it) }
+                sources += Source("${pack.name} (${entries.size})") {
+                    showEntries(pack.name, entries) { entry, image ->
+                        val icon = entry.drawable ?: return@showEntries
+                        val bitmap = entry.snapshot?.let { catalog.savedThumbnail(it, dp(48)) }
+                            ?: catalog.thumbnail(pack, IconPacks.Icon(icon, entry.label), dp(48))
+                        image.setImageBitmap(bitmap)
+                    }
+                }
+            }
+        }
+        dialog = LuncherAlertDialogBuilder(activity).setTitle(R.string.settings_dynamic_calendar)
+            .setItems(sources.map { it.label }.toTypedArray()) { _, index -> sources[index].action() }
+            .setNegativeButton(R.string.settings_icon_sources_back) { _, _ -> show() }.show()
+    }
+
+    private fun saveCalendar(entry: Entry) {
+        val catalog = packs ?: return
+        val marker = entry.drawable ?: return
+        close()
+        val loading = LuncherAlertDialogBuilder(activity).setTitle(R.string.settings_dynamic_calendar)
+            .setMessage(R.string.settings_calendar_saving).setNegativeButton(android.R.string.cancel, null).show()
+        dialog = loading
+        loading.setOnDismissListener { request.stop() }
+        request.load({ stopped -> catalog.saveCalendar(entry.pkg, marker, stopped) }) { saved ->
+            if (!loading.isShowing || activity.isFinishing || activity.isDestroyed) return@load
+            loading.dismiss()
+            if (saved) selected(entry.pkg, marker)
+            else {
+                android.widget.Toast.makeText(activity, R.string.settings_saved_icon_failed, android.widget.Toast.LENGTH_LONG).show()
+                showDynamicCalendars()
             }
         }
     }
@@ -191,6 +258,11 @@ internal class IconSourcePicker(
         dialog = next
         list.setOnItemClickListener { _, _, position, _ ->
             val entry = adapter.getItem(position)
+            if (calendarSeriesPrefix(entry.drawable) != null && entry.snapshot == null) {
+                next.dismiss()
+                saveCalendar(entry)
+                return@setOnItemClickListener
+            }
             if (entry.drawable != null && entry.snapshot == null && packs?.saveIcon(entry.pkg, entry.drawable) != true) {
                 android.widget.Toast.makeText(activity, R.string.settings_saved_icon_failed, android.widget.Toast.LENGTH_LONG).show()
                 return@setOnItemClickListener

@@ -248,7 +248,9 @@ internal class AppTileView(
      */
     /** Called only on date/time changes or when returning to the home screen. */
     fun refreshDynamicCalendar() {
-        if ((own as? Banner.OtherIcon)?.packageName != com.luncher.domain.apps.DYNAMIC_CALENDAR_ICON) return
+        val icon = own as? Banner.OtherIcon ?: return
+        if (icon.packageName != com.luncher.domain.apps.DYNAMIC_CALENDAR_ICON &&
+            com.luncher.domain.apps.calendarSeriesPrefix(icon.drawable) == null) return
         if (width <= 0 || height <= 0) return
         render(width, height)
         invalidateOutline()

@@ -24,6 +24,27 @@ class SavedIconFilesTest {
         assertNull(files.drawable(pkg, name))
     }
 
+    @Test fun `only a complete chosen calendar series appears as one saved entry`() {
+        val files = SavedIconFiles(RuntimeEnvironment.getApplication())
+        val pkg = "test.calendar.pack"
+        val marker = com.luncher.domain.apps.CALENDAR_SERIES_MARKER + "calendar_"
+        val read = mutableListOf<String>()
+        assertTrue(files.saveSeries(pkg, marker, { false }) { name ->
+            read += name
+            ColorDrawable(Color.BLUE)
+        })
+        assertEquals((1..31).map { "calendar_$it" }, read)
+        assertEquals(1, files.list().count { it.packageName == pkg && it.drawable == marker })
+        assertNotNull(files.drawable(pkg, marker))
+        assertTrue(files.saveSeries(pkg, marker, { false }) { error("should reuse snapshot") })
+        assertTrue(files.delete(pkg, marker))
+        assertFalse(files.list().any { it.packageName == pkg })
+        assertFalse(files.saveSeries(pkg, marker, { false }) { name ->
+            if (name == "calendar_15") null else ColorDrawable(Color.RED)
+        })
+        assertFalse(files.list().any { it.packageName == pkg })
+    }
+
     @Test fun `cannot save missing or invalid resources`() {
         val files = SavedIconFiles(RuntimeEnvironment.getApplication())
         assertFalse(files.save("test.invalid.pack", "missing") { null })

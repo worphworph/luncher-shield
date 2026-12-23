@@ -16,6 +16,9 @@ import android.util.TypedValue
 import com.luncher.domain.apps.AppImages
 import com.luncher.domain.apps.Banner
 import com.luncher.domain.apps.DYNAMIC_CALENDAR_ICON
+import com.luncher.domain.apps.calendarSeriesPrefix
+import com.luncher.domain.apps.calendarSeriesResource
+import java.util.Calendar
 import com.luncher.domain.apps.HomeApp
 import com.luncher.launcher.platform.R
 import com.luncher.launcher.ui.color
@@ -63,6 +66,16 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
         val canvas = Canvas(bitmap)
         if (banner is Banner.OtherIcon && banner.packageName == DYNAMIC_CALENDAR_ICON) {
             drawDynamicCalendar(canvas, width, height)
+            return bitmap
+        }
+        if (banner is Banner.OtherIcon && calendarSeriesPrefix(banner.drawable) != null) {
+            val marker = requireNotNull(banner.drawable)
+            val resource = calendarSeriesResource(marker, Calendar.getInstance().get(Calendar.DAY_OF_MONTH))
+            val icon = savedIcons.drawable(banner.packageName, marker) ?: load { packDrawable(packageManager, banner.packageName, resource) }
+            if (icon != null) {
+                val bounds = iconOnlyBounds(width, height, icon.intrinsicWidth, icon.intrinsicHeight)
+                draw(icon, canvas, bounds.left, bounds.top, bounds.right, bounds.bottom)
+            } else drawDynamicCalendar(canvas, width, height)
             return bitmap
         }
         if (app.launchable.isFolder && banner !is Banner.OtherIcon) {

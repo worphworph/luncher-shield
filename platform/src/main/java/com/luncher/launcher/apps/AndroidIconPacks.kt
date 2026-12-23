@@ -9,6 +9,9 @@ import android.graphics.Canvas
 import android.graphics.drawable.Drawable
 import android.util.Xml
 import com.luncher.domain.apps.IconPacks
+import com.luncher.domain.apps.calendarSeriesPrefix
+import com.luncher.domain.apps.calendarSeriesResource
+import java.util.Calendar
 import org.xmlpull.v1.XmlPullParser
 import java.util.Locale
 
@@ -17,7 +20,50 @@ class AndroidIconPacks(private val context: Context) : IconPacks<Bitmap> {
     private val pm = context.packageManager
     private val saved = SavedIconFiles(context)
     override fun saveIcon(packageName: String, drawable: String): Boolean =
-        saved.save(packageName, drawable) { packDrawable(pm, packageName, drawable) }
+        if (calendarSeriesPrefix(drawable) != null) saveCalendar(packageName, drawable)
+        else saved.save(packageName, drawable) { packDrawable(pm, packageName, drawable) }
+
+    override fun saveCalendar(packageName: String, drawable: String, stopped: () -> Boolean): Boolean =
+        saved.saveSeries(packageName, drawable, stopped) { name -> packDrawable(pm, packageName, name) }
+
+    override fun calendars(stopped: () -> Boolean): List<IconPacks.CalendarSeries> {
+        val result = mutableListOf<IconPacks.CalendarSeries>()
+        for (pack in discover()) {
+            if (stopped()) return emptyList()
+            val res = runCatching { pm.getResourcesForApplication(pack.packageName) }.getOrNull() ?: continue
+            val prefixes = linkedSetOf<String>()
+            fun read(parser: XmlPullParser) {
+                while (parser.eventType != XmlPullParser.END_DOCUMENT && !stopped()) {
+                    if (parser.eventType == XmlPullParser.START_TAG && parser.name == "calendar") {
+                        val prefix = parser.getAttributeValue(null, "prefix").orEmpty()
+                        if (prefix.matches(RESOURCE_NAME) && prefixes.size < 1000) prefixes.add(prefix)
+                    }
+                    parser.next()
+                }
+            }
+            // Some packs keep different definitions in the compiled XML and the asset.
+            runCatching {
+                val id = res.getIdentifier("appfilter", "xml", pack.packageName)
+                if (id != 0) res.getXml(id).use { read(it) }
+            }
+            runCatching {
+                res.assets.open("appfilter.xml").use { input ->
+                    val parser = Xml.newPullParser()
+                    parser.setInput(input, null)
+                    read(parser)
+                }
+            }
+            for (prefix in prefixes) {
+                if (stopped()) return emptyList()
+                if ((1..31).all { day ->
+                        val name = prefix + day
+                        res.getIdentifier(name, "drawable", pack.packageName) != 0 ||
+                            res.getIdentifier(name, "mipmap", pack.packageName) != 0
+                    }) result.add(IconPacks.CalendarSeries(pack, prefix))
+            }
+        }
+        return result.sortedWith(compareBy({ it.pack.name.lowercase(Locale.ROOT) }, { it.prefix }))
+    }
     override fun savedIcons() = saved.list()
     override fun savedThumbnail(icon: IconPacks.Saved, size: Int): Bitmap? =
         saved.thumbnail(icon.packageName, icon.drawable, size)
@@ -79,7 +125,11 @@ class AndroidIconPacks(private val context: Context) : IconPacks<Bitmap> {
 
     override fun thumbnail(pack: IconPacks.Pack, icon: IconPacks.Icon, size: Int): Bitmap? =
         runCatching {
-            val drawable = packDrawable(pm, pack.packageName, icon.drawable) ?: return null
+            val name = calendarSeriesResource(icon.drawable, Calendar.getInstance().get(Calendar.DAY_OF_MONTH))
+            val drawable = if (calendarSeriesPrefix(icon.drawable) != null)
+                saved.drawable(pack.packageName, icon.drawable) ?: packDrawable(pm, pack.packageName, name)
+                else packDrawable(pm, pack.packageName, name)
+            if (drawable == null) return null
             val pixels = size.coerceIn(1, 128)
             val bitmap = Bitmap.createBitmap(pixels, pixels, Bitmap.Config.ARGB_8888)
             drawable.bounds = iconOnlyBounds(pixels, pixels, drawable.intrinsicWidth, drawable.intrinsicHeight)

@@ -548,4 +548,7 @@
     <string name="settings_icon_background_opacity">Background transparency: %1$d%%</string>
     <string name="settings_icon_background_opacity_accessibility">Background transparency</string>
     <string name="settings_dynamic_calendar">Dynamic Calendar</string>
+    <string name="settings_calendar_builtin">Built-in calendar</string>
+    <string name="settings_calendar_searching">Finding complete calendar series…</string>
+    <string name="settings_calendar_saving">Saving the 31 daily icons…</string>
 </resources>
