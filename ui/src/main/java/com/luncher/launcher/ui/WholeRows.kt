@@ -15,8 +15,13 @@ internal class RowFit(val shown: Int, val extra: Int, val window: Int)
  * are as many, squeezed however little room there is; what's left of the room, less than a pixel a
  * row, stays below the window.
  */
-internal fun fitRows(room: Int, content: Int, row: Int, gap: Int): RowFit? {
+internal fun fitRows(room: Int, content: Int, row: Int, gap: Int, preserveNatural: Boolean = false): RowFit? {
     if (content <= room || row <= 0) return null
+    // A menu density selected by the user is the actual row pitch. Keep that pitch,
+    // leaving only unused viewport pixels outside the list rather than stretching its rows.
+    val whole = (room + gap) / (row + gap)
+    if (preserveNatural && whole >= TWO_ROWS) return RowFit(whole, 0, whole * (row + gap) - gap)
+    // Very short windows retain the existing two-row navigation fallback.
     val rows = (content + gap) / (row + gap)
     val shown = maxOf(rowsShown(room + gap, row + gap), minOf(rows, TWO_ROWS))
     val pitch = (room + gap) / shown

@@ -56,7 +56,7 @@ class SettingsActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.settings_activity)
         panel = findViewById(R.id.settings_panel)
-        placeAsSheet(panel, graph.appearanceSettings.read().topBar)
+        placeAsSheet(panel, graph.appearanceSettings.read().topBar, wrapContent = true)
         entries = findViewById(R.id.settings_entries)
         show(settingsMenu())
         rdFooter = graph.realDebrid?.let { RealDebridFooter(this, it) }
@@ -141,7 +141,7 @@ class SettingsActivity : Activity() {
     private fun open(entry: SettingsEntry) = when (entry) {
         SettingsEntry.HideApps -> openOwnPanel(Intent(this, HideAppsActivity::class.java))
         SettingsEntry.Appearance -> openOwnPanel(Intent(this, AppearanceActivity::class.java))
-        SettingsEntry.Vpn -> chooseVpn()
+        SettingsEntry.Vpn -> VpnShortcutEditor.show(this)
         SettingsEntry.Notifications -> NotificationFilterEditor.show(this)
         SettingsEntry.DeviceStatus -> openOwnPanel(Intent(this, DeviceStatusActivity::class.java))
         SettingsEntry.RestartShield -> askRestartShield()
@@ -484,16 +484,6 @@ class SettingsActivity : Activity() {
             }.show()
     }
 
-    private fun chooseVpn() {
-        val apps = graph.installedApps.tvApps().filter { it.launchable.packageName != packageName }.sortedBy { it.label.lowercase() }
-        val selected = graph.vpnShortcut.read()
-        val labels = arrayOf(getString(R.string.settings_vpn_none)) + apps.map { it.label }.toTypedArray()
-        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_vpn)
-            .setSingleChoiceItems(labels, apps.indexOfFirst { it.launchable == selected } + 1) { dialog, choice ->
-                graph.vpnShortcut.save(if (choice == 0) null else apps[choice - 1].launchable)
-                dialog.dismiss()
-            }.setNegativeButton(android.R.string.cancel, null).show()
-    }
 
     private fun currentLayout(): LayoutProfile {
         val geometry = graph.appearanceSettings.read().tileGeometry

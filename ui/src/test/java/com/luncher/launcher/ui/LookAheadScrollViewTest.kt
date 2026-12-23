@@ -85,15 +85,14 @@ class LookAheadScrollViewTest {
         assertEquals(true, scroll.rows[0] < 104)
     }
 
-    // Seven rows of 123 squeezed to 121 in 850 px: 847 px of rows, and the column, filling the
-    // room, would be 3 px taller than the list: that much to scroll, a fade while every row shows.
+    // Seven rows of 123: six natural rows fit. The remaining space must not inflate the rows.
     @Test
-    fun `a column that fills the room is as tall as the window of whole rows, with nothing to scroll`() {
+    fun `a column that fills the room keeps natural rows and scrolls the remainder`() {
         val scroll = measured(List(7) { 123 }, margin = 20, room = 890, fills = true)
 
-        assertEquals(listOf(121), scroll.rows.distinct())
-        assertEquals(887, scroll.measuredHeight)
-        assertEquals(887, scroll.getChildAt(0).measuredHeight)
+        assertEquals(listOf(123), scroll.rows.distinct())
+        assertEquals(778, scroll.measuredHeight)
+        assertEquals(901, scroll.getChildAt(0).measuredHeight)
     }
 
     @Test
@@ -106,6 +105,43 @@ class LookAheadScrollViewTest {
 
         assertEquals(listOf(123), scroll.rows.distinct())
         assertEquals(890, scroll.measuredHeight)
+    }
+
+    @Test
+    fun `menu spacing changes actual rows on a Shield sized viewport`() {
+        val configuration = android.content.res.Configuration(context.resources.configuration).apply {
+            screenWidthDp = 960
+            screenHeightDp = 540
+            densityDpi = 320
+            fontScale = 1.15f
+        }
+        val tvContext = context.createConfigurationContext(configuration)
+        fun dp(value: Int) = (value * tvContext.resources.displayMetrics.density).toInt()
+        val column = LinearLayout(tvContext).apply { orientation = LinearLayout.VERTICAL }
+        val menuRows = List(11) {
+            ListEntry(tvContext).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = dp(56)
+                setPadding(0, dp(6), 0, dp(6))
+                addView(View(tvContext), LinearLayout.LayoutParams(dp(24), dp(24)))
+                addView(android.widget.TextView(tvContext).apply { text = "Settings item"; textSize = 18f })
+            }.also { column.addView(it, LinearLayout.LayoutParams(-1, -2)) }
+        }
+        // Distinct two-line account footer must not be inflated by the ordinary row pitch.
+        column.addView(View(tvContext).apply { minimumHeight = dp(60) }, LinearLayout.LayoutParams(-1, -2))
+        val scroll = LookAheadScrollView(tvContext).apply { addView(column, android.widget.FrameLayout.LayoutParams(-1, -2)) }
+        fun measure() {
+            scroll.measureIn(dp(458), dp(360))
+            scroll.measureIn(dp(458), dp(360))
+        }
+        measure()
+        assertEquals(dp(56), menuRows.first().measuredHeight)
+        assertEquals(dp(448), scroll.measuredHeight)
+        menuRows.forEach { PopupAppearance.applyRowSpacing(it, PopupAppearance.Values(rowSpacingDp = -16)) }
+        measure()
+        assertEquals(dp(40), menuRows.first().measuredHeight)
+        assertEquals(dp(440), scroll.measuredHeight)
     }
 
     @Test

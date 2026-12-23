@@ -17,8 +17,8 @@ import android.widget.ListView
  * there, and the selection is never on a row the frame fades ([ScrollFrame]); only the first and
  * the last rows go to the edge. Its rows are [ListEntry]s of one height, the divider a gap.
  *
- * Its window ends on a whole row: while the rows don't all fit, each is a little taller or
- * shorter, so a whole number of them fill the room ([fitRows]), and the list is that tall. Up and
+ * Its window ends on a whole row: while the rows don't all fit, each keeps its chosen natural height so a whole number of them fit within the room ([fitRows]),
+ * and the list is that tall. Only exceptionally short windows use the two-row fallback. Up and
  * Down move the selection while the row beyond the next one shows whole; else the list slides a
  * row under the selection, which stays where it is ([FocusSlide], [slideFor]). In a window of two
  * rows the row ahead is the one the way the arrows go, and an arrow the other way turns the list
@@ -99,7 +99,7 @@ open class LookAheadListView @JvmOverloads constructor(context: Context, attrs: 
         val row = if (count == 0) 0 else rowHeight(widthMeasureSpec)
         val room = MeasureSpec.getSize(heightMeasureSpec) - paddingTop - paddingBottom
         val fit = if (row == 0 || MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) null
-        else fitRows(room, count * (row + dividerHeight) - dividerHeight, row, dividerHeight)
+        else fitRows(room, count * (row + dividerHeight) - dividerHeight, row, dividerHeight, preserveNatural = true)
         if (fit == null) {
             fitTo(0, 0)
             pitch = 0

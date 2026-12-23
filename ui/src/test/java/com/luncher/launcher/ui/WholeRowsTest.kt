@@ -32,6 +32,19 @@ class WholeRowsTest {
     }
 
     @Test
+    fun `menu density keeps its exact pitch rather than filling the leftover room`() {
+        val normal = fitRows(room = 458, content = 11 * 56 + 60, row = 56, gap = 0, preserveNatural = true)!!
+        val compact = fitRows(room = 458, content = 11 * 40 + 60, row = 40, gap = 0, preserveNatural = true)!!
+        assertEquals(8, normal.shown)
+        assertEquals(11, compact.shown)
+        assertEquals(0, normal.extra)
+        assertEquals(0, compact.extra)
+        assertEquals(448, normal.window)
+        assertEquals(440, compact.window)
+        assertNull(fitRows(room = 520, content = 500, row = 40, gap = 0, preserveNatural = true))
+    }
+
+    @Test
     fun `the gaps stay as they are, and none after the last row`() {
         // 3 rows of 52 and gaps of 4 in 180: (180 + 4) / 3 = 61 a row and its gap.
         val fit = fitRows(room = 180, content = 1000, row = 52, gap = 4)!!

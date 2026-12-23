@@ -39,9 +39,13 @@ internal fun placeAsSheet(window: Window, topBar: TopBarAppearance) {
 }
 
 /** Puts a [panel] that's a view in a window covering the screen as a side sheet (the settings panel). */
-internal fun placeAsSheet(panel: View, topBar: TopBarAppearance) {
+internal fun placeAsSheet(panel: View, topBar: TopBarAppearance, wrapContent: Boolean = false) {
     val sheet = Sheet(panel.context, topBar)
-    panel.layoutParams = FrameLayout.LayoutParams(sheet.width, sheet.height, sheet.gravity).apply {
+    panel.layoutParams = FrameLayout.LayoutParams(sheet.width, if (wrapContent) FrameLayout.LayoutParams.WRAP_CONTENT else sheet.height, sheet.gravity).apply {
+        if (wrapContent) {
+            topMargin = sheet.margin
+            bottomMargin = sheet.margin
+        }
         leftMargin = sheet.margin
         rightMargin = sheet.margin
     }

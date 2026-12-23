@@ -168,7 +168,16 @@ class DeviceStatusActivity : Activity() {
         }
         statusStrip=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
         root.addView(statusStrip,LinearLayout.LayoutParams(-1,-2))
-        refreshButton=action("Refresh") { readPage() }.apply { id=View.generateViewId(); tag="refresh" }
+        refreshButton=action("Refresh") { readPage() }.apply {
+            id=View.generateViewId(); tag="refresh"
+            gravity=Gravity.CENTER
+            setPadding(dp(6),dp(4),dp(6),dp(4))
+            (getChildAt(0) as TextView).apply {
+                gravity=Gravity.CENTER
+                textSize=13f
+                layoutParams=LinearLayout.LayoutParams(-2,-2)
+            }
+        }
         toolbar=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         tabs=listOf(Page.PROCESSES,Page.ADVANCED,Page.USB).map { destination ->
             action("") { select(destination) }
@@ -780,9 +789,20 @@ class DeviceStatusActivity : Activity() {
         metric(OverviewIcon.Kind.REMOTE,result?.remoteBattery?.let { "$it%" } ?: "—",2)
         metric(OverviewIcon.Kind.CPU,"CPU "+temp(result?.temperatures?.cpu),0)
         metric(OverviewIcon.Kind.GPU,"GPU "+temp(result?.temperatures?.gpu),4)
+        fun configIcon(kind:OverviewIcon.Kind,category:Int,description:String,focusTag:String,click:()->Unit) {
+            statusStrip.addView(ListEntry(this).apply {
+                tag=focusTag; isFocusable=true; isFocusableInTouchMode=true; gravity=Gravity.CENTER
+                minimumHeight=dp(36); contentDescription=description
+                addView(OverviewIcon(this@DeviceStatusActivity,kind,DeviceChartColors.category(actualRoot,category)),LinearLayout.LayoutParams(dp(22),dp(22)))
+                style(roles)
+                setOnClickListener { click() }
+            },LinearLayout.LayoutParams(dp(36),-2))
+        }
+        configIcon(OverviewIcon.Kind.VPN,1,getString(R.string.settings_vpn),"vpn-config") { VpnShortcutEditor.show(this) }
         statusStrip.addView(label(snapshot?.let { "VPN "+DeviceVpnStatus.label(advancedResult?.vpn,it.vpn,managerRows.map { app -> DeviceVpnStatus.Installed(app.packageName,app.uid,app.system?.not()) },managerComplete)+" · "+DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at)) } ?: "Device Status",12f,rootText).apply {
             maxLines=1; ellipsize=TextUtils.TruncateAt.END
         },LinearLayout.LayoutParams(0,-2,1f))
+        configIcon(OverviewIcon.Kind.BELL,3,getString(R.string.settings_notification_filters),"notification-config") { NotificationFilterEditor.show(this) }
         val actual=shizukuRaw?.status()
         val state=when {
             actual==DeviceShizukuClient.Status.AUTHORIZED && shizukuPreference.enabled -> "Authorized"
@@ -1781,7 +1801,7 @@ class DeviceStatusActivity : Activity() {
     /** Lightweight drawing primitives: no images, animations, recurring work, or chart library. */
     /** Tiny semantic vector symbols, drawn with native paths rather than font emoji. */
     private class OverviewIcon(context:Context,private val kind:Kind,private val tint:Int):View(context) {
-        enum class Kind { DISK,RAM,USB,CPU,GPU,REMOTE,FAN,LINK,SEARCH }
+        enum class Kind { DISK,RAM,USB,CPU,GPU,REMOTE,FAN,LINK,SEARCH,VPN,BELL }
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE; strokeWidth=1.6f; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND }
         private val rect=RectF()
         override fun onDraw(canvas:Canvas) {
@@ -1802,6 +1822,15 @@ class DeviceStatusActivity : Activity() {
                 Kind.CPU -> { box(6f,6f,18f,18f); box(9f,9f,15f,15f,0f); for(x in 8..16 step 4) { line(x.toFloat(),3f,x.toFloat(),6f); line(x.toFloat(),18f,x.toFloat(),21f); line(3f,x.toFloat(),6f,x.toFloat()); line(18f,x.toFloat(),21f,x.toFloat()) } }
                 Kind.GPU -> { box(3f,6f,21f,18f,1f); circle(10f,12f,4f); circle(10f,12f,1f); line(17f,9f,17f,15f); line(2f,4f,2f,20f); line(8f,18f,8f,21f); line(15f,18f,15f,21f) }
                 Kind.REMOTE -> { box(7f,2f,17f,22f,3f); circle(12f,8f,2.6f); circle(12f,8f,.8f); line(10f,14f,14f,14f); line(10f,17f,14f,17f) }
+                Kind.VPN -> {
+                    val path=android.graphics.Path().apply { moveTo(12f,3f); lineTo(20f,6.5f); lineTo(20f,12f); cubicTo(20f,16.5f,16f,20f,12f,22f); cubicTo(8f,20f,4f,16.5f,4f,12f); lineTo(4f,6.5f); close() }
+                    canvas.drawPath(path,paint)
+                    line(8.5f,12f,11f,14.5f); line(11f,14.5f,16f,9.5f)
+                }
+                Kind.BELL -> {
+                    val path=android.graphics.Path().apply { moveTo(5f,17f); lineTo(7f,14f); lineTo(7f,10f); cubicTo(7f,6f,9f,4f,12f,4f); cubicTo(15f,4f,17f,6f,17f,10f); lineTo(17f,14f); lineTo(19f,17f); close() }
+                    canvas.drawPath(path,paint); line(10f,20f,14f,20f); line(12f,2.5f,12f,4f)
+                }
                 Kind.SEARCH -> { circle(10f,10f,6f); line(14.5f,14.5f,21f,21f) }
                 Kind.LINK -> {
                     canvas.save(); canvas.rotate(-45f,12f,12f)

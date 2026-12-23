@@ -17,9 +17,8 @@ import android.widget.ScrollView
  * next row shows whole before the focus gets there, and the focus is never on a row the frame
  * fades ([ScrollFrame]); only the first and the last rows go to the edge.
  *
- * Its window ends on a whole row: while the rows don't all fit, each is a little taller or
- * shorter, the same for all, so a whole number of them fill the room ([fitRows]), and the view is
- * that tall. Up and Down move the focus while the row beyond the next one shows whole; else the
+ * Its window ends on a whole row: while the rows don't all fit, each keeps its chosen natural height so a whole number of them fit within the room ([fitRows]),
+ * and the view is that tall. Only exceptionally short windows use the two-row fallback. Up and Down move the focus while the row beyond the next one shows whole; else the
  * column slides a row under the focus, which stays where it is ([FocusSlide], [slideFor]). In a
  * window of two rows the row ahead is the one the way the arrows go, and an arrow the other way
  * turns the column round first ([turnsRound]). Moved any other way (a screen giving a row the
@@ -83,7 +82,7 @@ open class LookAheadScrollView @JvmOverloads constructor(context: Context, attrs
             if (row is ListEntry && row.visibility != View.GONE) row.naturalHeight else 0
         }
         val fit = if (usual == 0 || MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) null
-        else fitRows(room, content, usual, 0)
+        else fitRows(room, content, usual, 0, preserveNatural = true)
         shown = fit?.shown ?: 0
         if (fitTo(fit, usual)) super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         if (fit == null) return

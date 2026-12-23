@@ -30,13 +30,12 @@
          more. A margin inside around them. -->
     <com.luncher.launcher.ui.ScrollFrame
         android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_height="wrap_content">
 
         <com.luncher.launcher.ui.LookAheadScrollView
             android:id="@+id/settings_entries_scroll"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
             android:scrollbars="none">
 
             <LinearLayout
