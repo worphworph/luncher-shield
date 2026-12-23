@@ -25,8 +25,8 @@ class DeviceShizukuClientTest {
         assertTrue(result.viaShizuku)
         assertEquals(listOf(AdvancedDiagnostics.Row("com.example.app",1024),AdvancedDiagnostics.Row("system",2048)),result.processes)
         assertEquals(42.5f,result.temperatures!!.cpu!!,.01f)
-        assertNull(result.temperatures!!.gpu)
-        assertEquals(0L,result.temperatures!!.fanState!!)
+        assertNull(result.temperatures.gpu)
+        assertEquals(0L,result.temperatures.fanState!!)
         assertEquals(setOf("com.example.app"),result.cachedPackages)
     }
     @Test fun `missing or inconsistent data never becomes a measured process`() {
