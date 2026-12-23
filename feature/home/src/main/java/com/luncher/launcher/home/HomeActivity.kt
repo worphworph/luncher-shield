@@ -520,7 +520,7 @@ class HomeActivity : Activity() {
         val width = geometry.tileWidthDp.coerceIn(48, 800)
         val image = app.customization.image
         val iconTile = image?.let { it.useAppIcon && it.picture == null } == true
-        val icon = iconTile && image?.iconBackgroundColor == null
+        val icon = iconTile && image.iconBackgroundColor == null
         val defaultPlacement = TilePlacement(1, width, (width * 9 / 16).coerceIn(32, 450))
         val base = app.customization.placement ?: if (iconTile) defaultPlacement.squareIcon() else defaultPlacement
         val placement = if (icon) base.squareIcon() else base
