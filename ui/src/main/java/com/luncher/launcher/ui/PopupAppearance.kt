@@ -14,6 +14,10 @@ import kotlin.math.roundToInt
 
 /** The shared appearance of all Luncher menus and dialogs, independent from tile geometry. */
 object PopupAppearance {
+    const val MIN_ROW_SPACING_DP = -24
+    const val MAX_ROW_SPACING_DP = 16
+    const val MIN_ROW_HEIGHT_DP = 32
+    private const val DEFAULT_NATIVE_ROW_HEIGHT_DP = 56
     data class Values(
         val color: Int = 0xff202124.toInt(),
         val opacity: Int = 95,
@@ -60,30 +64,41 @@ object PopupAppearance {
             ClockFont.entries.firstOrNull { it.name == p.getString("font", null) } ?: ClockFont.SANS,
             ClockWeight.entries.firstOrNull { it.name == p.getString("weight", null) } ?: ClockWeight.REGULAR,
             p.getInt("radius", 16).coerceIn(0, 56),
-            p.getInt("rowSpacingDp", 0).coerceIn(-16, 16),
+            p.getInt("rowSpacingDp", 0).coerceIn(MIN_ROW_SPACING_DP, MAX_ROW_SPACING_DP),
             p.getInt("textScalePercent", 100).coerceIn(80, 130))
     }
     fun save(context: Context, values: Values) {
         prefs(context).edit().putInt("color", values.color).putInt("opacity", values.opacity)
             .putString("font", values.font.name).putString("weight", values.weight.name)
             .putInt("radius", values.radius)
-            .putInt("rowSpacingDp", values.rowSpacingDp.coerceIn(-16, 16))
+            .putInt("rowSpacingDp", values.rowSpacingDp.coerceIn(MIN_ROW_SPACING_DP, MAX_ROW_SPACING_DP))
             .putInt("textScalePercent", values.textScalePercent.coerceIn(80, 130)).apply()
     }
 
     // Main-thread weak maps preserve each view's original XML dimensions through repeat styling,
     // without keeping rejected/recycled menus alive or compounding text size.
-    private data class RowBase(val height: Int, val start: Int, val top: Int, val end: Int, val bottom: Int)
+    private data class RowBase(val height: Int, val start: Int, val top: Int, val end: Int, val bottom: Int, val textHeight: Int?)
     private val rowBases = java.util.WeakHashMap<View, RowBase>()
     private val rowStyles = java.util.WeakHashMap<View, Values>()
     private val textSizes = java.util.WeakHashMap<TextView, Float>()
 
-    fun applyRowSpacing(view: View, style: Values): Boolean {
-        val base = rowBases.getOrPut(view) { RowBase(view.minimumHeight, view.paddingStart, view.paddingTop, view.paddingEnd, view.paddingBottom) }
+    fun applyRowSpacing(view: View, style: Values, nativeListRow: Boolean = false): Boolean {
+        val text = view as? TextView
+        val base = rowBases.getOrPut(view) { RowBase(view.minimumHeight, view.paddingStart, view.paddingTop, view.paddingEnd, view.paddingBottom, text?.minHeight?.takeIf { it >= 0 }) }
         val previous = rowStyles.put(view, style)
         val changed = previous != style
         val extra = (style.rowSpacingDp * view.resources.displayMetrics.density).roundToInt()
-        val height = (base.height + extra).coerceAtLeast(0)
+        val density = view.resources.displayMetrics.density
+        // Android AlertDialog uses TextView/CheckedTextView rows with an independent TextView
+        // minimum height. A View-only minimum cannot shrink those native rows. Match Luncher's
+        // usual menu pitch (56dp at zero, 40dp at -16, 32dp at -24), preserving a larger original minimum
+        // if the native theme requires it, and never alter a line-based text minimum.
+        val nativeHeight = if (nativeListRow && text != null && base.textHeight != null) {
+            (maxOf(base.height, base.textHeight, (DEFAULT_NATIVE_ROW_HEIGHT_DP * density).roundToInt()) + extra)
+                .coerceAtLeast((MIN_ROW_HEIGHT_DP * density).roundToInt())
+        } else null
+        val height = nativeHeight ?: (base.height + extra).coerceAtLeast(minOf(base.height, (MIN_ROW_HEIGHT_DP * density).roundToInt()))
+        if (nativeHeight != null && text != null && text.minHeight != nativeHeight) text.minHeight = nativeHeight
         val top = (base.top + extra / 2).coerceAtLeast(0)
         val bottom = (base.bottom + extra - extra / 2).coerceAtLeast(0)
         if (view.minimumHeight != height) view.minimumHeight = height
@@ -152,17 +167,22 @@ fun AlertDialog.applyPopupAppearance() {
     listView?.let { list ->
         list.setBackgroundColor(Color.TRANSPARENT)
         list.selector = stateBackground(roundRect(highlight, style.corner(context)), null, null)
+        fun styleRows() {
+            for (i in 0 until list.childCount) {
+                val row = list.getChildAt(i)
+                PopupAppearance.applyRowSpacing(row, style, nativeListRow = row is TextView)
+                paint(row)
+                if (row is ViewGroup) for (j in 0 until row.childCount)
+                    row.getChildAt(j).isDuplicateParentStateEnabled = true
+            }
+        }
+        // OnShow may happen after the first rows are attached, or before a first layout. Cover
+        // both and recycled rows, without replacing the adapter, listeners or checked state.
+        styleRows()
+        list.post { styleRows() }
         list.setOnScrollListener(object : AbsListView.OnScrollListener {
             override fun onScrollStateChanged(view: AbsListView?, state: Int) = Unit
-            override fun onScroll(view: AbsListView?, first: Int, visible: Int, total: Int) {
-                for (i in 0 until list.childCount) {
-                    val row = list.getChildAt(i)
-                    PopupAppearance.applyRowSpacing(row, style)
-                    paint(row)
-                    if (row is ViewGroup) for (j in 0 until row.childCount)
-                        row.getChildAt(j).isDuplicateParentStateEnabled = true
-                }
-            }
+            override fun onScroll(view: AbsListView?, first: Int, visible: Int, total: Int) = styleRows()
         })
     }
 }

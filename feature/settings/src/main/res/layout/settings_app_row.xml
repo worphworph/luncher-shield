@@ -6,7 +6,8 @@
      selection, and OK on the list toggles the selected app; the selected row looks focused. -->
 <com.luncher.launcher.ui.ListEntry xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
-    android:layout_height="@dimen/row_height"
+    android:layout_height="wrap_content"
+    android:minHeight="@dimen/row_height"
     android:gravity="center_vertical"
     android:orientation="horizontal"
     android:paddingLeft="@dimen/entry_padding"

@@ -412,4 +412,29 @@ class HideAppsActivityTest {
         // Centered, the odd pixel below.
         assertTrue("names at ${names.top}..${names.bottom} in a row ${row.height} px tall", names.top >= margin && row.height - names.bottom >= margin)
     }
+
+    @Test
+    fun `hidden apps list applies the shared row density without clipping names`() {
+        installedApps.apps = List(20) { app("app%02d".format(it)) }
+        val app = RuntimeEnvironment.getApplication()
+        val previous = com.luncher.launcher.ui.PopupAppearance.readStored(app)
+        try {
+            fun firstHeight(spacing: Int): Int {
+                com.luncher.launcher.ui.PopupAppearance.save(app, previous.copy(rowSpacingDp = spacing, textScalePercent = 100))
+                val controller = Robolectric.buildActivity(HideAppsActivity::class.java).setup()
+                val activity = controller.get()
+                activity.layOutInSheet()
+                val row = activity.list().getChildAt(0)
+                val label = row.findViewById<TextView>(R.id.settings_app_label)
+                assertTrue(row.height >= label.measuredHeight)
+                val height = row.height
+                controller.pause().stop().destroy()
+                return height
+            }
+            val normal = firstHeight(0)
+            val compact = firstHeight(-24)
+            assertTrue(compact < normal)
+            assertTrue(compact >= (32 * app.resources.displayMetrics.density).toInt())
+        } finally { com.luncher.launcher.ui.PopupAppearance.save(app, previous) }
+    }
 }

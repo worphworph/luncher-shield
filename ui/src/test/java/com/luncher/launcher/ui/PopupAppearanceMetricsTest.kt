@@ -53,9 +53,63 @@ class PopupAppearanceMetricsTest {
         val c = RuntimeEnvironment.getApplication()
         val before = PopupAppearance.read(c)
         try {
-            val new = before.copy(rowSpacingDp = -12, textScalePercent = 115)
+            val new = before.copy(rowSpacingDp = -24, textScalePercent = 115)
             PopupAppearance.save(c, new)
             assertEquals(new, PopupAppearance.read(c))
         } finally { PopupAppearance.save(c, before) }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w960dp-h540dp-xhdpi")
+    @Suppress("DEPRECATION")
+    fun `actual native dialogs keep menu density in all choice modes on Shield`() {
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val resources = activity.resources
+        val config = android.content.res.Configuration(resources.configuration).apply { fontScale = 1.15f }
+        resources.updateConfiguration(config, resources.displayMetrics)
+        val scale = resources.displayMetrics.density
+        fun dp(n: Int) = (n * scale).toInt()
+        val previous = PopupAppearance.readStored(activity)
+        val items = Array(15) { "Row and Size option ${it + 1}" }
+        try {
+            for (spacing in listOf(0, -16, -24)) {
+                PopupAppearance.save(activity, previous.copy(rowSpacingDp = spacing, textScalePercent = 100))
+                for (mode in 0..2) {
+                    val builder = LuncherAlertDialogBuilder(activity).setTitle(when (mode) { 0 -> "Row and Size"; 1 -> "Choose size"; else -> "Apps in tile" })
+                    val labels = if (mode == 2) Array(items.size) { "Installed app ${it + 1}" } else items
+                    when (mode) {
+                        0 -> builder.setItems(labels) { _, _ -> }
+                        1 -> builder.setSingleChoiceItems(labels, 1) { _, _ -> }
+                        else -> builder.setMultiChoiceItems(labels, BooleanArray(labels.size) { it == 1 }) { _, _, _ -> }
+                    }
+                    val dialog = builder.show()
+                    val list = dialog.listView
+                    val width = dp(420)
+                    val height = dp(440)
+                    fun layout() {
+                        list.measure(android.view.View.MeasureSpec.makeMeasureSpec(width, android.view.View.MeasureSpec.EXACTLY),
+                            android.view.View.MeasureSpec.makeMeasureSpec(height, android.view.View.MeasureSpec.EXACTLY))
+                        list.layout(0, 0, width, height)
+                    }
+                    layout()
+                    dialog.applyPopupAppearance()
+                    layout()
+                    assertTrue(list.childCount >= 2)
+                    val first = list.getChildAt(0) as TextView
+                    val expected = dp(56 + spacing)
+                    assertEquals(expected, first.minHeight)
+                    assertEquals(expected, first.measuredHeight)
+                    assertEquals(expected + list.dividerHeight, list.getChildAt(1).top - first.top)
+                    if (mode != 0) assertTrue(list.isItemChecked(1))
+                    if (mode == 2) {
+                        list.setItemChecked(2, true)
+                        dialog.applyPopupAppearance()
+                        assertTrue(list.isItemChecked(1))
+                        assertTrue(list.isItemChecked(2))
+                    }
+                    dialog.dismiss()
+                }
+            }
+        } finally { PopupAppearance.save(activity, previous); activity.finish() }
     }
 }

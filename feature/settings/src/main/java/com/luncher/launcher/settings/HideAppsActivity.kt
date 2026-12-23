@@ -11,6 +11,8 @@ import com.luncher.domain.apps.AppVisibility
 import com.luncher.domain.apps.ArrangedApps
 import com.luncher.domain.apps.homeApps
 import com.luncher.launcher.ui.ThemedText
+import com.luncher.launcher.ui.PopupAppearance
+import kotlin.math.roundToInt
 import com.luncher.launcher.ui.styleAll
 import com.luncher.launcher.ui.stylePanel
 import com.luncher.launcher.ui.R as UiR
@@ -31,6 +33,7 @@ class HideAppsActivity : Activity() {
     private val customizations by lazy { graph.appCustomizations }
     private lateinit var arranged: ArrangedApps
     private var rows: List<AppVisibility> = emptyList()
+    private var hasRenamedApps = false
     private val adapter = Rows()
     private lateinit var list: ListView
     private val theme by lazy {
@@ -85,6 +88,7 @@ class HideAppsActivity : Activity() {
     private fun readApps() {
         arranged = homeApps(installedApps.tvApps(), packageName, arrangements.read(), customizations.read(), Locale.getDefault())
         rows = arranged.byLabel()
+        hasRenamedApps = rows.any { it.app.customization.name != null }
         findViewById<View>(R.id.settings_no_apps).visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
     }
 
@@ -95,19 +99,17 @@ class HideAppsActivity : Activity() {
         adapter.notifyDataSetChanged()
     }
 
-    /**
-     * How tall each row is: as tall as two lines of names, the app's and, below it, the one the
-     * user gave it, with a margin above and below, at the text size the TV has; at least a list's
-     * usual row. Every row the same, renamed or not, so the list's window stays whole rows. Set
-     * with the first row made, from its texts.
-     */
-    private var rowHeight = 0
-
+    /** One shared pitch for D-pad scrolling, but never shorter than actual text/indicator content. */
     private fun rowHeight(row: View): Int {
         fun line(id: Int) = row.findViewById<TextView>(id).paint.fontMetricsInt.let { it.bottom - it.top }
-        val names = line(R.id.settings_app_label) + line(R.id.settings_app_name)
-        val margin = resources.getDimensionPixelSize(R.dimen.settings_app_names_margin)
-        return maxOf(resources.getDimensionPixelSize(UiR.dimen.row_height), names + 2 * margin)
+        val style = PopupAppearance.read(this)
+        val density = resources.displayMetrics.density
+        val spacing = (style.rowSpacingDp * density).roundToInt()
+        val names = line(R.id.settings_app_label) + if (hasRenamedApps) line(R.id.settings_app_name) else 0
+        val margin = (resources.getDimensionPixelSize(R.dimen.settings_app_names_margin) + spacing / 2).coerceAtLeast(0)
+        val floor = (PopupAppearance.MIN_ROW_HEIGHT_DP * density).roundToInt()
+        val base = resources.getDimensionPixelSize(UiR.dimen.row_height)
+        return maxOf(floor, base + spacing, names + 2 * margin, row.findViewById<View>(R.id.settings_app_hidden).minimumHeight)
     }
 
     /** Draws the rows of [rows], reusing the views of rows scrolled away. */
@@ -120,10 +122,7 @@ class HideAppsActivity : Activity() {
         override fun getItemId(position: Int) = position.toLong()
 
         override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-            val view = convertView ?: layoutInflater.inflate(R.layout.settings_app_row, parent, false).also {
-                if (rowHeight == 0) rowHeight = rowHeight(it)
-                it.layoutParams.height = rowHeight
-            }
+            val view = convertView ?: layoutInflater.inflate(R.layout.settings_app_row, parent, false)
             val row = rows[position]
             // The app's real name, as the device has it; below it, the one the user gave it, if any.
             view.findViewById<ThemedText>(R.id.settings_app_label).apply {
@@ -137,6 +136,8 @@ class HideAppsActivity : Activity() {
             }
             view.findViewById<View>(R.id.settings_app_hidden).visibility = if (row.hidden) View.VISIBLE else View.GONE
             view.styleAll(theme.roles)
+            // Compute after shared font styling; recycled rows get the current density too.
+            view.layoutParams.height = rowHeight(view)
             return view
         }
     }

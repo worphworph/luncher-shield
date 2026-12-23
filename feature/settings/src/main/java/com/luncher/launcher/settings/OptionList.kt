@@ -116,15 +116,16 @@ internal class OptionList<M, C, O : Option<M, C, *>>(
      * either direction.
      */
     @SuppressLint("RtlHardcoded")
-    private fun showBeside(row: View, list: View, width: Int, padding: Int, level: Int) {
+    private fun showBeside(row: View, list: ViewGroup, width: Int, padding: Int, level: Int) {
         val resources = row.resources
         val rowAt = IntArray(2)
         row.getLocationInWindow(rowAt)
         val gap = resources.getDimensionPixelSize(R.dimen.settings_option_list_gap)
-        val entryHeight = resources.getDimensionPixelSize(R.dimen.settings_option_list_entry_height)
+        val entryHeight = list.getChildAt(level)?.measuredHeight ?: 0
+        val previousRows = (0 until level).sumOf { list.getChildAt(it).measuredHeight }
         val rtl = row.layoutDirection == View.LAYOUT_DIRECTION_RTL
         val x = if (rtl) rowAt[0] - gap - width else rowAt[0] + row.width + gap
-        val y = rowAt[1] + (row.height - entryHeight) / 2 - padding - level * entryHeight
+        val y = rowAt[1] + (row.height - entryHeight) / 2 - padding - previousRows
         val margin = resources.getDimensionPixelSize(R.dimen.settings_appearance_margin_vertical)
         val lowest = maxOf(margin, row.rootView.height - margin - list.measuredHeight)
         window.showAtLocation(row, Gravity.LEFT or Gravity.TOP, x, y.coerceIn(margin, lowest))

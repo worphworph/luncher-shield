@@ -1483,4 +1483,25 @@ class BackgroundActivityTest {
 
         assertSame(deleteAll, save.focusSearch(View.FOCUS_DOWN))
     }
+
+    @Test
+    fun `option popup values keep shared menu density and selected focus`() {
+        val previous = com.luncher.launcher.ui.PopupAppearance.readStored(application)
+        try {
+            fun firstHeight(spacing: Int): Int {
+                com.luncher.launcher.ui.PopupAppearance.save(application, previous.copy(rowSpacingDp = spacing, textScalePercent = 100))
+                graph(portrait, background = Background(portrait.id, dim = 40, blur = com.luncher.domain.pictures.Blur.MEDIUM))
+                val controller = start()
+                val activity = controller.get()
+                val list = activity.open("Blur")
+                assertEquals("Medium", list.focused())
+                assertEquals("Medium", list.entries().single { it.checked() }.text.toString())
+                val height = list.entries().first().measuredHeight
+                list.dismiss()
+                controller.pause().stop().destroy()
+                return height
+            }
+            assertTrue(firstHeight(-24) < firstHeight(0))
+        } finally { com.luncher.launcher.ui.PopupAppearance.save(application, previous) }
+    }
 }

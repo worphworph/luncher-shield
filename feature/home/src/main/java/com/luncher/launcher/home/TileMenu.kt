@@ -149,7 +149,7 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
         measurePanel(room.right - room.left, room.bottom - room.top)
         // Two rows, squeezed by a fifth at most, as the list fits whole rows: the focused one and the next.
         val extra = (com.luncher.launcher.ui.PopupAppearance.read(context).rowSpacingDp * resources.displayMetrics.density).toInt()
-        val rowHeight = (resources.getDimensionPixelSize(R.dimen.home_menu_entry_height) + extra).coerceAtLeast(resources.getDimensionPixelSize(UiR.dimen.icon))
+        val rowHeight = (resources.getDimensionPixelSize(R.dimen.home_menu_entry_height) + extra).coerceAtLeast((com.luncher.launcher.ui.PopupAppearance.MIN_ROW_HEIGHT_DP * resources.displayMetrics.density).toInt())
         val least = 2 * rowHeight * 4 / 5 + 2 * resources.getDimensionPixelSize(R.dimen.home_menu_padding)
         val height = tileMenuHeight(bounds, panel.measuredWidth, panel.measuredHeight, room, gap, least)
         if (height < panel.measuredHeight) measurePanel(room.right - room.left, height)   // whole rows that fit, scrolling

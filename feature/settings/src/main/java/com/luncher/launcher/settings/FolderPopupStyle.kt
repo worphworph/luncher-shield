@@ -100,8 +100,10 @@ object FolderPopupStyle {
             })
             panel.addView(slider, LinearLayout.LayoutParams(-1, -2))
         }
-        sliderOption(R.string.settings_menu_row_spacing, 16, (spacing + 16) / 2,
-            { n -> "${n * 2 - 16} dp" }, { n -> spacing = n * 2 - 16 })
+        val minSpacing = com.luncher.launcher.ui.PopupAppearance.MIN_ROW_SPACING_DP
+        val maxSpacing = com.luncher.launcher.ui.PopupAppearance.MAX_ROW_SPACING_DP
+        sliderOption(R.string.settings_menu_row_spacing, (maxSpacing - minSpacing) / 2, (spacing - minSpacing) / 2,
+            { n -> "${n * 2 + minSpacing} dp" }, { n -> spacing = n * 2 + minSpacing })
         sliderOption(R.string.settings_menu_text_size, 10, (textScale - 80) / 5,
             { n -> "${80 + n * 5}%" }, { n -> textScale = 80 + n * 5 })
 
