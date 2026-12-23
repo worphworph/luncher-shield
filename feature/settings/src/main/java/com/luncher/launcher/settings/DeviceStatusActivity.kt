@@ -43,7 +43,6 @@ import com.luncher.launcher.ui.roundRect
 import com.luncher.launcher.ui.stateColors
 import com.luncher.domain.appearance.adaptiveContrast
 import com.luncher.domain.appearance.adaptiveForeground
-import com.luncher.domain.appearance.mixThemeColor
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.DateFormat
@@ -99,7 +98,6 @@ class DeviceStatusActivity : Activity() {
     private val actualCard:Int get()=composite(menu.raisedSurface,actualRoot)
     private val rootText:Int get()=readable(menu.foreground,actualRoot,4.5)
     private val cardText:Int get()=readable(menu.foreground,actualCard,4.5)
-    private val chartAccent:Int get()=readable(roles.primary,actualCard,3.0)
     private val chartTrack:Int get()=composite(alpha(cardText,.18f),actualCard)
 
     override fun onCreate(state:Bundle?) {
@@ -209,13 +207,14 @@ class DeviceStatusActivity : Activity() {
         task=service.submit(Runnable {
             val value=runCatching {
                 when(selected) {
-                    Page.OVERVIEW -> collect().let { PageRead.Overview(it,if(!Thread.currentThread().isInterrupted) record(it) else emptyList()) }
-                    Page.ADVANCED -> PageRead.Advanced(AdvancedDiagnostics.read(this,hasUsageAccess()))
+                    Page.OVERVIEW -> collect().let { PageRead.Overview(it,if(!Thread.currentThread().isInterrupted) diagnosticOrNull("snapshot history") { record(it) }.orEmpty() else emptyList()) }
+                    Page.ADVANCED -> PageRead.Advanced(readAdvanced())
                     Page.STORAGE -> hasUsageAccess().let { PageRead.Storage(it,if(it) scanApps() else emptyList()) }
                     Page.PROCESSES -> PageRead.Processes(readProcessReport())
                 }
             }
             if(Thread.currentThread().isInterrupted) return@Runnable
+            value.exceptionOrNull()?.let { reportDiagnosticFailure("page "+selected.name,it) }
             runOnUiThread {
                 if(generation!=request || pool==null || page!=selected) return@runOnUiThread
                 busy=false
@@ -239,32 +238,48 @@ class DeviceStatusActivity : Activity() {
     }
 
     private fun collect():Snapshot {
-        val manager=checkNotNull(getSystemService(ActivityManager::class.java))
-        val memory=ActivityManager.MemoryInfo()
-        manager.getMemoryInfo(memory)
-        val pss=Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss.toLong()*1024
+        val memory=diagnosticOrNull("device RAM") {
+            val manager=checkNotNull(getSystemService(ActivityManager::class.java))
+            ActivityManager.MemoryInfo().also(manager::getMemoryInfo)
+        }
+        val pss=diagnosticOrNull("Luncher PSS") { Debug.MemoryInfo().also { Debug.getMemoryInfo(it) }.totalPss.toLong()*1024 }
+            ?.takeIf { it>=0L } ?: -1L
         val disks=mutableListOf<Disk>()
         fun disk(id:String,name:String,path:String?):Disk {
-            val stats=path?.let { runCatching { StatFs(it) }.getOrNull() }
-            return Disk(id,name,stats?.totalBytes,stats?.availableBytes)
+            val stats=path?.let { p -> diagnosticOrNull("volume capacity") {
+                StatFs(p).let { it.totalBytes to it.availableBytes }
+            } }
+            return Disk(id,name,stats?.first?.takeIf { it>0L },stats?.second)
         }
-        disks+=disk("internal","Internal storage",filesDir.path)
-        val storage=checkNotNull(getSystemService(StorageManager::class.java))
+        disks+=disk("internal","Internal storage",diagnosticOrNull("internal storage path") { filesDir.path })
+        val storage=diagnosticOrNull("storage service") { getSystemService(StorageManager::class.java) }
         if (Build.VERSION.SDK_INT>=30) {
-            storage.storageVolumes.filter { it.isRemovable || !it.isPrimary && !it.isEmulated }.forEach { vol ->
-                val name=vol.getDescription(this)
-                disks+=disk(vol.uuid ?: "external:"+name,"USB / external · "+name,vol.directory?.path)
+            val volumes=diagnosticOrNull("storage volume enumeration") { storage?.storageVolumes }
+            if(volumes==null) disks+=Disk("external-unavailable","USB / external volumes unavailable",null,null)
+            else for((index,vol) in volumes.withIndex()) {
+                val external=diagnosticOrNull("volume type") { vol.isRemovable || !vol.isPrimary && !vol.isEmulated }
+                if(external==false) continue
+                if(external==null) {
+                    disks+=Disk("volume-"+index,"Storage volume details unavailable",null,null)
+                    continue
+                }
+                val name=diagnosticOrNull("volume description") { vol.getDescription(this) } ?: "Volume "+(index+1)
+                val id=diagnosticOrNull("volume identifier") { vol.uuid } ?: "external:"+index
+                val path=diagnosticOrNull("volume directory") { vol.directory?.path }
+                disks+=disk(id,"USB / external · "+name,path)
             }
         } else if(Build.VERSION.SDK_INT>=24) {
-            val paths=getExternalFilesDirs(null).filterNotNull()
-            for (file in paths) {
-                val volume=storage.getStorageVolume(file) ?: continue
-                if (!volume.isRemovable) continue
-                val name=volume.getDescription(this)
-                disks+=disk(volume.uuid ?: "external:"+name,"USB / external · "+name,file.path)
+            val paths=diagnosticOrNull("external files enumeration") { getExternalFilesDirs(null).filterNotNull() }
+            if(paths==null || storage==null) disks+=Disk("external-unavailable","USB / external volumes unavailable",null,null)
+            else for ((index,file) in paths.withIndex()) {
+                val volume=diagnosticOrNull("external volume") { storage.getStorageVolume(file) } ?: continue
+                if (diagnosticOrNull("external volume type") { volume.isRemovable }!=true) continue
+                val name=diagnosticOrNull("volume description") { volume.getDescription(this) } ?: "Volume "+(index+1)
+                val id=diagnosticOrNull("volume identifier") { volume.uuid } ?: "external:"+index
+                disks+=disk(id,"USB / external · "+name,file.path)
             }
         }
-        val thermalStatus=if(Build.VERSION.SDK_INT>=29) runCatching {
+        val thermalStatus=if(Build.VERSION.SDK_INT>=29) diagnosticOrNull("thermal status") {
             when(checkNotNull(getSystemService(PowerManager::class.java)).currentThermalStatus) {
                 PowerManager.THERMAL_STATUS_NONE -> "No throttling reported"
                 PowerManager.THERMAL_STATUS_LIGHT -> "Light"
@@ -275,25 +290,32 @@ class DeviceStatusActivity : Activity() {
                 PowerManager.THERMAL_STATUS_SHUTDOWN -> "Shutdown"
                 else -> "Unavailable"
             }
-        }.getOrDefault("Unavailable") else "Unavailable"
-        val cpuTemperature=if(Build.VERSION.SDK_INT>=24) runCatching {
+        } ?: "Unavailable" else "Unavailable"
+        val cpuTemperature=if(Build.VERSION.SDK_INT>=24) diagnosticOrNull("public CPU sensor") {
             getSystemService(android.os.HardwarePropertiesManager::class.java)?.getDeviceTemperatures(
                 android.os.HardwarePropertiesManager.DEVICE_TEMPERATURE_CPU,
                 android.os.HardwarePropertiesManager.TEMPERATURE_CURRENT
             )?.filter { it.isFinite() && it > 0 && it < 150 }?.maxOrNull()
-        }.getOrNull() else null
+        } else null
         val thermal=thermalStatus + if(cpuTemperature==null) " · °C unavailable" else " · CPU "+String.format(Locale.ROOT,"%.1f °C",cpuTemperature)
-        val remote=if(Build.VERSION.SDK_INT>=31) InputDevice.getDeviceIds().asSequence().mapNotNull { id ->
-            runCatching {
-                val device=InputDevice.getDevice(id) ?: return@runCatching null
-                val battery=device.batteryState
-                if (!device.isExternal || !battery.isPresent || !battery.capacity.isFinite()) null
-                else device.name+" · "+(battery.capacity*100).toInt()+"%"
-            }.getOrNull()
-        }.toList().takeIf { it.isNotEmpty() }?.joinToString("\n") ?: "Not reported by device"
-        else ShieldRemoteBattery.read(this)?.let { "NVIDIA SHIELD Remote · $it% (last reported)" }
-            ?: "Battery level unavailable"
-        return Snapshot(System.currentTimeMillis(),memory.totalMem,memory.availMem,pss,disks.distinctBy { it.id },thermal,remote,SystemClock.elapsedRealtime())
+        val remote=diagnosticOrNull("remote battery") {
+            if(Build.VERSION.SDK_INT>=31) InputDevice.getDeviceIds().asSequence().mapNotNull { id ->
+                diagnosticOrNull("input battery") {
+                    val device=InputDevice.getDevice(id) ?: return@diagnosticOrNull null
+                    val battery=device.batteryState
+                    if (!device.isExternal || !battery.isPresent || !battery.capacity.isFinite() || battery.capacity !in 0f..1f) null
+                    else device.name+" · "+(battery.capacity*100).toInt()+"%"
+                }
+            }.toList().takeIf { it.isNotEmpty() }?.joinToString("\n")
+            else ShieldRemoteBattery.read(this)?.let { "NVIDIA SHIELD Remote · $it% (last reported)" }
+        } ?: "Battery level unavailable"
+        return Snapshot(System.currentTimeMillis(),memory?.totalMem ?: 0L,memory?.availMem ?: -1L,pss,disks.distinctBy { it.id },thermal,remote,SystemClock.elapsedRealtime())
+    }
+
+    private fun readAdvanced():AdvancedDiagnostics.Result {
+        val access=hasUsageAccess()
+        return diagnosticOrNull("advanced diagnostics") { AdvancedDiagnostics.read(this,access) }
+            ?: AdvancedDiagnostics.Result(diagnosticOrNull("DUMP permission fallback") { checkPermission("android.permission.DUMP",Process.myPid(),Process.myUid())==android.content.pm.PackageManager.PERMISSION_GRANTED }==true,access,null,null)
     }
 
     private fun hasUsageAccess():Boolean {
@@ -321,9 +343,10 @@ class DeviceStatusActivity : Activity() {
     /** History consists solely of the last 40 explicit openings/refreshes; no app activity or names saved. */
     private fun record(s:Snapshot):List<JSONObject> {
         val old=runCatching { JSONArray(history.getString("snapshots","[]")) }.getOrDefault(JSONArray())
-        val now=JSONObject().put("at",s.at).put("ram",fraction(s.ramTotal,s.ramAvailable).toDouble())
+        val now=JSONObject().put("at",s.at)
+        if(s.ramTotal>0 && s.ramAvailable in 0L..s.ramTotal) now.put("ram",fraction(s.ramTotal,s.ramAvailable).toDouble())
         val disks=JSONObject()
-        for(d in s.disks) if(d.total!=null && d.free!=null) disks.put(d.id,fraction(d.total,d.free).toDouble())
+        for(d in s.disks) if(d.total!=null && d.free!=null && d.total>0 && d.free in 0L..d.total) disks.put(d.id,fraction(d.total,d.free).toDouble())
         now.put("disks",disks)
         val list=(0 until old.length()).mapNotNull { old.optJSONObject(it) }.takeLast(39)+now
         val array=JSONArray(); list.forEach { array.put(it) }
@@ -336,7 +359,7 @@ class DeviceStatusActivity : Activity() {
         if(!::root.isInitialized) return
         val previousScroll=scroll.scrollY
         window.setBackgroundDrawable(ColorDrawable(theme.roles.screen))
-        root.background=roundRect(menu.background,menu.corner(this))
+        root.background=roundRect(actualRoot,menu.corner(this))
         (root.getChildAt(0) as TextView).setTextColor(rootText)
         tabs.forEachIndexed { index,tab ->
             tab.isActivated=index==page.ordinal
@@ -371,10 +394,11 @@ class DeviceStatusActivity : Activity() {
         val cards=mutableListOf<LinearLayout>()
         cards+=resourceCard("RAM","Available",s.ramTotal.takeIf { it>0 },s.ramAvailable.takeIf { s.ramTotal>0 },
             history.map { it.optDouble("ram").toFloat().takeIf(Float::isFinite) },
-            "Luncher PSS  ·  "+bytes(s.ownPss))
-        for(disk in s.disks) {
+            "Luncher PSS  ·  "+(s.ownPss.takeIf { it>=0L }?.let(::bytes) ?: "Unavailable"),0)
+        for((index,disk) in s.disks.withIndex()) {
             cards+=resourceCard(disk.name,"Free",disk.total,disk.free,
-                history.map { it.optJSONObject("disks")?.optDouble(disk.id)?.toFloat()?.takeIf(Float::isFinite) },null)
+                history.map { it.optJSONObject("disks")?.optDouble(disk.id)?.toFloat()?.takeIf(Float::isFinite) },null,
+                if(disk.id=="internal") 1 else 2+index.coerceAtLeast(1).minus(1)%3)
         }
         cards+=card("Device details").apply {
             addView(label(Build.MODEL,22f,cardText))
@@ -386,22 +410,24 @@ class DeviceStatusActivity : Activity() {
         for(i in cards.indices step 2) pair(cards[i],cards.getOrNull(i+1))
     }
 
-    private fun resourceCard(title:String, freeLabel:String,total:Long?,free:Long?,history:List<Float?>,detail:String?):LinearLayout =
+    private fun resourceCard(title:String, freeLabel:String,total:Long?,free:Long?,history:List<Float?>,detail:String?,category:Int):LinearLayout =
         card(title).apply {
-            if(total==null || free==null || total<=0L) {
+            if(total==null || free==null || total<=0L || free !in 0L..total) {
                 addView(label("Capacity unavailable",21f,cardText))
                 return@apply
             }
             val used=fraction(total,free)
+            val dataColor=DeviceChartColors.category(actualCard,category)
             val row=LinearLayout(this@DeviceStatusActivity).apply {
                 orientation=LinearLayout.HORIZONTAL
                 gravity=Gravity.CENTER_VERTICAL
             }
             val gaugeSize=dp((104*menu.textScalePercent.coerceIn(100,125)/100))
             val gauge=FrameLayout(this@DeviceStatusActivity).apply {
+                setBackgroundColor(actualCard)
                 val pct=((used*100).roundToInt()).toString()+"%"
-                addView(Gauge(this@DeviceStatusActivity,used,chartAccent,chartTrack),FrameLayout.LayoutParams(-1,-1))
-                addView(label(pct,19f,cardText).apply { gravity=Gravity.CENTER; setPadding(0,0,0,0) },FrameLayout.LayoutParams(-1,-1))
+                addView(Gauge(this@DeviceStatusActivity,used,dataColor,chartTrack),FrameLayout.LayoutParams(-1,-1))
+                addView(label(pct,19f,adaptiveForeground(actualCard)).apply { gravity=Gravity.CENTER; setPadding(0,0,0,0) },FrameLayout.LayoutParams(-1,-1))
                 contentDescription=pct+" used"
             }
             row.addView(gauge,LinearLayout.LayoutParams(gaugeSize,gaugeSize).apply { marginEnd=gap })
@@ -416,7 +442,7 @@ class DeviceStatusActivity : Activity() {
             addView(row)
             val available=history.count { it!=null }
             if(available>1) {
-                addView(Sparkline(this@DeviceStatusActivity,history,chartAccent,chartTrack),LinearLayout.LayoutParams(-1,dp(32)).apply { topMargin=dp(6) })
+                addView(Sparkline(this@DeviceStatusActivity,history,dataColor,chartTrack),LinearLayout.LayoutParams(-1,dp(32)).apply { topMargin=dp(6) })
                 addView(label("Used · 0–100% · "+available+" readings",12f,cardText))
             } else addView(label("Used · First snapshot",12f,cardText))
         }
@@ -494,13 +520,14 @@ class DeviceStatusActivity : Activity() {
             addView(label(denominator,14f,cardText))
             val row=LinearLayout(this@DeviceStatusActivity).apply { orientation=LinearLayout.HORIZONTAL; gravity=Gravity.CENTER_VERTICAL }
             val size=dp((resources.displayMetrics.widthPixels/resources.displayMetrics.density/5).toInt().coerceIn(150,210))
-            val shades=breakdownShades(breakdown.entries.size)
+            val shades=breakdown.entries.mapIndexed { index,entry -> DeviceChartColors.category(actualCard,index,entry.isOther) }
             val donut=FrameLayout(this@DeviceStatusActivity).apply {
+                setBackgroundColor(actualCard)
                 addView(Donut(this@DeviceStatusActivity,breakdown.entries.map { breakdown.fraction(it).toFloat() },shades),FrameLayout.LayoutParams(-1,-1))
                 addView(column().apply {
                     gravity=Gravity.CENTER
-                    addView(label(bytes(breakdown.total),21f,cardText).apply { gravity=Gravity.CENTER })
-                    addView(label("Measured",12f,cardText).apply { gravity=Gravity.CENTER })
+                    addView(label(bytes(breakdown.total),21f,adaptiveForeground(actualCard)).apply { gravity=Gravity.CENTER })
+                    addView(label("Measured",12f,adaptiveForeground(actualCard)).apply { gravity=Gravity.CENTER })
                 },FrameLayout.LayoutParams(-1,-1,Gravity.CENTER))
                 contentDescription=denominator+" · "+bytes(breakdown.total)
             }
@@ -528,27 +555,13 @@ class DeviceStatusActivity : Activity() {
             addView(label(footnote+" · Legend clockwise from top",13f,cardText))
         }
 
-    // A tonal ramp from a profile/adaptive accent to its readable foreground; separators and
-    // legend numbers distinguish neighboring slices even with a monochrome theme.
-    private fun breakdownShades(count:Int):List<Int> {
-        val foreground=cardText
-        val base=chartAccent
-        var low=base
-        for(step in 1..9) {
-            val candidate=mixThemeColor(base,actualCard,step/10f)
-            if(adaptiveContrast(candidate,actualCard)>=3.0) low=candidate else break
-        }
-        return List(count) { index -> mixThemeColor(low,foreground,if(count<=1) .4f else index.toFloat()/(count-1)) }
-            .map { readable(it,actualCard,3.0) }
-    }
-
     private fun percent(value:Double):String=if(value>0 && value<.0005) "<0.1%" else String.format(Locale.ROOT,"%.1f%%",value*100)
     private fun full(card:LinearLayout) { dashboard.addView(card,LinearLayout.LayoutParams(-1,-2).apply { topMargin=gap }) }
 
     /** Resolve only real, visible, ordinary app packages. The active keyboard is also
      * offered when PSS is unavailable, explicitly without a measured size. */
     private fun readProcessReport():ProcessReport {
-        val details=AdvancedDiagnostics.read(this,hasUsageAccess())
+        val details=readAdvanced()
         val keyboard=runCatching { Settings.Secure.getString(contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
             ?.let(ComponentName::unflattenFromString)?.packageName }.getOrNull()
         val vpn=runCatching { graph.vpnShortcut.read()?.packageName }.getOrNull()
@@ -678,7 +691,7 @@ class DeviceStatusActivity : Activity() {
     private fun column()=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL }
     private fun card(title:String):LinearLayout = column().apply {
         setPadding(dp(14),dp((10+menu.rowSpacingDp/4).coerceIn(6,14)),dp(14),dp((10+menu.rowSpacingDp/4).coerceIn(6,14)))
-        background=roundRect(menu.raisedSurface,menu.corner(this@DeviceStatusActivity))
+        background=roundRect(actualCard,menu.corner(this@DeviceStatusActivity))
         addView(label(title,18f,cardText))
     }
     private fun pair(left:LinearLayout,right:LinearLayout?) {

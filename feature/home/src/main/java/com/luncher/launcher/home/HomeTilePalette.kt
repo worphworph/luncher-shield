@@ -9,7 +9,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.animation.AccelerateDecelerateInterpolator
 import com.luncher.domain.apps.AppImages
-import com.luncher.domain.apps.HomeApp
 import com.luncher.domain.jobs.JobPriority
 import com.luncher.domain.jobs.Jobs
 import com.luncher.domain.jobs.LatestRequest
@@ -23,7 +22,6 @@ internal class HomeTilePalette(
     private val activity:Activity,
     private val pictures:PictureImages<Bitmap>?,
     private val apps:AppImages<Bitmap>?,
-    private val library:com.luncher.domain.pictures.Pictures?,
     jobs:Jobs?,
     private val manual:()->Int,
     private val onPalette:(Boolean)->Unit,
@@ -32,8 +30,11 @@ internal class HomeTilePalette(
     private val loader = jobs?.let { LatestRequest(it,JobPriority.PICTURE_SCREENS) { action -> handler.post(action) } }
     private var visible = false
     private var pending:Runnable? = null
-    private var focused:HomeApp? = null
-    private var lastApp:HomeApp? = null
+    private var focused:AppTileView? = null
+    private var lastTile:java.lang.ref.WeakReference<AppTileView>? = null
+    private var waiting=false
+    private var attemptedArtwork:Bitmap? = null
+    private var request=0L
     private var current:PictureId? = null
     private var animation:ValueAnimator? = null
     private var transition:AdaptiveTheme.Transition? = null
@@ -47,44 +48,64 @@ internal class HomeTilePalette(
         cancelAnimation()
         focused = null
         current = null
+        attemptedArtwork=null
     }
 
-    fun restore(app:HomeApp?) {
-        focused = null
-        current = null
-        focus(app ?: lastApp)
+    fun restore(tile:AppTileView?) {
+        focused=null
+        current=null
+        focus(tile ?: lastTile?.get()?.takeIf { it.isAttachedToWindow })
     }
-    fun focus(app:HomeApp?) {
-        if (app != null) lastApp = app
-        if (!visible || focused == app) return
-        focused = app
+    fun refreshArtwork(tile:AppTileView?) {
+        if(tile!=null && focused===tile && current==null && !waiting && pending==null && tile.paletteArtwork()?.let { it!==attemptedArtwork }==true) {
+            focused=null
+            focus(tile)
+        }
+    }
+    fun focus(tile:AppTileView?) {
+        if (tile != null) lastTile=java.lang.ref.WeakReference(tile)
+        if (!visible || focused === tile) return
+        focused=tile
+        attemptedArtwork=null
         cancelPending()
+        if(tile==null) transition?.let { it.apply(1f);onPalette(true) }
+        cancelAnimation()
+        current=null
         if (!AdaptiveTheme.uses(activity,AdaptiveTheme.Source.TILE)) {
             cancelAnimation()
             current = null
             return
         }
         // Header focus must not jump to a wallpaper or neutral color.
-        if (app == null) return
+        if (tile == null) return
+        val target=++request
         pending = Runnable {
             pending = null
-            if (!visible || focused != app || !AdaptiveTheme.uses(activity,AdaptiveTheme.Source.TILE)) return@Runnable
-            val source = tilePaletteSource(activity,app)
-            if (current == source.id) return@Runnable
-            if (AdaptiveTheme.shouldPrepare(activity,source.id) && loader != null) {
-                val info = if (source.banner is com.luncher.domain.apps.Banner.Picture) library?.read()?.firstOrNull { it.id == source.id } else null
-                loader.load({ stopped -> source.prepare(activity,pictures,apps,info?.let { it.width to it.height },stopped) }) {
-                    if (visible && focused == app) apply(source.id)
+            if (!visible || request!=target || focused!==tile || !AdaptiveTheme.uses(activity,AdaptiveTheme.Source.TILE)) return@Runnable
+            if(tile.width<=0 || tile.height<=0) {
+                focused=null
+                tile.post { if(visible && tile.isAttachedToWindow && tile.isFocused) focus(tile) }
+                return@Runnable
+            }
+            val source=tilePaletteSource(activity,tile.app,tile.width,tile.height)
+            val artwork=tile.paletteArtwork()
+            attemptedArtwork=artwork
+            if (!AdaptiveTheme.hasPalette(activity,source.id) && loader != null) {
+                waiting=true
+                if(artwork!=null) AdaptiveTheme.retry(source.id)
+                loader.load({ stopped -> source.prepare(activity,pictures,apps,artwork,stopped=stopped) }) { ok ->
+                    waiting=false
+                    if (visible && request==target && focused===tile) apply(source.id,ok)
                 }
-            } else apply(source.id)
+            } else apply(source.id,AdaptiveTheme.hasPalette(activity,source.id))
         }.also { handler.postDelayed(it,150L) }
     }
 
-    private fun apply(id:PictureId) {
+    private fun apply(id:PictureId,prepared:Boolean) {
         if (!visible || !AdaptiveTheme.uses(activity,AdaptiveTheme.Source.TILE)) return
-        current = id
+        current = id.takeIf { prepared }
         cancelAnimation()
-        val next = AdaptiveTheme.transition(activity,AdaptiveTheme.Source.TILE,id,manual())
+        val next = AdaptiveTheme.transition(activity,AdaptiveTheme.Source.TILE,id,manual(),visibleArt=true)
         if (next == null) { onPalette(true); return }
         transition = next
         animation = ValueAnimator.ofFloat(0f,1f).apply {
@@ -107,6 +128,8 @@ internal class HomeTilePalette(
     }
 
     private fun cancelPending() {
+        request++
+        waiting=false
         pending?.let(handler::removeCallbacks)
         pending = null
         loader?.stop()

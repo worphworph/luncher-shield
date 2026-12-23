@@ -35,8 +35,6 @@ internal class HomeWallpaper(
     focusJobs: Jobs?,
     private val focusFrost: WallpaperFrost<Bitmap>?,
     private val onPicture: (Boolean) -> Unit,
-    private val paletteImages: PictureImages<Bitmap>? = null,
-    private val library: com.luncher.domain.pictures.Pictures? = null,
     private val manualAccent: () -> Int = { 0xffee8844.toInt() },
     private val onPalette: (Boolean) -> Unit = {},
     private val onFrost: (TileFrost?) -> Unit,
@@ -52,8 +50,11 @@ internal class HomeWallpaper(
     private val adaptive = com.luncher.launcher.ui.AdaptiveTheme
     private val paletteLoader = focusJobs?.let { LatestRequest(it, JobPriority.PICTURE_SCREENS) { action -> handler.post(action) } }
     private var waitingImage: Bitmap? = null
+    private var waitingKey:PictureId? = null
     private var paletteTransition: com.luncher.launcher.ui.AdaptiveTheme.Transition? = null
     private var basePicture: PictureId? = null
+    private var baseStyle=PictureStyle()
+    private var displayGeneration=0L
     private var pending: Runnable? = null
     private var focused: PictureId? = null
     private var focusedDim = 0
@@ -64,6 +65,7 @@ internal class HomeWallpaper(
     private var foreground: FocusFrame? = null
     private var shown: Bitmap? = null
     private var shownPicture:PictureId? = null
+    private var shownStyle=PictureStyle()
     private var shownDrawable: Drawable = plain
     private var shownFrost: Bitmap? = null
     private var animation: ValueAnimator? = null
@@ -77,6 +79,7 @@ internal class HomeWallpaper(
     }
 
     fun stop() {
+        finishAnimation(settlePalette=true)
         visible = false
         wallpaper.removeListener(follow)
         cancelPending()
@@ -128,7 +131,7 @@ internal class HomeWallpaper(
         val key = FocusKey(picture, width, height, dim)
         recent[key]?.let {
             foreground = it
-            display(it.image, it.frost, animate = true, picture = picture)
+            display(it.image,it.frost,animate=true,picture=picture,style=PictureStyle(dim=dim))
             return
         }
         pending = Runnable {
@@ -144,7 +147,8 @@ internal class HomeWallpaper(
                     recent[key] = result
                 }
                 foreground = result
-                display(result?.image ?: baseImage, if (result == null) baseFrost else result.frost, animate = true, picture = if(result == null) basePicture else picture)
+                display(result?.image ?: baseImage,if(result==null) baseFrost else result.frost,animate=true,
+                    picture=if(result==null) basePicture else picture,style=if(result==null)baseStyle else PictureStyle(dim=dim))
             }
         }.also { handler.postDelayed(it, 150) }
     }
@@ -157,8 +161,10 @@ internal class HomeWallpaper(
     }
 
     private fun cancelPending() {
+        displayGeneration++
         paletteLoader?.stop()
         waitingImage = null
+        waitingKey=null
         pending?.let(handler::removeCallbacks)
         pending = null
         loader?.stop()
@@ -168,7 +174,9 @@ internal class HomeWallpaper(
         val ready = state as? Wallpaper.State.Ready
         baseImage = ready?.image
         baseFrost = ready?.frost
-        basePicture = wallpaper.readyPictureId()
+        val drawing = wallpaper.readyDrawing()
+        basePicture = drawing?.picture
+        baseStyle = drawing?.style ?: PictureStyle()
         val base = baseBackground
         if (ready != null && focused != null && base != null && base.picture == focused && base.style == PictureStyle(dim = focusedDim)) {
             cancelPending()
@@ -179,36 +187,45 @@ internal class HomeWallpaper(
 
     /** Settings can be a translucent window; onResume restores a changed palette source. */
     fun restorePalette() {
-        if (wallpaperColors()) display(shown,shownFrost,false,shownPicture)
+        if (wallpaperColors()) display(shown,shownFrost,false,shownPicture,shownStyle)
     }
     private fun wallpaperColors() = visible && adaptive.uses(activity, com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER)
-    private fun display(image: Bitmap?, frost: Bitmap?, animate: Boolean,picture:PictureId? = basePicture) {
-        val id = picture.takeIf { image != null }
-        if (wallpaperColors() && id != null && adaptive.shouldPrepare(activity,id) && paletteLoader != null && paletteImages != null) {
-            if (waitingImage === image) return
-            waitingImage = image
-            val info = library?.read()?.firstOrNull { it.id == id }
-            paletteLoader.load({ stopped -> adaptive.prepare(activity,id,paletteImages,stopped,info?.width ?: 200,info?.height ?: 200) }) {
-                waitingImage = null
-                if (visible) displayReady(image,frost,animate,id)
+    private fun display(image:Bitmap?,frost:Bitmap?,animate:Boolean,picture:PictureId?=basePicture,style:PictureStyle=baseStyle) {
+        val id=picture.takeIf { image!=null }
+        val key=if(wallpaperColors() && id!=null && image!=null) adaptive.pictureKey(com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER,id,image.width,image.height,style) else null
+        if(wallpaperColors() && image!=null && key!=null && adaptive.shouldPrepare(activity,key) && paletteLoader!=null) {
+            if(waitingImage===image && waitingKey==key) return
+            val request=++displayGeneration
+            waitingImage=image
+            waitingKey=key
+            // The cache miss is measured from the exact prepared frame about to be displayed,
+            // not from another unframed original or the previous wallpaper.
+            paletteLoader.load({ stopped -> adaptive.prepareVisible(activity,key,image,stopped) }) {
+                if(request!=displayGeneration || !visible || waitingImage!==image || waitingKey!=key) return@load
+                waitingImage=null
+                waitingKey=null
+                displayReady(image,frost,animate,id,style,key)
             }
             return
         }
+        displayGeneration++
         paletteLoader?.stop()
-        waitingImage = null
-        displayReady(image,frost,animate,id)
+        waitingImage=null
+        waitingKey=null
+        displayReady(image,frost,animate,id,style,key)
     }
-    private fun displayReady(image: Bitmap?, frost: Bitmap?, animate:Boolean,id:PictureId?) {
-        shownPicture = id
+    private fun displayReady(image:Bitmap?,frost:Bitmap?,animate:Boolean,id:PictureId?,style:PictureStyle,key:PictureId?) {
+        shownPicture=id
+        shownStyle=style
         if (applied && image === shown && frost === shownFrost) {
             if (!animate) finishAnimation()
             if (wallpaperColors() && animation == null) {
-                adaptive.transition(activity,com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER,id,manualAccent())?.apply(1f)
+                adaptive.transition(activity,com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER,key,manualAccent(),image!=null)?.apply(1f)
                 onPalette(true)
             }
             return
         }
-        finishAnimation()
+        finishAnimation(settlePalette=false)
         val pictureChanged = !applied || (image == null) != (shown == null)
         val previous = shownDrawable
         val next = if (image == null) ColorDrawable(activity.color(UiR.color.background)) else BitmapDrawable(activity.resources, image)
@@ -219,7 +236,7 @@ internal class HomeWallpaper(
         shownDrawable = next
         if (pictureChanged) onPicture(image != null)
         onFrost(if (image != null && frost != null) activity.screenSize().let { TileFrost(frost, it.width, it.height) } else null)
-        paletteTransition = if (wallpaperColors()) adaptive.transition(activity,com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER,id,manualAccent()) else null
+        paletteTransition = if (wallpaperColors()) adaptive.transition(activity,com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER,key,manualAccent(),image!=null) else null
         if (!fade) {
             activity.window.setBackgroundDrawable(next)
             paletteTransition?.apply(1f)
@@ -230,19 +247,23 @@ internal class HomeWallpaper(
         next.alpha = 0
         val layers = LayerDrawable(arrayOf(previous, next))
         activity.window.setBackgroundDrawable(layers)
+        val thisPalette = paletteTransition
         animation = ValueAnimator.ofInt(0,255).apply {
             duration = 1500L
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
                 val alpha = it.animatedValue as Int
                 next.alpha = alpha
-                paletteTransition?.let { it.apply(alpha/255f); onPalette(false) }
+                thisPalette?.let {
+                    it.apply(alpha/255f)
+                    if(alpha==255) onPalette(true) else onPalette(false)
+                }
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     next.alpha = 255
                     activity.window.setBackgroundDrawable(next)
-                    paletteTransition?.apply(1f)
+                    thisPalette?.apply(1f)
                     paletteTransition = null
                     if (wallpaperColors()) onPalette(true)
                     this@HomeWallpaper.animation = null
@@ -252,11 +273,12 @@ internal class HomeWallpaper(
         }
     }
 
-    private fun finishAnimation() {
+    private fun finishAnimation(settlePalette:Boolean=true) {
         animation?.removeAllListeners()
+        animation?.removeAllUpdateListeners()
         animation?.cancel()
         animation = null
-        paletteTransition?.let { it.apply(1f); if(wallpaperColors()) onPalette(true) }
+        if(settlePalette) paletteTransition?.let { it.apply(1f); if(wallpaperColors()) onPalette(true) }
         paletteTransition = null
         shownDrawable.alpha = 255
         activity.window.setBackgroundDrawable(shownDrawable)

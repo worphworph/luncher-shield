@@ -92,6 +92,9 @@ internal class AppTileView(
 
     /** Whether [picture] is being prepared, the tile showing its app's own image meanwhile. */
     private var waitsForPicture = false
+    private var chosenPictureReady = false
+    /** Use the actual art only if the requested custom picture, not the temporary fallback, is shown. */
+    fun paletteArtwork():Bitmap? = if(picture==null || chosenPictureReady) parts?.image else null
 
     /** The app's name as it fits the tile's width, and where it starts: set with each new size. */
     private var name = ""
@@ -259,6 +262,7 @@ internal class AppTileView(
 
     private fun render(w: Int, h: Int) {
         val prepared = if (w > 0 && h > 0) picture?.let { tiles.read(app.launchable, it.drawing(TileSize(w, h), paints.bannerQuality)) } else null
+        chosenPictureReady = prepared != null
         waitsForPicture = picture != null && prepared == null && tiles.preparing(app.launchable)
         parts = when {
             w <= 0 || h <= 0 -> null

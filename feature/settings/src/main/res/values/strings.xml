@@ -445,7 +445,7 @@
     <string name="settings_adaptive_source_value">Palette source: %1$s</string>
     <string name="settings_adaptive_source_wallpaper">Wallpaper</string>
     <string name="settings_adaptive_source_tile">Tile graphic</string>
-    <string name="settings_adaptive_generate">Generate missing palettes</string>
+    <string name="settings_adaptive_generate">Refresh palettes</string>
     <string name="settings_adaptive_progress">Palette generation: %1$d / %2$d</string>
     <string name="settings_adaptive_done">Palettes ready: %1$d / %2$d</string>
     <string name="settings_custom_accent">Custom accent color</string>

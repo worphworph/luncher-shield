@@ -57,4 +57,12 @@ class AdaptivePaletteTest {
             assertTrue(adaptiveContrast(focus,adaptiveForeground(focus))>=4.5)
         }
     }
+    @Test fun `red black image never invents purple at any red coverage`() {
+        for(columns in intArrayOf(10,50,100,150,190)) {
+            val pixels=IntArray(200*112){ index -> if(index%200<columns) 0xffff0000.toInt() else 0xff000000.toInt() }
+            val result=nimbusAccent(pixels,200,112)!!
+            assertEquals(result ushr 8 and 255,result and 255)
+            assertTrue((result ushr 16 and 255)>=(result and 255))
+        }
+    }
 }

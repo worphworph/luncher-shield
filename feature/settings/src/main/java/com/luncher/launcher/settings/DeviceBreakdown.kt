@@ -2,7 +2,7 @@ package com.luncher.launcher.settings
 
 /** Donut denominator is all successfully measured groups, not total device RAM or disk size. */
 internal object DeviceBreakdown {
-    data class Entry(val title:String,val bytes:Long)
+    data class Entry(val title:String,val bytes:Long,val isOther:Boolean=false)
     data class Breakdown(val total:Long,val entries:List<Entry>) {
         fun fraction(entry:Entry)=entry.bytes.toDouble()/total
     }
@@ -18,7 +18,7 @@ internal object DeviceBreakdown {
         if(total<=0) return null
         val top=valid.take(topCount)
         val remainder=total-top.sumOf { it.bytes }
-        val displayed=if(remainder>0) top+Entry("Other ("+(valid.size-top.size)+")",remainder) else top
+        val displayed=if(remainder>0) top+Entry("Other ("+(valid.size-top.size)+")",remainder,true) else top
         return Breakdown(total,displayed)
     }
 }

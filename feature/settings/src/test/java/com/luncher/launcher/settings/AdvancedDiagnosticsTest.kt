@@ -78,6 +78,15 @@ class AdvancedDiagnosticsTest {
         assertNull(AdvancedDiagnostics.parseTemperatures("CoolingDevice{mValue=2, mType=0, mName=FAN}"))
     }
 
+    @Test fun malformedHalFieldsDoNotPoisonOtherSensorsOrPss() {
+        val broken="Current temperatures from HAL:\nTemperature{mValue=bad, mType=0, mName=CPU0, mStatus=0}\nCurrent cooling devices from HAL:\nCoolingDevice{mValue=0, mType=0, mName=FAN}"
+        val result=AdvancedDiagnostics.parseTemperatures(broken)!!
+        assertNull(result.cpu)
+        assertEquals(0L,result.fanState!!)
+        assertEquals(listOf(AdvancedDiagnostics.Row("com.example.app",1024L)),
+            AdvancedDiagnostics.parsePss("Total PSS by process:\n1K: com.example.app (pid 1 state 19 oom 950)\nTotal PSS by OOM adjustment:"))
+    }
+
     @Test fun missingTemperatureTypeIsNotInvented() {
         val result = AdvancedDiagnostics.parseTemperatures("Cached temperatures:\nTemperature{mValue=41.0, mType=1, mName=GPU, mStatus=0}\nHAL Ready: true")!!
         assertNull(result.cpu)

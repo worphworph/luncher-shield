@@ -17,20 +17,32 @@ import com.luncher.domain.pictures.PictureStyle
 object AdaptiveTheme {
     private fun prefs(c:Context) = c.applicationContext.getSharedPreferences("adaptive_wallpaper_theme", Context.MODE_PRIVATE)
     enum class Source { WALLPAPER, TILE }
-    private fun key(id:PictureId) = "palette.nimbus.v2."+id.value
+    private fun key(id:PictureId) = "palette.nimbus.v3."+id.value
+    private var generation:Long = 0
+    /** Framed art in two different roles must not share a palette just because its original is identical. */
+    fun pictureKey(source:Source,id:PictureId,width:Int,height:Int,style:PictureStyle):PictureId {
+        fun gcd(a:Int,b:Int):Int = if(b==0) a else gcd(b,a%b)
+        val w=width.coerceAtLeast(1);val h=height.coerceAtLeast(1);val d=gcd(w,h)
+        return PictureId("art:${source.name}:${id.value}:${w/d}x${h/d}:${style.framing.fit}:${style.framing.position}:${style.dim}:${style.blur}")
+    }
     @Volatile private var currentSource = Source.WALLPAPER
     @Volatile private var enabled = false
     @Volatile private var active: Int? = null
     private var picture: PictureId? = null
+    private var pictureVisible=false
     private val failed = java.util.Collections.synchronizedSet(LinkedHashSet<PictureId>())
 
     fun initialize(context: Context) {
-        enabled = prefs(context).getBoolean("enabled",false)
+        val nextEnabled = prefs(context).getBoolean("enabled",false)
+        if (enabled != nextEnabled) generation++
+        enabled = nextEnabled
         val source = source(context)
         if (source != currentSource) {
+            generation++
             currentSource = source
             active = null
             picture = null
+            pictureVisible=false
         }
         if (!enabled) active = null
     }
@@ -44,30 +56,51 @@ object AdaptiveTheme {
     }
     fun setEnabled(context:Context, value:Boolean) {
         prefs(context).edit().putBoolean("enabled",value).apply()
+        if (enabled != value) generation++
         enabled = value
         refreshActive(context)
     }
     fun refreshActive(context:Context) {
-        active = if (enabled) picture?.let { cached(context,it) } else null
+        generation++
+        active = if (enabled) {
+            picture?.let { cached(context,it) } ?: if(pictureVisible) 0xff727272.toInt() else null
+        } else null
     }
     fun hasPalette(context:Context,id:PictureId) = prefs(context).contains(key(id))
     fun shouldPrepare(context:Context,id:PictureId) = !hasPalette(context,id) && !failed.contains(id)
     fun retry(id:PictureId) { failed.remove(id) }
     fun cached(context:Context,id:PictureId):Int? = prefs(context).getInt(key(id),0).takeUnless { it == 0 }
 
-    /** Background thread; STRETCH samples the entire source, with no extra 4K bitmap or cropping. */
+    /** Background thread; render only the requested framed thumbnail on a precompute miss. */
     fun prepare(context:Context,id:PictureId,images:PictureImages<Bitmap>,stopped:()->Boolean = {false},
-                sourceWidth:Int = 200, sourceHeight:Int = 200):Boolean {
+                sourceWidth:Int = 200, sourceHeight:Int = 200,cacheId:PictureId=id,
+                style:PictureStyle=PictureStyle(framing=Framing(Fit.STRETCH)),force:Boolean=false):Boolean {
         val longest=maxOf(sourceWidth,sourceHeight).coerceAtLeast(1)
         val factor=minOf(1.0,200.0/longest)
         val w=(sourceWidth*factor).toInt().coerceIn(1,200)
         val h=(sourceHeight*factor).toInt().coerceIn(1,200)
-        return prepareSample(context,id,stopped) { images.render(id,w,h,PictureStyle(framing=Framing(Fit.STRETCH)),stopped) }
+        return prepareSample(context,cacheId,stopped,force) { images.render(id,w,h,style,stopped) }
     }
 
-    /** App art and library art share the same durable color cache; each owned sample is recycled. */
-    fun prepareSample(context:Context,id:PictureId,stopped:()->Boolean = {false},render:()->Bitmap?):Boolean {
-        if (hasPalette(context,id)) return true
+    /** Read the pixels that are really being displayed. Never recycle the home screen's bitmap. */
+    fun prepareVisible(context:Context,id:PictureId,bitmap:Bitmap,stopped:()->Boolean={false},force:Boolean=false):Boolean =
+        prepareSample(context,id,stopped,force) {
+            val factor=minOf(1.0,200.0/maxOf(bitmap.width,bitmap.height).coerceAtLeast(1))
+            val w=(bitmap.width*factor).toInt().coerceAtLeast(1)
+            val h=(bitmap.height*factor).toInt().coerceAtLeast(1)
+            val sample=Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
+            try {
+                android.graphics.Canvas(sample).drawBitmap(bitmap,null,android.graphics.Rect(0,0,w,h),android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG))
+                sample
+            } catch(t:Throwable) {
+                sample.recycle()
+                throw t
+            }
+        }
+
+    /** Every owned sample is recycled; the durable cache holds only ARGB. */
+    fun prepareSample(context:Context,id:PictureId,stopped:()->Boolean = {false},force:Boolean=false,render:()->Bitmap?):Boolean {
+        if (!force && hasPalette(context,id)) return true
         if (stopped()) return false
         val sample = runCatching(render).getOrNull()
         if(sample == null) {
@@ -90,19 +123,24 @@ object AdaptiveTheme {
     fun menuColor(manual:Int):Int = color()?.let { com.luncher.domain.appearance.adaptiveMenuSurface(it,manual) } ?: manual
     fun focusColor(background:Int):Int? = color()?.let { com.luncher.domain.appearance.adaptiveFocus(it,background) }
 
-    class Transition internal constructor(private val from:Int, private val to:Int, private val target:Int?,private val source:Source) {
+    class Transition internal constructor(private val from:Int,private val to:Int,private val target:Int?,private val source:Source,
+                                          private val request:Long,private val key:PictureId?) {
         fun apply(fraction:Float) {
-            if (!enabled || currentSource != source) return
+            if (!enabled || currentSource != source || generation != request || picture != key) return
             active = if (fraction >= 1f) target else mixThemeColor(from,to,fraction)
         }
     }
     /** Only the selected visible source may change the palette. */
-    fun transition(context:Context,source:Source,id:PictureId?,manual:Int):Transition? {
+    fun transition(context:Context,source:Source,id:PictureId?,manual:Int,visibleArt:Boolean=false):Transition? {
         initialize(context)
         if (!enabled || currentSource != source) return null
+        val request=++generation
         picture = id
-        val target = id?.let { cached(context,it) }
+        pictureVisible=visibleArt
+        // A visible image whose source failed is not the same as a screen with no image. Keep
+        // neutral while unavailable, never substitute an unrelated manual purple or previous hue.
+        val target = id?.let { cached(context,it) } ?: if(visibleArt) 0xff727272.toInt() else null
         if (active == target) return null
-        return Transition(active ?: manual,target ?: manual,target,source)
+        return Transition(active ?: manual,target ?: manual,target,source,request,id)
     }
 }

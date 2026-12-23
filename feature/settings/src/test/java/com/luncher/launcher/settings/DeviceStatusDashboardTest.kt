@@ -51,4 +51,25 @@ class DeviceStatusDashboardTest {
             controller.destroy()
         } finally { PopupAppearance.save(context,old) }
     }
+
+    @Test fun `light and dark cards use explicit composited surfaces and readable text`() {
+        val context=RuntimeEnvironment.getApplication()
+        val old=PopupAppearance.readStored(context)
+        try {
+            for(color in listOf(android.graphics.Color.WHITE,android.graphics.Color.BLACK)) {
+                PopupAppearance.save(context,old.copy(color=color,opacity=95))
+                val controller=Robolectric.buildActivity(DeviceStatusActivity::class.java).create()
+                val activity=controller.get()
+                val root=activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as LinearLayout
+                val scroll=root.getChildAt(3) as ScrollView
+                val dashboard=scroll.getChildAt(0) as LinearLayout
+                val card=(dashboard.getChildAt(0) as LinearLayout).getChildAt(0) as LinearLayout
+                val colorDrawn=(card.background as GradientDrawable).color!!.defaultColor
+                val title=(card.getChildAt(0) as TextView).currentTextColor
+                assertEquals(255,android.graphics.Color.alpha(colorDrawn))
+                assertTrue(com.luncher.domain.appearance.adaptiveContrast(title,colorDrawn)>=4.5)
+                controller.destroy()
+            }
+        } finally { PopupAppearance.save(context,old) }
+    }
 }

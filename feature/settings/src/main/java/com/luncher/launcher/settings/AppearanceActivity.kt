@@ -3,6 +3,8 @@ package com.luncher.launcher.settings
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Color
+import com.luncher.launcher.ui.homeTileSize
+import com.luncher.launcher.ui.screenSize
 import android.widget.SeekBar
 import com.luncher.domain.appearance.colorRoles
 import android.app.Dialog
@@ -244,7 +246,7 @@ class AppearanceActivity : Activity() {
                     window.styleScreen(theme.roles)
                     show()
                     adaptiveOptions()
-                } else if (which == 1) chooseAdaptiveSource() else generatePalettes()
+                } else if (which == 1) chooseAdaptiveSource() else generatePalettes(force=true)
             }.setNegativeButton(android.R.string.cancel,null).show()
     }
 
@@ -264,24 +266,34 @@ class AppearanceActivity : Activity() {
     }
 
     /** Sequential, low-priority generation for the selected source. Shared artwork is sampled once. */
-    private fun generatePalettes() {
+    private fun generatePalettes(force:Boolean=false) {
         data class PaletteJob(val id:com.luncher.domain.pictures.PictureId,val prepare:(()->Boolean)->Boolean)
-        val library = graph.pictures.read().associateBy { it.id }
+        val appearance=graph.appearanceSettings.read()
         val sources = if (adaptive.source(this) == com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER) {
-            val ids = listOfNotNull(graph.appearanceSettings.read().background.picture) +
-                graph.appCustomizations.read().values.mapNotNull { it.focusWallpaper }
-            ids.distinct().map { id ->
-                val info = library[id]
-                PaletteJob(id) { stopped -> adaptive.prepare(this,id,graph.paletteImages,stopped,info?.width ?: 200,info?.height ?: 200) }
-            }
+            val screen=screenSize()
+            val (width,height)=appearance.wallpaperQuality.size(screen.width,screen.height)
+            val base=appearance.background
+            val artworks=listOfNotNull(base.picture?.let { it to base.style }) +
+                graph.appCustomizations.read().values.mapNotNull { customization ->
+                    customization.focusWallpaper?.let { it to com.luncher.domain.pictures.PictureStyle(dim=customization.focusWallpaperDim) }
+                }
+            artworks.distinct().map { (id,style) ->
+                val key=adaptive.pictureKey(com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER,id,width,height,style)
+                val shown=if(id==base.picture && style==base.style) graph.wallpaper.readyFor(base) else null
+                PaletteJob(key) { stopped ->
+                    if(shown!=null && adaptive.prepareVisible(this,key,shown,stopped,force)) true
+                    else adaptive.prepare(this,id,graph.paletteImages,stopped,width,height,key,style,force)
+                }
+            }.distinctBy { it.id }
         } else com.luncher.domain.apps.homeApps(graph.installedApps.tvApps(), packageName,
             graph.appArrangements.read(), graph.appCustomizations.read(), java.util.Locale.getDefault())
-            .shown.map { com.luncher.launcher.ui.tilePaletteSource(this,it) }.distinctBy { it.id }
-            .map { source ->
-                val info = library[source.id]
-                PaletteJob(source.id) { stopped -> source.prepare(this,graph.paletteImages,graph.paletteAppImages,info?.let { it.width to it.height },stopped) }
+            .shown.map {
+                val size=homeTileSize(appearance.tileGeometry,it.customization.placement)
+                com.luncher.launcher.ui.tilePaletteSource(this,it,size.width,size.height)
+            }.distinctBy { it.id }.map { source ->
+                PaletteJob(source.id) { stopped -> source.prepare(this,graph.paletteImages,graph.paletteAppImages,force=force,stopped=stopped) }
             }
-        val missing = sources.filterNot { adaptive.hasPalette(this,it.id) }
+        val missing=if(force) sources else sources.filterNot { adaptive.hasPalette(this,it.id) }
         if (missing.isEmpty()) {
             android.widget.Toast.makeText(this,getString(R.string.settings_adaptive_done,sources.size,sources.size),android.widget.Toast.LENGTH_SHORT).show()
             return
@@ -291,15 +303,17 @@ class AppearanceActivity : Activity() {
             .setMessage(getString(R.string.settings_adaptive_progress,0,missing.size))
             .setNegativeButton(android.R.string.cancel,null).show()
         dialog = progress
-        progress.setOnDismissListener { paletteRequest.stop() }
+        progress.setOnDismissListener {
+            paletteRequest.stop()
+            adaptive.refreshActive(this)
+            window.styleScreen(theme.roles)
+            show()
+        }
         var succeeded = sources.size - missing.size
         fun next(index:Int) {
             if (!progress.isShowing || isFinishing || isDestroyed) return
             if (index == missing.size) {
                 progress.dismiss()
-                adaptive.refreshActive(this)
-                window.styleScreen(theme.roles)
-                show()
                 android.widget.Toast.makeText(this,getString(R.string.settings_adaptive_done,succeeded,sources.size),android.widget.Toast.LENGTH_LONG).show()
                 return
             }

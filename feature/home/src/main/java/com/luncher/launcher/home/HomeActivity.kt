@@ -93,10 +93,10 @@ class HomeActivity : Activity() {
     private var adaptiveSelection:Pair<Boolean,com.luncher.launcher.ui.AdaptiveTheme.Source>? = null
     private val focusChange = ViewTreeObserver.OnGlobalFocusChangeListener { _, next ->
         if (next != null) {
-            val app = (next as? AppTileView)?.app
-            val customization = app?.customization
-            wallpaper.focus(customization?.focusWallpaper, customization?.focusWallpaperDim ?: 0)
-            tilePalette.focus(app)
+            val tile=next as? AppTileView
+            val customization=tile?.app?.customization
+            wallpaper.focus(customization?.focusWallpaper,customization?.focusWallpaperDim ?: 0)
+            tilePalette.focus(tile)
         }
     }
     private lateinit var working: HomeWorking
@@ -189,9 +189,9 @@ class HomeActivity : Activity() {
         com.luncher.launcher.ui.AdaptiveTheme.initialize(this)
         working = HomeWorking(this, graph.wallpaper, tileImages)
         wallpaper = HomeWallpaper(this, graph.wallpaper, graph.focusImages, graph.focusJobs, graph.focusFrost, ::showOnPicture,
-            graph.logoImages, graph.focusPictures, { colorRoles(appearanceSettings.read().theme).homeAccent }, ::onAdaptivePalette
+            { colorRoles(appearanceSettings.read().theme).homeAccent }, ::onAdaptivePalette
         ) { tiles.frost = it }
-        tilePalette = HomeTilePalette(this, graph.logoImages, graph.paletteAppImages, graph.focusPictures, graph.focusJobs,
+        tilePalette = HomeTilePalette(this, graph.logoImages, graph.paletteAppImages, graph.focusJobs,
             { colorRoles(appearanceSettings.read().theme).homeAccent }, ::onAdaptivePalette)
         move = MoveMode(
             tiles,
@@ -231,8 +231,8 @@ class HomeActivity : Activity() {
             adaptive.initialize(this)
             onAdaptivePalette(true)
             if (selection.first && selection.second == com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER) wallpaper.restorePalette()
-            else tilePalette.restore((tiles.focusedChild as? AppTileView)?.app)
-        }
+            else tilePalette.restore(tiles.focusedChild as? AppTileView)
+        } else if (selection.first) onAdaptivePalette(true)
         window.decorView.postDelayed(ownAnimations, OWN_ANIMATIONS_AFTER)
     }
 
@@ -320,7 +320,9 @@ class HomeActivity : Activity() {
         if (arranged.shown != shown) show(arranged.shown)
         showWhyEmpty(arranged)
         prepareTiles()
-        tilePalette.focus((tiles.focusedChild as? AppTileView)?.app)
+        val focused=tiles.focusedChild as? AppTileView
+        wallpaper.focus(focused?.app?.customization?.focusWallpaper,focused?.app?.customization?.focusWallpaperDim ?: 0)
+        tilePalette.focus(focused)
     }
 
     /**
@@ -337,6 +339,7 @@ class HomeActivity : Activity() {
     /** Each tile whose picture was prepared since it was drawn without it, drawn again with it. */
     private fun followTileImages() {
         for (i in 0 until tiles.childCount) (tiles.getChildAt(i) as AppTileView).followPreparing()
+        tilePalette.refreshArtwork(tiles.focusedChild as? AppTileView)
     }
 
     private fun showLogo(bar: com.luncher.domain.appearance.TopBarAppearance) {
