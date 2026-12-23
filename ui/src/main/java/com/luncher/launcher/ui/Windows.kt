@@ -10,9 +10,9 @@ import com.luncher.domain.appearance.ColorRoles
  * rounded corners of [corner] px (a panel's, `corner_panel`, unless a tile's menu follows the
  * tiles'), which its shadow follows; and everything in it styled ([styleAll]).
  */
-fun Window.stylePanel(roles: ColorRoles, corner: Float = context.resources.getDimension(R.dimen.corner_panel)) {
+fun Window.stylePanel(roles: ColorRoles, corner: Float = PopupAppearance.read(context).corner(context)) {
     val popup = PopupAppearance.read(context)
-    setBackgroundDrawable(roundRect(popup.background, popup.corner(context)))
+    setBackgroundDrawable(roundRect(popup.background, corner))
     decorView.styleAll(popup.roles(roles))
     PopupAppearance.applyFonts(decorView, popup)
 }

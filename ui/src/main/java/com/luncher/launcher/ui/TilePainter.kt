@@ -155,7 +155,7 @@ class TilePainter(context: Context) {
      */
     fun outline(outline: Outline, width: Int, height: Int, radius: Float, parts: TileParts?) {
         val icon = parts?.iconBounds
-        if (icon != null && parts != null) {
+        if (icon != null) {
             outline.setRoundRect(icon.left.toInt(), icon.top.toInt(), icon.right.toInt(), icon.bottom.toInt(), parts.iconRadius)
             outline.alpha = outlineAlpha(parts)
             return
