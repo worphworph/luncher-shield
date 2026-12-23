@@ -40,7 +40,7 @@ class DeviceStatusDashboardTest {
             entries.forEach {
                 assertEquals(expectedRadius,it.corner,.5f)
                 assertEquals(scroll.id,it.nextFocusDownId)
-                assertEquals(17f*activity.resources.displayMetrics.scaledDensity*1.2f,(it.getChildAt(0) as TextView).textSize,.6f)
+                assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,17f,activity.resources.displayMetrics)*1.2f,(it.getChildAt(0) as TextView).textSize,.6f)
             }
             entries.zipWithNext().forEach { (left,right) ->
                 assertEquals(right.id,left.nextFocusRightId)
