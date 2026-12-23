@@ -64,6 +64,7 @@ interface SettingsGraph {
 
     /** The pictures as the editors' previews show them, drawn at each change from what's prepared. */
     val pictureImages: PictureImages<Bitmap>
+    val paletteImages: PictureImages<Bitmap> get() = pictureImages
 
     /** The background editor's thumbnails, kept to show at once. */
     val thumbnails: PictureImages<Bitmap>

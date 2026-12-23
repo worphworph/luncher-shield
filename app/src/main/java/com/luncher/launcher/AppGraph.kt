@@ -155,6 +155,7 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
     private val workingCopies by lazy { WorkingCopyImages(appContext, onMade = { picture, seeThrough -> library.made(picture, seeThrough) }, externalSources = externalSources) }
 
     override val pictureImages: PictureImages<Bitmap> by lazy { workingCopies }
+    override val paletteImages: PictureImages<Bitmap> get() = logoImages
 
     /** Drawn from the working copies, a see-through picture's left clear, to show over the list's row. */
     override val thumbnails: PictureImages<Bitmap> by lazy { CachedPictureImages(appContext, workingCopies.keepingSeeThrough) }

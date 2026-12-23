@@ -27,7 +27,11 @@
 
     <!-- As the app declares it, so the JVM tests, which have no app manifest, follow a
          right-to-left language as the app does. -->
+    <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+
     <application android:supportsRtl="true">
+        <activity android:name=".DeviceStatusActivity" android:exported="false"
+            android:theme="@style/Theme.Luncher.Settings.FullScreen" />
 
         <!-- The settings panel, floating over the home screen. No screenOrientation: Android 8.0
              refuses one on a floating activity, which shows over the landscape home screen anyway. -->

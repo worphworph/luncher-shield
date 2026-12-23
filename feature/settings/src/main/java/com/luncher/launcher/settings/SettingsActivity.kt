@@ -105,6 +105,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> R.string.settings_appearance
         SettingsEntry.Vpn -> R.string.settings_vpn
         SettingsEntry.Notifications -> R.string.settings_notification_filters
+        SettingsEntry.DeviceStatus -> R.string.settings_device_status
         SettingsEntry.Layouts -> R.string.settings_layouts
         SettingsEntry.Folders -> R.string.settings_create_folder
         SettingsEntry.OptimizeWallpapers -> R.string.settings_graphics_optimization
@@ -116,6 +117,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> UiR.drawable.icon_palette
         SettingsEntry.Vpn -> UiR.drawable.icon_tv
         SettingsEntry.Notifications -> UiR.drawable.icon_notification_envelope
+        SettingsEntry.DeviceStatus -> UiR.drawable.icon_tv
         SettingsEntry.Layouts -> UiR.drawable.icon_folder
         SettingsEntry.Folders -> UiR.drawable.icon_folder
         SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_image
@@ -124,7 +126,7 @@ class SettingsActivity : Activity() {
 
     /** At the entry's end: a screen of Luncher's, or another app. */
     private fun end(entry: SettingsEntry): Int = when (entry) {
-        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.Notifications -> UiR.drawable.icon_chevron
+        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.Notifications, SettingsEntry.DeviceStatus -> UiR.drawable.icon_chevron
         SettingsEntry.SystemSettings -> UiR.drawable.icon_open
     }
 
@@ -133,6 +135,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.Appearance -> openOwnPanel(Intent(this, AppearanceActivity::class.java))
         SettingsEntry.Vpn -> chooseVpn()
         SettingsEntry.Notifications -> NotificationFilterEditor.show(this)
+        SettingsEntry.DeviceStatus -> openOwnPanel(Intent(this, DeviceStatusActivity::class.java))
         SettingsEntry.Layouts -> showLayouts()
         SettingsEntry.Folders -> showFolders()
         SettingsEntry.OptimizeWallpapers -> graphicsOptimization()

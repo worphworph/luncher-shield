@@ -35,14 +35,21 @@ object PopupAppearance {
             return Color.HSVToColor(Color.alpha(background), hsv)
         }
         fun corner(context: Context): Float = radius * context.resources.displayMetrics.density
-        fun roles(base: ColorRoles): ColorRoles = base.copy(surface = background, surfaceHigh = raisedSurface,
-            onSurface = foreground, onSurfaceVariant = foreground)
+        fun roles(base: ColorRoles): ColorRoles {
+            val focus = AdaptiveTheme.focusColor(foreground)
+            return base.copy(surface = background, surfaceHigh = raisedSurface, onSurface = foreground, onSurfaceVariant = foreground,
+                inverseSurface = focus ?: base.inverseSurface,
+                inverseSurfacePressed = focus?.let { com.luncher.domain.appearance.mixThemeColor(it, foreground, .12f) } ?: base.inverseSurfacePressed,
+                inverseOnSurface = if (focus == null) base.inverseOnSurface else if (foreground == Color.WHITE) Color.BLACK else Color.WHITE)
+        }
     }
 
     // Reuse the existing app-list preferences: the user's chosen appearance becomes the shared one.
     private fun prefs(context: Context) = context.getSharedPreferences("folder_popup", Context.MODE_PRIVATE)
 
-    fun read(context: Context): Values {
+    fun read(context: Context): Values = readStored(context).let { it.copy(color = AdaptiveTheme.menuColor(it.color)) }
+
+    fun readStored(context: Context): Values {
         val p = prefs(context)
         return Values(p.getInt("color", 0xff202124.toInt()),
             p.getInt("opacity", 95).coerceIn(0, 100),
@@ -81,7 +88,25 @@ object PopupAppearance {
             style.font != ClockFont.SANS || style.weight != ClockWeight.REGULAR)
     }
 
+    private data class SeekTints(val progress: android.content.res.ColorStateList?, val thumb: android.content.res.ColorStateList?)
+    private val seekTints = java.util.WeakHashMap<android.widget.SeekBar, SeekTints>()
+    private val buttonTints = java.util.WeakHashMap<android.widget.CompoundButton, android.content.res.ColorStateList?>()
+
     fun applyFonts(view: View, style: Values) {
+        val accent = AdaptiveTheme.color()
+        if (view is android.widget.SeekBar) {
+            if (accent != null) {
+                seekTints.getOrPut(view) { SeekTints(view.progressTintList,view.thumbTintList) }
+                val tint = android.content.res.ColorStateList.valueOf(accent)
+                view.progressTintList = tint; view.thumbTintList = tint
+            } else seekTints.remove(view)?.let { view.progressTintList=it.progress; view.thumbTintList=it.thumb }
+        }
+        if (view is android.widget.CompoundButton) {
+            if (accent != null) {
+                if (!buttonTints.containsKey(view)) buttonTints[view]=view.buttonTintList
+                view.buttonTintList = android.content.res.ColorStateList.valueOf(accent)
+            } else if (buttonTints.containsKey(view)) view.buttonTintList=buttonTints.remove(view)
+        }
         if (view is TextView) {
             val base = textSizes.getOrPut(view) { view.textSize }
             val size = base * style.textScalePercent.coerceIn(80, 130) / 100f
@@ -98,7 +123,7 @@ fun AlertDialog.applyPopupAppearance() {
     val style = PopupAppearance.read(context)
     window?.setBackgroundDrawable(roundRect(style.background, style.corner(context)))
     val selected = if (style.foreground == Color.WHITE) Color.BLACK else Color.WHITE
-    val highlight = if (style.foreground == Color.WHITE) Color.WHITE else Color.BLACK
+    val highlight = AdaptiveTheme.focusColor(style.foreground) ?: if (style.foreground == Color.WHITE) Color.WHITE else Color.BLACK
     fun paint(view: View) {
         if (view is TextView) {
             PopupAppearance.applyFonts(view, style)

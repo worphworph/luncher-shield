@@ -3,7 +3,7 @@ package com.luncher.launcher.settings
 import com.luncher.domain.appearance.AppearanceSettings
 import com.luncher.domain.appearance.ColorRoles
 import com.luncher.domain.appearance.ThemeAppearance
-import com.luncher.domain.appearance.colorRoles
+import com.luncher.launcher.ui.AdaptiveTheme
 
 /**
  * A screen's theme: the colors of the theme the appearance has now ([roles]), which the screen is
@@ -17,8 +17,8 @@ internal class ScreenTheme(private val settings: AppearanceSettings, private val
     private var theme: ThemeAppearance = settings.read().theme
 
     /** The colors of the theme as it was last read. */
-    var roles: ColorRoles = colorRoles(theme)
-        private set
+    val roles: ColorRoles get() = AdaptiveTheme.roles(theme)
+    private var applied: ColorRoles = roles
 
     private val changed: () -> Unit = { read() }
 
@@ -34,9 +34,10 @@ internal class ScreenTheme(private val settings: AppearanceSettings, private val
 
     private fun read() {
         val now = settings.read().theme
-        if (now == theme) return
         theme = now
-        roles = colorRoles(now)
-        apply(roles)
+        val colors = roles
+        if (colors == applied) return
+        applied = colors
+        apply(colors)
     }
 }

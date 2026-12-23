@@ -19,7 +19,7 @@ import kotlin.math.roundToInt
 
 /** Single editor for all Luncher menus, app lists and dialogs. */
 object FolderPopupStyle {
-    fun read(context: Context) = com.luncher.launcher.ui.PopupAppearance.read(context)
+    fun read(context: Context) = com.luncher.launcher.ui.PopupAppearance.readStored(context)
 
     fun edit(activity: Activity, changed: () -> Unit = {}) {
         val value = read(activity)

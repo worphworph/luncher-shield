@@ -113,6 +113,7 @@ class HomeActivity : Activity() {
 
     /** The theme the screen shows, so an equal one changes nothing; null before the first. */
     private var shownTheme: ThemeAppearance? = null
+    private var shownRoles: com.luncher.domain.appearance.ColorRoles? = null
 
     // Hidden or shown in the settings, over the home screen, or hidden from a tile's menu: shown at
     // once. Not while moving an app, whose own save this is, with the tiles showing it already.
@@ -156,7 +157,7 @@ class HomeActivity : Activity() {
         val arranged = arranged ?: return@OnLongClickListener false
         val tile = it as AppTileView
         val menu = menu ?: TileMenu(this).also { menu = it }
-        menu.style(colorRoles(shownTheme ?: appearanceSettings.read().theme), tiles.tileStyle.corners)
+        menu.style(com.luncher.launcher.ui.AdaptiveTheme.roles(shownTheme ?: appearanceSettings.read().theme), tiles.tileStyle.corners)
         menu.show(tile, appActions(arranged, tile.app, appInfoScreen.exists())) { action -> act(action, tile) }
         true
     }
@@ -181,8 +182,10 @@ class HomeActivity : Activity() {
                 if (launchable != null) open(HomeApp(launchable)) else openSettings()
             }
         }
-        wallpaper = HomeWallpaper(this, graph.wallpaper, graph.focusImages, graph.focusJobs, graph.focusFrost, ::showOnPicture) { tiles.frost = it }
+        com.luncher.launcher.ui.AdaptiveTheme.initialize(this)
         working = HomeWorking(this, graph.wallpaper, tileImages)
+        wallpaper = HomeWallpaper(this, graph.wallpaper, graph.focusImages, graph.focusJobs, graph.focusFrost, ::showOnPicture,
+            graph.logoImages, { colorRoles(appearanceSettings.read().theme).homeAccent }, ::onAdaptivePalette) { tiles.frost = it }
         move = MoveMode(
             tiles,
             normalBar = listOf(clockView, notificationsEntry, settingsEntry, vpnEntry, findViewById<View>(R.id.home_logo)),
@@ -219,6 +222,7 @@ class HomeActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        com.luncher.launcher.ui.AdaptiveTheme.initialize(this)
         HomeNotifications.addListener(notificationsChanged)
         graph.vpnShortcut.addListener(vpnChanged)
         updateVpnShortcut()
@@ -358,25 +362,45 @@ class HomeActivity : Activity() {
      * home screen itself stays dark, on its wallpaper. Applied only when the theme changed.
      */
     private fun showTheme(theme: ThemeAppearance) {
-        if (theme == shownTheme) return
         shownTheme = theme
-        val roles = colorRoles(theme)
+        val roles = com.luncher.launcher.ui.AdaptiveTheme.roles(theme)
+        if (roles == shownRoles) return
+        shownRoles = roles
         tiles.accent = roles.homeAccent
         menu?.style(roles, tiles.tileStyle.corners)
         working.roles = roles
     }
 
+    private fun onAdaptivePalette(settled: Boolean) {
+        if (settled) {
+            val appearance = appearanceSettings.read()
+            tiles.accent = com.luncher.launcher.ui.AdaptiveTheme.roles(appearance.theme).homeAccent
+            showTheme(appearance.theme)
+            showIconFocus(appearance)
+        } else {
+            val accent = com.luncher.launcher.ui.AdaptiveTheme.color() ?: return
+            tiles.accent = accent
+            (notificationsEntry.background as? IconFocusPulse)?.updateAccent(accent)
+            (settingsEntry.background as? IconFocusPulse)?.updateAccent(accent)
+            (vpnEntry.background as? IconFocusPulse)?.updateAccent(accent)
+            iconFocusStyle = iconFocusStyle?.let { Triple(accent,it.second,it.third) }
+        }
+    }
+
     private var iconFocusStyle: Triple<Int, Int, Boolean>? = null
 
     private fun showIconFocus(appearance: Appearance) {
-        val color = colorRoles(appearance.theme).homeAccent
+        val color = com.luncher.launcher.ui.AdaptiveTheme.color() ?: colorRoles(appearance.theme).homeAccent
         val opacity = appearance.tileStyle.frameOpacity
         val animated = appearance.tileStyle.frameFade
         val key = Triple(color, opacity, animated)
         if (key == iconFocusStyle) return
+        val previous = iconFocusStyle
         iconFocusStyle = key
         for (entry in listOf(notificationsEntry, settingsEntry, vpnEntry)) {
-            entry.background = IconFocusPulse(color, opacity, animated)
+            val pulse = entry.background as? IconFocusPulse
+            if (pulse != null && previous != null && previous.second == opacity && previous.third == animated) pulse.updateAccent(color)
+            else entry.background = IconFocusPulse(color, opacity, animated)
         }
     }
 
@@ -437,7 +461,7 @@ class HomeActivity : Activity() {
         val renamed = app.customization.name != null
         val dialog = NameDialog(
             this,
-            colorRoles(shownTheme ?: appearanceSettings.read().theme),
+            com.luncher.launcher.ui.AdaptiveTheme.roles(shownTheme ?: appearanceSettings.read().theme),
             getString(R.string.home_rename_title),
             app.name,
             getString(R.string.home_rename_cancel),

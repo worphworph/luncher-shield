@@ -297,6 +297,8 @@ internal class AppTileView(
     }
 
     /** How far the focus has come, 0 to 1, as [focusFade] has it while it runs. */
+    internal fun invalidateAccent() { if (isFocused || focusFade.isRunning) invalidate() }
+
     private fun focus(): Float = when {
         focusFade.isRunning -> focusFade.animatedValue as Float
         isFocused -> 1f

@@ -27,6 +27,9 @@ sealed interface SettingsEntry {
     /** Choose which active Android notifications Luncher shows. */
     data object Notifications : SettingsEntry
 
+    /** On-demand device memory and storage information. */
+    data object DeviceStatus : SettingsEntry
+
     /** Opens the device's own settings app. */
     data object SystemSettings : SettingsEntry
 }

@@ -56,9 +56,12 @@ class AppearanceActivity : Activity() {
 
     /** The reset question while it shows. */
     private var dialog: Dialog? = null
+    private val adaptive get() = com.luncher.launcher.ui.AdaptiveTheme
+    private val paletteRequest by lazy { com.luncher.domain.jobs.LatestRequest(graph.jobs, com.luncher.domain.jobs.JobPriority.PICTURE_PREFETCH) { action -> runOnUiThread { action() } } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        adaptive.initialize(this)
         setContentView(R.layout.settings_appearance_activity)
         preview = findViewById(R.id.settings_appearance_preview)
         // Its width, or on a narrow screen half of it, so the preview keeps the other half.
@@ -113,6 +116,13 @@ class AppearanceActivity : Activity() {
                 } }
                 options.addView(menus)
                 groupViews += menus
+                val adaptiveRow = layoutInflater.inflate(R.layout.settings_appearance_group, options, false)
+                adaptiveRow.findViewById<TextView>(R.id.settings_group_title).setText(R.string.settings_adaptive_theme)
+                adaptiveRow.findViewById<ImageView>(R.id.settings_group_icon).setImageResource(UiR.drawable.icon_palette)
+                adaptiveRow.findViewById<ImageView>(R.id.settings_group_arrow).setImageResource(UiR.drawable.icon_chevron)
+                adaptiveRow.setOnClickListener { adaptiveOptions() }
+                options.addView(adaptiveRow)
+                groupViews += adaptiveRow
             }
             groups += Group(header, group.topic, groupViews)
         }
@@ -152,6 +162,7 @@ class AppearanceActivity : Activity() {
     override fun onStop() {
         super.onStop()
         theme.stop()
+        paletteRequest.stop()
         preview.stopWallpaper()
     }
 
@@ -217,6 +228,58 @@ class AppearanceActivity : Activity() {
         }.setNegativeButton(android.R.string.cancel, null).show()
     }
 
+    private fun adaptiveOptions() {
+        val enabled = adaptive.isEnabled(this)
+        val actions = arrayOf(getString(if (enabled) R.string.settings_adaptive_disable else R.string.settings_adaptive_enable),
+            getString(R.string.settings_adaptive_generate))
+        dialog?.dismiss()
+        dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+            .setTitle(R.string.settings_adaptive_theme)
+            .setItems(actions) { _, which ->
+                if (which == 0) {
+                    adaptive.setEnabled(this, !enabled)
+                    window.styleScreen(theme.roles)
+                    show()
+                    adaptiveOptions()
+                } else generatePalettes()
+            }.setNegativeButton(android.R.string.cancel,null).show()
+    }
+
+    /** Sequential, low-priority generation. Each original is sampled independently and released. */
+    private fun generatePalettes() {
+        val pictures = graph.pictures.read().map { it.id }.distinct()
+        val missing = pictures.filterNot { adaptive.hasPalette(this,it) }
+        if (missing.isEmpty()) {
+            android.widget.Toast.makeText(this,getString(R.string.settings_adaptive_done,pictures.size,pictures.size),android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val progress = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+            .setTitle(R.string.settings_adaptive_generate)
+            .setMessage(getString(R.string.settings_adaptive_progress,0,missing.size))
+            .setNegativeButton(android.R.string.cancel,null).show()
+        dialog = progress
+        progress.setOnDismissListener { paletteRequest.stop() }
+        var succeeded = pictures.size - missing.size
+        fun next(index:Int) {
+            if (!progress.isShowing || isFinishing || isDestroyed) return
+            if (index == missing.size) {
+                progress.dismiss()
+                adaptive.refreshActive(this)
+                window.styleScreen(theme.roles)
+                show()
+                android.widget.Toast.makeText(this,getString(R.string.settings_adaptive_done,succeeded,pictures.size),android.widget.Toast.LENGTH_LONG).show()
+                return
+            }
+            adaptive.retry(missing[index])
+            paletteRequest.load({ stopped -> adaptive.prepare(this,missing[index],graph.paletteImages,stopped) }) { ok ->
+                if (ok) succeeded++
+                progress.setMessage(getString(R.string.settings_adaptive_progress,index+1,missing.size))
+                next(index+1)
+            }
+        }
+        next(0)
+    }
+
     /** Three D-pad adjustable ranges cover all HSV colors; the swatch changes as they move. */
     private fun chooseCustomAccent() {
         val hsv = FloatArray(3)
@@ -277,7 +340,7 @@ class AppearanceActivity : Activity() {
 
     private fun show() {
         for (row in rows) row.show()
-        preview.appearance = appearance
+        preview.appearance = adaptive.color()?.let { appearance.copy(theme = appearance.theme.copy(customAccent = it)) } ?: appearance
     }
 
     /** A group's entry, which shows or hides its options' [rows] below it. Hidden at first. */

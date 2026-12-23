@@ -44,7 +44,7 @@ class SettingsActivityTest {
 
     @Test
     fun `lists the system settings first`() {
-        assertEquals(listOf("System settings", "Appearance", "Hide apps", "Create folder tile", "Layouts", "Graphics optimization", "VPN shortcut", "Notifications"), start().titles().map { it.text.toString() })
+        assertEquals(listOf("System settings", "Appearance", "Hide apps", "Create folder tile", "Layouts", "Graphics optimization", "VPN shortcut", "Notifications", "Device Status"), start().titles().map { it.text.toString() })
     }
 
     @Test
@@ -55,7 +55,7 @@ class SettingsActivityTest {
         assertTrue(footer.parent === entries)
         assertEquals(entries.childCount - 1, entries.indexOfChild(footer))
         assertTrue(footer is com.luncher.launcher.ui.ListEntry)
-        assertEquals("Notifications", activity.titles().last().text.toString())
+        assertEquals("Device Status", activity.titles().last().text.toString())
     }
 
     @Test
@@ -98,6 +98,14 @@ class SettingsActivityTest {
     }
 
     @Test
+    fun `device status is an on-demand full screen entry`() {
+        val activity = start()
+        activity.entries().last().requestFocus()
+        activity.press(KeyEvent.KEYCODE_DPAD_CENTER)
+        assertEquals(DeviceStatusActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
+    }
+
+    @Test
     fun `lists its entries equally far apart`() {
         val entries = start().entries()
 
@@ -119,7 +127,7 @@ class SettingsActivityTest {
         controller.configurationChange().visible()   // Robolectric shows the new window only when told
 
         val activity = controller.get()
-        assertEquals(listOf("System settings", "Appearance", "Hide apps", "Create folder tile", "Layouts", "Graphics optimization", "VPN shortcut", "Notifications"), activity.titles().map { it.text.toString() })
+        assertEquals(listOf("System settings", "Appearance", "Hide apps", "Create folder tile", "Layouts", "Graphics optimization", "VPN shortcut", "Notifications", "Device Status"), activity.titles().map { it.text.toString() })
         assertTrue(activity.entries().first().isFocused)
     }
 

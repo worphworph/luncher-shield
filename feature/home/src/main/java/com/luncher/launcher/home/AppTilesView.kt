@@ -80,7 +80,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             if (field == value) return
             field = value
             paints.painter.accent = value
-            for (i in 0 until childCount) getChildAt(i).invalidate()
+            for (i in 0 until childCount) (getChildAt(i) as? AppTileView)?.invalidateAccent()
         }
 
     /** Where this view is in the window, found as it's laid out: the views around it don't move it on the home screen otherwise. */

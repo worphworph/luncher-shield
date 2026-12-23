@@ -12,11 +12,13 @@ import com.luncher.domain.appearance.focusPulseOpacity
 
 /** The same accent and breathing cycle as tile frames, on the circular icon highlights. */
 internal class IconFocusPulse(
-    private val accent: Int,
+    private var accent: Int,
     opacity: Int,
     private val animated: Boolean,
 ) : Drawable() {
-    private val configuredAlpha = Color.alpha(accent) * opacity.coerceIn(0, 100) / 100
+    private val opacityPercent = opacity.coerceIn(0,100)
+    private val configuredAlpha get() = Color.alpha(accent) * opacityPercent / 100
+    fun updateAccent(color:Int) { if (accent != color) { accent = color; invalidateSelf() } }
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val oval = RectF()
     private var focused = false
