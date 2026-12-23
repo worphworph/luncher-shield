@@ -109,6 +109,7 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
 
     /** An app's own image, for the tile banner picker: drawn at its preview's size, never kept, so the tiles' kept images stay as they are. */
     override val appBanners: AppImages<Bitmap> by lazy { BannerImages(appContext) }
+    override val paletteAppImages: AppImages<Bitmap> by lazy { BannerImages(appContext, sampleOnly = true) }
 
     /**
      * The tiles' pictures of the library, prepared ahead from their working copies and kept, so the

@@ -46,6 +46,7 @@ interface SettingsGraph {
      * drawing another size through them would replace the tile's.
      */
     val appBanners: AppImages<Bitmap>
+    val paletteAppImages: AppImages<Bitmap> get() = appBanners
 
     /** The home screen's appearance; also the wallpaper, which a picture of the library is made or stops being. */
     val appearanceSettings: AppearanceSettings

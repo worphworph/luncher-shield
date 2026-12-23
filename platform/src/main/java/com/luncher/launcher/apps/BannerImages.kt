@@ -37,7 +37,7 @@ import com.luncher.launcher.ui.R as UiR
  * scaling, the file's pixels are scaled once, to the tile's size, rather than twice. Other banners
  * (a vector, a color, a nine-patch) are drawn as Android loads them.
  */
-class BannerImages(private val context: Context) : AppImages<Bitmap> {
+class BannerImages(private val context: Context, private val sampleOnly: Boolean = false) : AppImages<Bitmap> {
 
     private val packageManager = context.packageManager
     private val savedIcons = SavedIconFiles(context)
@@ -120,7 +120,7 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
         val id = if (activity.banner != 0) activity.banner else activity.applicationInfo.banner
         if (id == 0) return false
         val resources = packageManager.getResourcesForApplication(activity.applicationInfo)
-        val decoded = decode(resources, id) ?: return draw(resources.getDrawable(id, null), canvas, 0, 0, width, height)
+        val decoded = decode(resources, id, width, height) ?: return draw(resources.getDrawable(id, null), canvas, 0, 0, width, height)
         bannerBounds.set(0, 0, width, height)
         canvas.drawBitmap(decoded, null, bannerBounds, bannerPaint)
         decoded.recycle()
@@ -132,12 +132,19 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
      * this screen, without its density scaling. Null if [id] isn't an image file (an XML drawable,
      * a color) or is a nine-patch, which only its `Drawable` draws right.
      */
-    private fun decode(resources: Resources, id: Int): Bitmap? {
+    private fun decode(resources: Resources, id: Int, width: Int, height: Int): Bitmap? {
         val value = TypedValue()
         resources.getValue(id, value, true)
         val file = value.string?.toString() ?: return null
         if (file.endsWith(".xml")) return null
-        val bitmap = resources.openRawResource(id, value).use { BitmapFactory.decodeStream(it, null, decodeOptions) }
+        val opts = if (sampleOnly) {
+            val dimensions = BitmapFactory.Options().apply { inJustDecodeBounds = true; inScaled = false }
+            resources.openRawResource(id, value).use { BitmapFactory.decodeStream(it, null, dimensions) }
+            var scale = 1
+            while (maxOf(dimensions.outWidth, dimensions.outHeight) / (scale * 2) >= maxOf(width,height)) scale *= 2
+            BitmapFactory.Options().apply { inSampleSize = scale; inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        } else decodeOptions
+        val bitmap = resources.openRawResource(id, value).use { BitmapFactory.decodeStream(it, null, opts) }
             ?: return null
         if (bitmap.ninePatchChunk != null) {
             bitmap.recycle()

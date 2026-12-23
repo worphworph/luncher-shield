@@ -89,10 +89,14 @@ class HomeActivity : Activity() {
     private lateinit var empty: TextView
     private lateinit var move: MoveMode
     private lateinit var wallpaper: HomeWallpaper
+    private lateinit var tilePalette: HomeTilePalette
+    private var adaptiveSelection:Pair<Boolean,com.luncher.launcher.ui.AdaptiveTheme.Source>? = null
     private val focusChange = ViewTreeObserver.OnGlobalFocusChangeListener { _, next ->
         if (next != null) {
-            val customization = (next as? AppTileView)?.app?.customization
+            val app = (next as? AppTileView)?.app
+            val customization = app?.customization
             wallpaper.focus(customization?.focusWallpaper, customization?.focusWallpaperDim ?: 0)
+            tilePalette.focus(app)
         }
     }
     private lateinit var working: HomeWorking
@@ -185,7 +189,10 @@ class HomeActivity : Activity() {
         com.luncher.launcher.ui.AdaptiveTheme.initialize(this)
         working = HomeWorking(this, graph.wallpaper, tileImages)
         wallpaper = HomeWallpaper(this, graph.wallpaper, graph.focusImages, graph.focusJobs, graph.focusFrost, ::showOnPicture,
-            graph.logoImages, { colorRoles(appearanceSettings.read().theme).homeAccent }, ::onAdaptivePalette) { tiles.frost = it }
+            graph.logoImages, graph.focusPictures, { colorRoles(appearanceSettings.read().theme).homeAccent }, ::onAdaptivePalette
+        ) { tiles.frost = it }
+        tilePalette = HomeTilePalette(this, graph.logoImages, graph.paletteAppImages, graph.focusPictures, graph.focusJobs,
+            { colorRoles(appearanceSettings.read().theme).homeAccent }, ::onAdaptivePalette)
         move = MoveMode(
             tiles,
             normalBar = listOf(clockView, notificationsEntry, settingsEntry, vpnEntry, findViewById<View>(R.id.home_logo)),
@@ -217,18 +224,30 @@ class HomeActivity : Activity() {
     // read. Moving an app ended as it stopped.
     override fun onResume() {
         super.onResume()
+        val adaptive = com.luncher.launcher.ui.AdaptiveTheme
+        val selection = adaptive.isEnabled(this) to adaptive.source(this)
+        if (selection != adaptiveSelection) {
+            adaptiveSelection = selection
+            adaptive.initialize(this)
+            onAdaptivePalette(true)
+            if (selection.first && selection.second == com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER) wallpaper.restorePalette()
+            else tilePalette.restore((tiles.focusedChild as? AppTileView)?.app)
+        }
         window.decorView.postDelayed(ownAnimations, OWN_ANIMATIONS_AFTER)
     }
 
     override fun onStart() {
         super.onStart()
-        com.luncher.launcher.ui.AdaptiveTheme.initialize(this)
+        val adaptive = com.luncher.launcher.ui.AdaptiveTheme
+        adaptive.initialize(this)
+        adaptiveSelection = adaptive.isEnabled(this) to adaptive.source(this)
         HomeNotifications.addListener(notificationsChanged)
         graph.vpnShortcut.addListener(vpnChanged)
         updateVpnShortcut()
         graph.vpnStatus.start { vpnActive = it; updateVpnShortcut() }
         clockView.start(clock)
         wallpaper.start()
+        tilePalette.start()
         window.decorView.viewTreeObserver.addOnGlobalFocusChangeListener(focusChange)
         working.start()
         tileImages.addListener(showTileImages)
@@ -268,6 +287,7 @@ class HomeActivity : Activity() {
         topBar.showLogo(null)
         window.decorView.viewTreeObserver.removeOnGlobalFocusChangeListener(focusChange)
         wallpaper.stop()
+        tilePalette.stop()
         working.stop()
         tileImages.removeListener(showTileImages)
         appearanceSettings.removeListener(showAppearance)
@@ -300,6 +320,7 @@ class HomeActivity : Activity() {
         if (arranged.shown != shown) show(arranged.shown)
         showWhyEmpty(arranged)
         prepareTiles()
+        tilePalette.focus((tiles.focusedChild as? AppTileView)?.app)
     }
 
     /**

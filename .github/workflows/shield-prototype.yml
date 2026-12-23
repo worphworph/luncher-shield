@@ -32,11 +32,11 @@ jobs:
       - name: Check configuration persistence
         run: ./gradlew :platform:testDebugUnitTest --tests 'com.luncher.launcher.apps.PreferencesAppCustomizationsTest' --tests 'com.luncher.launcher.apps.PreferencesLayoutProfilesTest' --tests 'com.luncher.launcher.apps.PreferencesVpnShortcutTest' --tests 'com.luncher.launcher.appearance.PreferencesAppearanceSettingsTest' --tests 'com.luncher.launcher.wallpaper.FileStoredWallpaperTest' --tests 'com.luncher.launcher.apps.FilePreparedTilesTest' --tests 'com.luncher.launcher.apps.BannerImagesTest' --tests 'com.luncher.launcher.pictures.OptimizedWallpaperImagesTest' --tests 'com.luncher.launcher.pictures.FilePictureImagesTest' --tests 'com.luncher.launcher.pictures.ExternalOriginalsBackupTest' --tests 'com.luncher.launcher.pictures.ExternalOriginalSourcesTest' --tests 'com.luncher.launcher.pictures.FilesPicturesTest' --tests 'com.luncher.launcher.pictures.WorkingCopyImagesTest' --tests 'com.luncher.launcher.pictures.MediaFolderPicturesTest'
       - name: Verify scaled banner drawing
-        run: ./gradlew :ui:testDebugUnitTest --tests 'com.luncher.launcher.ui.TilePainterTest'
+        run: ./gradlew :ui:testDebugUnitTest --tests 'com.luncher.launcher.ui.TilePainterTest' --tests 'com.luncher.launcher.ui.AdaptiveThemeCacheTest'
       - name: Verify weather alignment at clock sizes
         run: ./gradlew :feature:home:testDebugUnitTest --tests "com.luncher.launcher.home.ClockViewTest" --tests "com.luncher.launcher.home.IconFocusPulseTest" --tests "com.luncher.launcher.home.SectionAnimationTest" --tests "com.luncher.launcher.home.HomeNotificationsTest"
       - name: Verify new settings and icon selection
-        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.LayoutFolderTest' --tests 'com.luncher.launcher.settings.GraphicDimSliderTest' --tests 'com.luncher.launcher.settings.TileBannerActivityTest.app icon*'
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.LayoutFolderTest' --tests 'com.luncher.launcher.settings.GraphicDimSliderTest' --tests 'com.luncher.launcher.settings.TileBannerActivityTest.app icon*' --tests 'com.luncher.launcher.settings.AdvancedDiagnosticsTest' --tests 'com.luncher.launcher.settings.DeviceStatusDashboardTest' --tests 'com.luncher.launcher.settings.ShieldRemoteBatteryTest' --tests 'com.luncher.launcher.settings.DeviceBreakdownTest' --tests 'com.luncher.launcher.settings.ProcessManagementTest'
       - uses: actions/upload-artifact@v7
         with:
           name: luncher-shield-debug-apk

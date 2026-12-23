@@ -36,11 +36,15 @@ object PopupAppearance {
         }
         fun corner(context: Context): Float = radius * context.resources.displayMetrics.density
         fun roles(base: ColorRoles): ColorRoles {
-            val focus = AdaptiveTheme.focusColor(foreground)
+            val focus = AdaptiveTheme.focusColor(color)
+            val focusedText = focus?.let { com.luncher.domain.appearance.adaptiveForeground(it) } ?: base.inverseOnSurface
             return base.copy(surface = background, surfaceHigh = raisedSurface, onSurface = foreground, onSurfaceVariant = foreground,
                 inverseSurface = focus ?: base.inverseSurface,
-                inverseSurfacePressed = focus?.let { com.luncher.domain.appearance.mixThemeColor(it, foreground, .12f) } ?: base.inverseSurfacePressed,
-                inverseOnSurface = if (focus == null) base.inverseOnSurface else if (foreground == Color.WHITE) Color.BLACK else Color.WHITE)
+                inverseSurfacePressed = focus?.let {
+                    val pressed = com.luncher.domain.appearance.mixThemeColor(it, focusedText, .10f)
+                    if (com.luncher.domain.appearance.adaptiveContrast(pressed,focusedText) >= 4.5) pressed else it
+                } ?: base.inverseSurfacePressed,
+                inverseOnSurface = focusedText)
         }
     }
 
@@ -122,8 +126,10 @@ object PopupAppearance {
 fun AlertDialog.applyPopupAppearance() {
     val style = PopupAppearance.read(context)
     window?.setBackgroundDrawable(roundRect(style.background, style.corner(context)))
-    val selected = if (style.foreground == Color.WHITE) Color.BLACK else Color.WHITE
-    val highlight = AdaptiveTheme.focusColor(style.foreground) ?: if (style.foreground == Color.WHITE) Color.WHITE else Color.BLACK
+    val adaptiveFocus = AdaptiveTheme.focusColor(style.color)
+    val highlight = adaptiveFocus ?: if (style.foreground == Color.WHITE) Color.WHITE else Color.BLACK
+    val selected = if (adaptiveFocus == null) { if (style.foreground == Color.WHITE) Color.BLACK else Color.WHITE }
+        else com.luncher.domain.appearance.adaptiveForeground(highlight)
     fun paint(view: View) {
         if (view is TextView) {
             PopupAppearance.applyFonts(view, style)

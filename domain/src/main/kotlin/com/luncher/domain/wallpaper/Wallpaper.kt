@@ -69,6 +69,9 @@ class Wallpaper<Image>(
         return if (drawing.picture == background.picture && drawing.style == background.style) state.image else null
     }
 
+    /** Identity of the image actually ready, not a wallpaper still being drawn. */
+    fun readyPictureId(): PictureId? = if (state is State.Ready) (shown as? WallpaperDrawing)?.picture else null
+
     private val drawing = LatestRequest(jobs, JobPriority.WALLPAPER, onMain)
     private val listeners = mutableListOf<() -> Unit>()
 

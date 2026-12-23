@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Package visibility (API 30+): SharePictureActivity must see every home app to tell
          whether Luncher is the default one; else Android hides the stock launcher from it, and
@@ -23,11 +24,17 @@
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="com.dlto.atom.launcher.THEME" /></intent>
         <intent><action android:name="com.smartlauncher.THEMES" /></intent>
         <intent><action android:name="android.intent.action.MAIN" /><category android:name="com.smartlauncher.THEMES" /></intent>
+        <intent><action android:name="android.view.InputMethod" /></intent>
+        <intent><action android:name="android.net.VpnService" /></intent>
     </queries>
 
     <!-- As the app declares it, so the JVM tests, which have no app manifest, follow a
          right-to-left language as the app does. -->
     <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS" />
+    <!-- Optional developer-granted read-only diagnostic access, never requested automatically. -->
+    <uses-permission android:name="android.permission.DUMP" tools:ignore="ProtectedPermissions" />
+    <!-- Android 10/11: optional one-shot read of a connected SHIELD remote battery. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
 
     <application android:supportsRtl="true">
         <activity android:name=".DeviceStatusActivity" android:exported="false"

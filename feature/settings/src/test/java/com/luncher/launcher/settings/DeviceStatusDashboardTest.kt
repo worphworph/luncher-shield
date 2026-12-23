@@ -1,0 +1,54 @@
+package com.luncher.launcher.settings
+
+import android.graphics.drawable.GradientDrawable
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import com.luncher.launcher.testing.TV_1080P
+import com.luncher.launcher.ui.ListEntry
+import com.luncher.launcher.ui.PopupAppearance
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(qualifiers = "en-rUS-$TV_1080P")
+class DeviceStatusDashboardTest {
+    @Test fun `dashboard shares popup radius typography and directional navigation`() {
+        val context=RuntimeEnvironment.getApplication()
+        val old=PopupAppearance.readStored(context)
+        try {
+            PopupAppearance.save(context,old.copy(radius=21,textScalePercent=120,rowSpacingDp=8))
+            // Construct the screen without starting it: no actual device sampling or worker.
+            val controller=Robolectric.buildActivity(DeviceStatusActivity::class.java).create()
+            val activity=controller.get()
+            val content=activity.findViewById<ViewGroup>(android.R.id.content)
+            val root=content.getChildAt(0) as LinearLayout
+            val navigation=root.getChildAt(1) as LinearLayout
+            val scroll=root.getChildAt(3) as ScrollView
+            val entries=(0 until navigation.childCount).map { navigation.getChildAt(it) as ListEntry }
+            assertEquals(listOf("Overview","RAM & sensors","App storage","Manage processes","Refresh"),
+                entries.map { (it.getChildAt(0) as TextView).text.toString() })
+            val expectedRadius=21*activity.resources.displayMetrics.density
+            assertEquals(expectedRadius,(root.background as GradientDrawable).cornerRadius,.5f)
+            entries.forEach {
+                assertEquals(expectedRadius,it.corner,.5f)
+                assertEquals(scroll.id,it.nextFocusDownId)
+                assertEquals(17f*activity.resources.displayMetrics.scaledDensity*1.2f,(it.getChildAt(0) as TextView).textSize,.6f)
+            }
+            entries.zipWithNext().forEach { (left,right) ->
+                assertEquals(right.id,left.nextFocusRightId)
+                assertEquals(left.id,right.nextFocusLeftId)
+            }
+            assertTrue(entries.first().isActivated)
+            assertEquals(entries.first().id,scroll.nextFocusUpId)
+            controller.destroy()
+        } finally { PopupAppearance.save(context,old) }
+    }
+}

@@ -39,6 +39,8 @@ interface HomeGraph {
     val appCustomizations: AppCustomizations
 
     val appImages: AppImages<Bitmap>
+    /** A small fresh sample; never replace the home tile's cached render. */
+    val paletteAppImages: AppImages<Bitmap>? get() = null
 
     /** The pictures of the library the tiles show, prepared ahead and read: one for the process. */
     val preparedTileImages: PreparedTileImages<Bitmap>

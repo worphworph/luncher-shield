@@ -230,8 +230,11 @@ class AppearanceActivity : Activity() {
 
     private fun adaptiveOptions() {
         val enabled = adaptive.isEnabled(this)
+        val selected = adaptive.source(this)
+        val sourceLabel = getString(if (selected == com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER)
+            R.string.settings_adaptive_source_wallpaper else R.string.settings_adaptive_source_tile)
         val actions = arrayOf(getString(if (enabled) R.string.settings_adaptive_disable else R.string.settings_adaptive_enable),
-            getString(R.string.settings_adaptive_generate))
+            getString(R.string.settings_adaptive_source_value,sourceLabel), getString(R.string.settings_adaptive_generate))
         dialog?.dismiss()
         dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
             .setTitle(R.string.settings_adaptive_theme)
@@ -241,16 +244,46 @@ class AppearanceActivity : Activity() {
                     window.styleScreen(theme.roles)
                     show()
                     adaptiveOptions()
-                } else generatePalettes()
+                } else if (which == 1) chooseAdaptiveSource() else generatePalettes()
             }.setNegativeButton(android.R.string.cancel,null).show()
     }
 
-    /** Sequential, low-priority generation. Each original is sampled independently and released. */
+    private fun chooseAdaptiveSource() {
+        val values = com.luncher.launcher.ui.AdaptiveTheme.Source.entries
+        val choices = arrayOf(getString(R.string.settings_adaptive_source_wallpaper),getString(R.string.settings_adaptive_source_tile))
+        dialog?.dismiss()
+        dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+            .setTitle(R.string.settings_adaptive_source)
+            .setSingleChoiceItems(choices,values.indexOf(adaptive.source(this))) { d,which ->
+                adaptive.setSource(this,values[which])
+                d.dismiss()
+                window.styleScreen(theme.roles)
+                show()
+                adaptiveOptions()
+            }.setNegativeButton(android.R.string.cancel,null).show()
+    }
+
+    /** Sequential, low-priority generation for the selected source. Shared artwork is sampled once. */
     private fun generatePalettes() {
-        val pictures = graph.pictures.read().map { it.id }.distinct()
-        val missing = pictures.filterNot { adaptive.hasPalette(this,it) }
+        data class PaletteJob(val id:com.luncher.domain.pictures.PictureId,val prepare:(()->Boolean)->Boolean)
+        val library = graph.pictures.read().associateBy { it.id }
+        val sources = if (adaptive.source(this) == com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER) {
+            val ids = listOfNotNull(graph.appearanceSettings.read().background.picture) +
+                graph.appCustomizations.read().values.mapNotNull { it.focusWallpaper }
+            ids.distinct().map { id ->
+                val info = library[id]
+                PaletteJob(id) { stopped -> adaptive.prepare(this,id,graph.paletteImages,stopped,info?.width ?: 200,info?.height ?: 200) }
+            }
+        } else com.luncher.domain.apps.homeApps(graph.installedApps.tvApps(), packageName,
+            graph.appArrangements.read(), graph.appCustomizations.read(), java.util.Locale.getDefault())
+            .shown.map { com.luncher.launcher.ui.tilePaletteSource(this,it) }.distinctBy { it.id }
+            .map { source ->
+                val info = library[source.id]
+                PaletteJob(source.id) { stopped -> source.prepare(this,graph.paletteImages,graph.paletteAppImages,info?.let { it.width to it.height },stopped) }
+            }
+        val missing = sources.filterNot { adaptive.hasPalette(this,it.id) }
         if (missing.isEmpty()) {
-            android.widget.Toast.makeText(this,getString(R.string.settings_adaptive_done,pictures.size,pictures.size),android.widget.Toast.LENGTH_SHORT).show()
+            android.widget.Toast.makeText(this,getString(R.string.settings_adaptive_done,sources.size,sources.size),android.widget.Toast.LENGTH_SHORT).show()
             return
         }
         val progress = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
@@ -259,7 +292,7 @@ class AppearanceActivity : Activity() {
             .setNegativeButton(android.R.string.cancel,null).show()
         dialog = progress
         progress.setOnDismissListener { paletteRequest.stop() }
-        var succeeded = pictures.size - missing.size
+        var succeeded = sources.size - missing.size
         fun next(index:Int) {
             if (!progress.isShowing || isFinishing || isDestroyed) return
             if (index == missing.size) {
@@ -267,11 +300,11 @@ class AppearanceActivity : Activity() {
                 adaptive.refreshActive(this)
                 window.styleScreen(theme.roles)
                 show()
-                android.widget.Toast.makeText(this,getString(R.string.settings_adaptive_done,succeeded,pictures.size),android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(this,getString(R.string.settings_adaptive_done,succeeded,sources.size),android.widget.Toast.LENGTH_LONG).show()
                 return
             }
-            adaptive.retry(missing[index])
-            paletteRequest.load({ stopped -> adaptive.prepare(this,missing[index],graph.paletteImages,stopped) }) { ok ->
+            adaptive.retry(missing[index].id)
+            paletteRequest.load({ stopped -> missing[index].prepare(stopped) }) { ok ->
                 if (ok) succeeded++
                 progress.setMessage(getString(R.string.settings_adaptive_progress,index+1,missing.size))
                 next(index+1)
