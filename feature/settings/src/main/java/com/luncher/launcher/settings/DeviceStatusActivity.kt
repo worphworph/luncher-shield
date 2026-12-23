@@ -904,7 +904,7 @@ class DeviceStatusActivity : Activity() {
                     .setMessage("The application and its data may be removed. Android will ask for confirmation.")
                     .setNegativeButton(android.R.string.cancel,null)
                     .setPositiveButton("Continue") { _,_ ->
-                        if(knownOrdinary(name)) runCatching { startActivity(Intent(Intent.ACTION_UNINSTALL_PACKAGE,Uri.fromParts("package",name,null))) }
+                        if(knownOrdinary(name)) runCatching { startActivity(Intent(Intent.ACTION_DELETE,Uri.fromParts("package",name,null))) }
                             .onFailure { openAnyAppInfo(name,"Choose Uninstall in Android") }
                     }.show()
             }
