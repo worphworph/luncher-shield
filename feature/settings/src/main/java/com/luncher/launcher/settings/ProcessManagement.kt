@@ -14,6 +14,13 @@ internal object ProcessManagement {
     fun validPackage(name:String,own:String)=name!=own && packageName.matches(name) &&
         name!="com.android.systemui" && name!="com.android.settings"
 
+    /** Stable partition after selected sort; protected rows remain visible. */
+    fun <T> actionableFirst(sorted:List<T>,eligible:(T)->Boolean):List<T> {
+        val (actionable,protected)=sorted.partition(eligible)
+        return actionable+protected
+    }
+    fun eligibleSelection(approved:Set<String>,freshEligible:Set<String>):Set<String> = approved.intersect(freshEligible)
+
     /** Visibility is actual measured state; action eligibility has separate explicit safety reasons. */
     data class PlaybackState(val visible:Boolean,val eligible:Boolean,val reason:String?)
     fun playbackState(cached:Boolean,ordinary:Boolean,name:String,own:String,keyboard:String?,vpn:String?,home:Boolean=false):PlaybackState {

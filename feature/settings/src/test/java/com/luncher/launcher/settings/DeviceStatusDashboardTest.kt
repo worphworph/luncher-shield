@@ -33,21 +33,22 @@ class DeviceStatusDashboardTest {
             val navigation=root.getChildAt(1) as LinearLayout
             val scroll=root.getChildAt(3) as ScrollView
             val entries=(0 until navigation.childCount).map { navigation.getChildAt(it) as ListEntry }
-            assertEquals(listOf("Overview","Refresh"),
-                entries.map { (it.getChildAt(0) as TextView).text.toString() })
+            assertEquals(listOf("Internal Storage","RAM","USB"),
+                entries.map { ((it.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).text.toString() })
             val expectedRadius=21*activity.resources.displayMetrics.density
             assertEquals(expectedRadius,(root.background as GradientDrawable).cornerRadius,.5f)
             entries.forEach {
                 assertEquals(expectedRadius,it.corner,.5f)
                 assertEquals(scroll.id,it.nextFocusDownId)
-                assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,14f,activity.resources.displayMetrics),(it.getChildAt(0) as TextView).textSize,.6f)
+                assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,16f,activity.resources.displayMetrics),((it.getChildAt(0) as LinearLayout).getChildAt(1) as TextView).textSize,.6f)
             }
             entries.zipWithNext().forEach { (left,right) ->
                 assertEquals(right.id,left.nextFocusRightId)
                 assertEquals(left.id,right.nextFocusLeftId)
             }
-            assertEquals(android.view.View.GONE,entries.first().visibility)
-            assertEquals(entries.last().id,scroll.nextFocusUpId)
+            assertTrue(entries.first().isActivated)
+            assertTrue(entries.all { it.visibility==android.view.View.VISIBLE })
+            assertEquals(entries.first().id,scroll.nextFocusUpId)
             controller.destroy()
         } finally { PopupAppearance.save(context,old) }
     }
@@ -89,5 +90,16 @@ class DeviceStatusDashboardTest {
         org.junit.Assert.assertNull(gauge.background)
         assertTrue(card.minimumHeight>0)
         controller.destroy()
+    }
+    @Test fun paneUsesMeasuredViewportAndOnlyActualMargins() {
+        assertEquals(680,DeviceChartViewport.paneHeight(720,24,16))
+        assertEquals(592,DeviceChartViewport.paneHeight(720,112,16))
+        assertEquals(1,DeviceChartViewport.paneHeight(0,24,16))
+    }
+    @Test fun measuredViewportExpandsLegendWithoutShrinkingApprovedDonut() {
+        val layout=DeviceChartViewport.legendLayout(600,264,88,28,24)
+        assertEquals(264,layout.diameter)
+        assertEquals(12,layout.rows)
+        assertEquals(2,DeviceChartViewport.legendLayout(600,264,88,28,2).rows)
     }
 }

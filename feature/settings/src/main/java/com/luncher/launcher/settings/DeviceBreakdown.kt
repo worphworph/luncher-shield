@@ -7,6 +7,16 @@ internal object DeviceBreakdown {
         fun fraction(entry:Entry)=entry.bytes.toDouble()/total
     }
 
+    /** Count is total visible rows, including Other when required. */
+    fun fit(input:List<Entry>,rows:Int):Breakdown? {
+        require(rows>0)
+        val valid=input.count { it.bytes>0 }
+        if(valid<=rows) return calculate(input,rows)
+        if(rows>1) return calculate(input,rows-1)
+        val all=calculate(input,1) ?: return null
+        return Breakdown(all.total,listOf(Entry("Other ($valid)",all.total,true)))
+    }
+
     fun calculate(input:List<Entry>,topCount:Int=5):Breakdown? {
         require(topCount>0)
         val valid=input.filter { it.bytes>0 }.sortedByDescending { it.bytes }

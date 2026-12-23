@@ -8,8 +8,8 @@ import org.junit.Test
 class DeviceChartColorsTest {
     @Test fun categoricalSwatchesRemainDistinctOnLightAndDarkCards() {
         for(background in listOf(0xff191b22.toInt(),0xfff2f1ee.toInt())) {
-            val colors=(0..4).map { DeviceChartColors.category(background,it) }+DeviceChartColors.category(background,5,true)
-            assertEquals(6,colors.distinct().size)
+            val colors=(0..17).map { DeviceChartColors.category(background,it) }+DeviceChartColors.category(background,5,true)
+            assertEquals(19,colors.distinct().size)
             for(color in colors) assertTrue(adaptiveContrast(color,background)>=3.0)
             val neutral=colors.last()
             assertEquals(neutral ushr 16 and 255,neutral ushr 8 and 255)

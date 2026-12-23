@@ -27,4 +27,15 @@ class DeviceBreakdownTest {
         assertNull(DeviceBreakdown.calculate(listOf(DeviceBreakdown.Entry("Missing",-1))))
         assertNull(DeviceBreakdown.calculate(listOf(DeviceBreakdown.Entry("A",Long.MAX_VALUE),DeviceBreakdown.Entry("B",1))))
     }
+    @Test fun dynamicVisibleRowsCoverAllBytesAndOtherCounts() {
+        val input=(1L..20L).map { DeviceBreakdown.Entry("App $it",it*1024) }
+        val result=DeviceBreakdown.fit(input,12)!!
+        assertEquals(12,result.entries.size)
+        assertEquals("Other (9)",result.entries.last().title)
+        assertEquals(45*1024L,result.entries.last().bytes)
+        assertEquals(210*1024L,result.total)
+        assertEquals(1.0,result.entries.sumOf(result::fraction),.000001)
+        assertEquals(20,DeviceBreakdown.fit(input,24)!!.entries.size)
+        assertEquals(1,DeviceBreakdown.fit(input,1)!!.entries.size)
+    }
 }

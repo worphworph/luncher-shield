@@ -33,4 +33,9 @@ class ProcessManagementTest {
         assertTrue(state("android",ordinary=false).visible)
         assertFalse(state("android",ordinary=false).eligible)
     }
+    @Test fun actionableFirstRetainsChosenSortWithinBothGroupsAndFreshApproval() {
+        val sorted=listOf("system","appB","bridge","appA")
+        assertEquals(listOf("appB","appA","system","bridge"),ProcessManagement.actionableFirst(sorted) { it.startsWith("app") })
+        assertEquals(setOf("appB"),ProcessManagement.eligibleSelection(setOf("appA","appB"),setOf("appB","newApp")))
+    }
 }
