@@ -51,6 +51,7 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
     private val panel: ScrollFrame
     private var roles: ColorRoles? = null
     private var corners: Corners? = null
+    private var popup: com.luncher.launcher.ui.PopupAppearance.Values? = null
 
     /** The menu's corners and its entries', in px, as [style] last set them. */
     private var corner = 0f
@@ -79,11 +80,13 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
      * [menuCorner]), its entries' concentric with them ([entryCorner]). Made anew only when either changes.
      */
     fun style(roles: ColorRoles, corners: Corners) {
-        if (roles == this.roles && corners == this.corners) return
+        val next = com.luncher.launcher.ui.PopupAppearance.read(context)
+        if (roles == this.roles && corners == this.corners && popup == next) return
+        popup = next
         this.roles = roles
         this.corners = corners
         val resources = context.resources
-        corner = menuCorner(corners, resources.getDimension(UiR.dimen.corner_panel), resources.displayMetrics.density)
+        corner = next.corner(context)
         val density = resources.displayMetrics.density
         entryCorner = entryCorner(corner, resources.getDimension(R.dimen.home_menu_padding), resources.getDimension(R.dimen.home_menu_entry_corner_least), density)
         for (i in 0 until entries.childCount) (entries.getChildAt(i) as ListEntry).corner = entryCorner

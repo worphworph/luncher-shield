@@ -185,7 +185,7 @@ class TileWallpaperActivity : Activity() {
             addView(preview, LinearLayout.LayoutParams(-1, (160 * density).toInt()))
             addView(slider, LinearLayout.LayoutParams(-1, -2))
         }
-        val dialog = AlertDialog.Builder(this).setTitle(picture.name).setView(content)
+        val dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(picture.name).setView(content)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ -> save(id, slider.value) }.create()
         dimDialog = dialog
@@ -217,7 +217,7 @@ class TileWallpaperActivity : Activity() {
             is Entry.Folder -> {
                 requests.values.forEach { it.stop() }
                 requests.clear()
-                working = AlertDialog.Builder(this).setMessage(R.string.settings_pictures_adding)
+                working = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setMessage(R.string.settings_pictures_adding)
                     .setNegativeButton(android.R.string.cancel) { _, _ ->
                         importing?.cancel()
                         importing = null
@@ -233,7 +233,7 @@ class TileWallpaperActivity : Activity() {
                         is ImportResult.AlreadyThere -> editDim(result.picture.id)
                         is ImportResult.SameFile -> editDim(result.picture.id)
                         else -> {
-                            AlertDialog.Builder(this).setTitle(notAddedTitle(result))
+                            com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(notAddedTitle(result))
                                 .setMessage(whyNotAdded(result)).setPositiveButton(android.R.string.ok, null).show()
                             rows.notifyDataSetChanged()
                         }

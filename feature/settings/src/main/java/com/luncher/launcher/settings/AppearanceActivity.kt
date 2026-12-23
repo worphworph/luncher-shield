@@ -103,6 +103,13 @@ class AppearanceActivity : Activity() {
                 custom.setOnClickListener { chooseCustomAccent() }
                 options.addView(custom)
                 groupViews += custom
+                val menus = layoutInflater.inflate(R.layout.settings_appearance_group, options, false)
+                menus.findViewById<TextView>(R.id.settings_group_title).setText(R.string.settings_menu_appearance)
+                menus.findViewById<ImageView>(R.id.settings_group_icon).setImageResource(UiR.drawable.icon_palette)
+                menus.findViewById<ImageView>(R.id.settings_group_arrow).setImageResource(UiR.drawable.icon_chevron)
+                menus.setOnClickListener { FolderPopupStyle.edit(this) }
+                options.addView(menus)
+                groupViews += menus
             }
             groups += Group(header, group.topic, groupViews)
         }
@@ -184,12 +191,12 @@ class AppearanceActivity : Activity() {
             getString(R.string.settings_header_logo_size, bar.logoWidthDp),
             getString(R.string.settings_header_logo_position, bar.logoSide.name.lowercase().replaceFirstChar { it.uppercase() }))
         dialog?.dismiss()
-        dialog = AlertDialog.Builder(this).setTitle(R.string.settings_header_logo).setItems(options) { _, index ->
+        dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_header_logo).setItems(options) { _, index ->
             when (index) {
                 0 -> startActivity(TileWallpaperActivity.logoIntent(this))
                 1 -> {
                     val sizes = (32..480 step 16).toList()
-                    dialog = AlertDialog.Builder(this).setTitle(R.string.settings_header_logo_width_title)
+                    dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_header_logo_width_title)
                         .setSingleChoiceItems(sizes.map { "$it dp" }.toTypedArray(), sizes.indexOf(bar.logoWidthDp)) { d, which ->
                             change(settings.read().let { it.copy(topBar = it.topBar.copy(logoWidthDp = sizes[which])) })
                             d.dismiss()
@@ -197,7 +204,7 @@ class AppearanceActivity : Activity() {
                 }
                 2 -> {
                     val positions = com.luncher.domain.appearance.Side.entries
-                    dialog = AlertDialog.Builder(this).setTitle(R.string.settings_header_logo)
+                    dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_header_logo)
                         .setSingleChoiceItems(arrayOf("Left", "Center", "Right"), positions.indexOf(bar.logoSide)) { d, which ->
                             change(settings.read().let { it.copy(topBar = it.topBar.copy(logoSide = positions[which])) })
                             d.dismiss()
@@ -248,7 +255,7 @@ class AppearanceActivity : Activity() {
         }
         redraw()
         dialog?.dismiss()
-        dialog = AlertDialog.Builder(this).setTitle(R.string.settings_custom_accent).setView(panel)
+        dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_custom_accent).setView(panel)
             .setNegativeButton(android.R.string.cancel, null)
             .setNeutralButton(R.string.settings_accent_preset) { _, _ ->
                 change(appearance.copy(theme = appearance.theme.copy(customAccent = null)))

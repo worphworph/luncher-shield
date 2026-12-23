@@ -6,9 +6,9 @@ import org.junit.Test
 class SettingsMenuTest {
 
     @Test
-    fun `lists Luncher's own settings, then the system settings`() {
+    fun `lists system settings first, then Luncher's own`() {
         assertEquals(
-            listOf(SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Notifications, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.SystemSettings),
+            listOf(SettingsEntry.SystemSettings, SettingsEntry.Appearance, SettingsEntry.HideApps, SettingsEntry.Folders, SettingsEntry.Layouts, SettingsEntry.OptimizeWallpapers, SettingsEntry.Vpn),
             settingsMenu(),
         )
     }

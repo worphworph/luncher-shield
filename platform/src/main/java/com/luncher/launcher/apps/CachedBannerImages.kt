@@ -76,6 +76,7 @@ class CachedBannerImages(
             Banner.AppBanner -> KIND_BANNER
             Banner.AppIcon -> KIND_ICON
             Banner.IconOnly -> KIND_ICON_ONLY
+            is Banner.OtherIcon -> return images.render(app, banner, width, height)
         }
         val drawing = Drawing(width, height, kind, app.installed.updated, luncherUpdated, app.name)
         val file = fileOf(app.launchable)

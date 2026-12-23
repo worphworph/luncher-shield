@@ -375,7 +375,7 @@ class HomeActivity : Activity() {
         when (action) {
             AppAction.Move -> {
                 groupDialog?.dismiss()
-                groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_move_size_title)
+                groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.home_move_size_title)
                     .setItems(arrayOf(getString(R.string.home_move_fit), getString(R.string.home_move_keep))) { _, which ->
                         val latest = this.arranged ?: return@setItems
                         val currentTile = (0 until tiles.childCount).map { tiles.getChildAt(it) as AppTileView }
@@ -536,7 +536,7 @@ class HomeActivity : Activity() {
             getString(R.string.home_placement_center_section, if (placement.centerSection) sectionAlignmentLabel(placement.sectionAlignment) else getString(R.string.home_row_name_off)),
         )
         groupDialog?.dismiss()
-        groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_menu_placement)
+        groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.home_menu_placement)
             .setItems(labels) { _, which ->
                 when (which) {
                     0 -> {
@@ -584,7 +584,7 @@ class HomeActivity : Activity() {
                         val latest = arranged ?: return@setItems
                         val currentApp = latest.shown.firstOrNull { it.launchable == app.launchable } ?: return@setItems
                         if (currentApp.customization.placement != null) {
-                            groupDialog = AlertDialog.Builder(this).setMessage(R.string.home_placement_uniform_confirm)
+                            groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setMessage(R.string.home_placement_uniform_confirm)
                                 .setNegativeButton(android.R.string.cancel, null)
                                 .setPositiveButton(android.R.string.ok) { _, _ ->
                                     val updated = arranged ?: return@setPositiveButton
@@ -606,7 +606,7 @@ class HomeActivity : Activity() {
 
     private fun chooseSection(app: HomeApp, placement: TilePlacement) {
         val values = listOf(null, VerticalAlignment.TOP, VerticalAlignment.CENTER, VerticalAlignment.BOTTOM)
-        groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_center_section_title)
+        groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.home_center_section_title)
             .setSingleChoiceItems(values.map { if (it == null) getString(R.string.home_row_name_off) else sectionAlignmentLabel(it) }.toTypedArray(), if (placement.centerSection) values.indexOf(placement.sectionAlignment) else 0) { dialog, index ->
                 dialog.dismiss()
                 val alignment = values[index]
@@ -631,7 +631,7 @@ class HomeActivity : Activity() {
 
     private fun chooseRowNames(app: HomeApp, placement: TilePlacement) {
         val options = listOf(null, AppName.WHEN_FOCUSED, AppName.ALWAYS, AppName.OFF)
-        groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_row_name_title)
+        groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.home_row_name_title)
             .setSingleChoiceItems(options.map(::rowNameLabel).toTypedArray(), options.indexOf(placement.rowAppName)) { dialog, index ->
                 dialog.dismiss()
                 if (app.customization.placement != null) savePlacement(app, placement.copy(rowAppName = options[index]), wholeRow = true)
@@ -653,7 +653,7 @@ class HomeActivity : Activity() {
 
     private fun choosePlacement(title: Int, values: List<Int>, selected: Int, save: (Int) -> Unit) {
         val options = (values + selected).distinct().sorted()
-        groupDialog = AlertDialog.Builder(this).setTitle(title)
+        groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(title)
             .setSingleChoiceItems(options.map(Int::toString).toTypedArray(), options.indexOf(selected)) { dialog, which ->
                 dialog.dismiss()
                 save(options[which])
@@ -719,25 +719,20 @@ class HomeActivity : Activity() {
             setShadowLayer(density, 0f, density, if (style.foreground == Color.WHITE) Color.BLACK else Color.WHITE)
         }
         groupDialog?.dismiss()
-        groupDialog = AlertDialog.Builder(this)
+        groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
             .setCustomTitle(title)
             .setAdapter(adapter) { _, which -> open(choices[which]) }
             .setNegativeButton(R.string.home_rename_cancel, null)
             .create().also { dialog ->
                 dialog.show()
-                dialog.window?.setBackgroundDrawable(GradientDrawable().apply {
-                    setColor(style.background)
-                    cornerRadius = dp(16).toFloat()
-                })
-                dialog.listView.setBackgroundColor(Color.TRANSPARENT)
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(style.foreground)
+                com.luncher.launcher.ui.PopupAppearance.applyFonts(dialog.window!!.decorView, style)
             }
     }
 
     private fun deleteFolder(app: HomeApp) {
         if (!app.launchable.isFolder) return
         groupDialog?.dismiss()
-        groupDialog = AlertDialog.Builder(this).setTitle(R.string.home_delete_folder)
+        groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.home_delete_folder)
             .setMessage(R.string.home_delete_folder_confirm)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -757,7 +752,7 @@ class HomeActivity : Activity() {
         val members = app.customization.groupMembers
         val selected = BooleanArray(choices.size) { choices[it].launchable in members }
         groupDialog?.dismiss()
-        groupDialog = AlertDialog.Builder(this)
+        groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
             .setTitle(R.string.home_menu_group)
             .setMultiChoiceItems(choices.map { it.installed.label }.toTypedArray(), selected) { _, which, checked -> selected[which] = checked }
             .setNegativeButton(R.string.home_rename_cancel, null)
@@ -798,7 +793,7 @@ class HomeActivity : Activity() {
         val active = HomeNotifications.read()
         if (active.isEmpty()) return
         notificationsDialog?.dismiss()
-        notificationsDialog = AlertDialog.Builder(this)
+        notificationsDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
             .setTitle(R.string.home_notifications)
             .setItems(active.map { listOf(it.app, it.title).filter(String::isNotBlank).joinToString(" — ") }.toTypedArray()) { _, index ->
                 showNotification(active[index].key)
@@ -809,7 +804,7 @@ class HomeActivity : Activity() {
 
     private fun showNotification(key: String) {
         val item = HomeNotifications.read().firstOrNull { it.key == key } ?: return
-        val builder = AlertDialog.Builder(this)
+        val builder = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
             .setTitle(item.app)
             .setMessage(listOf(item.title, item.text).filter(String::isNotBlank).joinToString("\n\n"))
             .setNegativeButton(R.string.home_notification_back) { _, _ -> showNotifications() }

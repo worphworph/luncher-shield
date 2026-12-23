@@ -18,6 +18,7 @@ sealed interface Banner {
 
     /** Explicit icon-only tile, without a card or baked-in name. */
     data object IconOnly : Own
+    data class OtherIcon(val packageName: String) : Own
 
     /**
      * The [picture] of the library the user chose for the tile, put into it as [framing] says, the
@@ -35,9 +36,12 @@ sealed interface Banner {
 fun bannerFor(app: HomeApp): Banner {
     val own = ownBanner(app)
     val image = app.customization.image ?: return own
-    val picture = image.picture ?: return if (image.useAppIcon) Banner.IconOnly else own
+    val picture = image.picture ?: return if (image.useAppIcon) image.iconBanner() else own
     return Banner.Picture(picture, image.framing, image.look, own)
 }
 
 /** [app]'s own image: its banner when it has one, otherwise its icon and name. */
 fun ownBanner(app: HomeApp): Banner.Own = if (app.installed.hasBanner) Banner.AppBanner else Banner.AppIcon
+
+fun TileImage.iconBanner(): Banner.Own = iconPackage?.let { Banner.OtherIcon(it) } ?: Banner.IconOnly
+fun Banner.Own.isIconOnly(): Boolean = this == Banner.IconOnly || this is Banner.OtherIcon

@@ -16,13 +16,13 @@ internal fun Activity.showOriginalsBackup() {
         append(if (destination == null) getString(R.string.settings_originals_backup_off) else
             getString(R.string.settings_originals_backup_folder, destination))
     }
-    val dialog = AlertDialog.Builder(this).setTitle(R.string.settings_originals_backup)
+    val dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_originals_backup)
         .setMessage(message)
         .setPositiveButton(R.string.settings_originals_backup_choose) { _, _ -> chooseOriginalsFolder() }
         .setNegativeButton(android.R.string.cancel, null)
     if (destination != null) {
         dialog.setNeutralButton(R.string.settings_originals_backup_disable) { _, _ ->
-            AlertDialog.Builder(this).setMessage(R.string.settings_originals_backup_disable_confirm)
+            com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setMessage(R.string.settings_originals_backup_disable_confirm)
                 .setPositiveButton(R.string.settings_originals_backup_disable) { _, _ ->
                     source.deselect()
                     showOriginalsBackup()
@@ -40,7 +40,7 @@ private fun Activity.chooseOriginalsFolder() {
                 Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION)
         }, ORIGINALS_BACKUP_REQUEST)
     } catch (_: ActivityNotFoundException) {
-        AlertDialog.Builder(this).setMessage(R.string.settings_originals_backup_picker_missing)
+        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setMessage(R.string.settings_originals_backup_picker_missing)
             .setPositiveButton(android.R.string.ok, null).show()
     }
 }

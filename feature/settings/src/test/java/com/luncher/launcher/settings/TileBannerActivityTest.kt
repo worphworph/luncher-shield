@@ -847,6 +847,9 @@ class TileBannerActivityTest {
         graph(beach, onTiles = mapOf(movies.launchable to image(beach)))
         val activity = start().get()
         activity.ok("App icon")
+        val chooser = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        val icons = chooser.listView
+        icons.performItemClick(icons.getChildAt(0) ?: android.view.View(activity), 0, icons.adapter.getItemId(0))
         assertTrue("App icon ✓" in activity.list())
         activity.save()
         assertEquals(TileImage(null, useAppIcon = true), stored)

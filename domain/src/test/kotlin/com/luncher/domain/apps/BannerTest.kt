@@ -58,6 +58,13 @@ class BannerTest {
     }
 
     @Test
+    fun `icon from another package does not replace the launched app`() {
+        val app = HomeApp(app("movies", hasBanner = true), AppCustomization(image =
+            TileImage(null, useAppIcon = true, iconPackage = "other.app", iconCorner = 50)))
+        assertEquals(Banner.OtherIcon("other.app"), bannerFor(app))
+    }
+
+    @Test
     fun `explicit app icon overrides an existing TV banner`() {
         val app = HomeApp(app("movies", hasBanner = true), AppCustomization(image = TileImage(null, useAppIcon = true)))
         assertEquals(Banner.IconOnly, bannerFor(app))

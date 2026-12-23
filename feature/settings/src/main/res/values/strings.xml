@@ -459,6 +459,8 @@
     <string name="settings_optimize_not_cached">Not cached for this quality</string>
     <string name="settings_optimize_original">Original: %1$s</string>
     <string name="settings_optimize_copy">Copy: %1$s</string>
+    <string name="settings_graphics_wallpapers">Wallpapers</string>
+    <string name="settings_graphics_banners">Tile banners</string>
     <string name="settings_graphics_optimization">Graphics optimization</string>
     <string name="settings_wallpaper_quality">Wallpaper quality: %1$s</string>
     <string name="settings_rebuild_wallpapers">Rebuild all assigned wallpapers</string>
@@ -496,6 +498,17 @@
     <string name="settings_clock_weight_bold">Bold</string>
     <string name="settings_folders">Folders</string>
     <string name="settings_create_folder">Create folder tile</string>
+    <string name="settings_menu_appearance">Menus and app lists</string>
+    <string name="settings_menu_preview">Menu preview</string>
+    <string name="settings_choose_icon">Choose app icon</string>
+    <string name="settings_icon_original">Original app icon</string>
+    <string name="settings_icons_system">System apps</string>
+    <string name="settings_icons_installed">Installed apps</string>
+    <string name="settings_icon_corner">Icon corner radius</string>
+    <string name="settings_icon_corner_percent">Icon corner radius: %1$d%%</string>
+    <string name="settings_menu_corner">Corner radius</string>
+    <string name="settings_menu_font">Menu font</string>
+    <string name="settings_menu_weight">Menu font weight</string>
     <string name="settings_folder_popup">App list appearance</string>
     <string name="settings_folder_preview">App list preview</string>
     <string name="settings_folder_opacity">Background opacity</string>

@@ -69,8 +69,10 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
         }
         val component = ComponentName(app.launchable.packageName, app.launchable.activityName)
         val drawn = when (banner) {
-            Banner.IconOnly -> {
-                val icon = load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon
+            Banner.IconOnly, is Banner.OtherIcon -> {
+                val icon = if (banner is Banner.OtherIcon) load { packageManager.getApplicationIcon(banner.packageName) }
+                    ?: load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon
+                else load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon
                 val bounds = iconOnlyBounds(width, height, icon.intrinsicWidth, icon.intrinsicHeight)
                 draw(icon, canvas, bounds.left, bounds.top, bounds.right, bounds.bottom)
                 return bitmap

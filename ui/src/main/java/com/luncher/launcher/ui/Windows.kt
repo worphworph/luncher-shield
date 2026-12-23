@@ -11,8 +11,10 @@ import com.luncher.domain.appearance.ColorRoles
  * tiles'), which its shadow follows; and everything in it styled ([styleAll]).
  */
 fun Window.stylePanel(roles: ColorRoles, corner: Float = context.resources.getDimension(R.dimen.corner_panel)) {
-    setBackgroundDrawable(roundRect(roles.surface, corner))
-    decorView.styleAll(roles)
+    val popup = PopupAppearance.read(context)
+    setBackgroundDrawable(roundRect(popup.background, popup.corner(context)))
+    decorView.styleAll(popup.roles(roles))
+    PopupAppearance.applyFonts(decorView, popup)
 }
 
 /**
@@ -22,8 +24,10 @@ fun Window.stylePanel(roles: ColorRoles, corner: Float = context.resources.getDi
  * the dim to Android, which doesn't fade it with the window ([ScreenDim]).
  */
 fun View.stylePanel(roles: ColorRoles) {
-    background = roundRect(roles.surface, context.resources.getDimension(R.dimen.corner_panel))
-    styleAll(roles)
+    val popup = PopupAppearance.read(context)
+    background = roundRect(popup.background, popup.corner(context))
+    styleAll(popup.roles(roles))
+    PopupAppearance.applyFonts(this, popup)
 }
 
 /** No wider than the screen leaves beside a dialog's margins, on a small or low-density one. */

@@ -49,6 +49,18 @@ class TilePainterTest {
         }
 
     @Test
+    fun `icon frame follows the icon rather than its wide tile`() {
+        val parts = painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE), iconCorner = 0)
+        assertEquals(RectF(120f, 60f, 180f, 110f), parts.iconBounds)
+        val focused = drawn(parts, 1f)
+        assertEquals(0, Color.alpha(focused.getPixel(5, 85)))
+        assertEquals(Color.RED, focused.getPixel(150, 85))
+        val rounded = painter.parts(logo, seeThrough = true, look = TileLook(TileBackdrop.NONE), iconCorner = 50)
+        assertEquals(25f, rounded.iconRadius, 0.01f)
+        assertEquals(0, Color.alpha(drawn(rounded, 0f).getPixel(120, 60)))
+    }
+
+    @Test
     fun `reduced size banner fills the whole display tile without changing transparency`() {
         val mini = Bitmap.createBitmap(150,85,Bitmap.Config.ARGB_8888)
         for (x in 60 until 90) for (y in 30 until 55) mini.setPixel(x,y,Color.RED)

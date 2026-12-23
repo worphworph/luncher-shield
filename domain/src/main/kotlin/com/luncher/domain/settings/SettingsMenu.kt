@@ -1,5 +1,5 @@
 package com.luncher.domain.settings
 
-/** The settings Luncher offers, in the order the panel lists them: Luncher's own first, then the device's. */
+/** The settings Luncher offers, in the order the panel lists them: the device settings first, then Luncher's own. */
 fun settingsMenu(): List<SettingsEntry> =
-    listOf(SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Notifications, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.SystemSettings)
+    listOf(SettingsEntry.SystemSettings, SettingsEntry.Appearance, SettingsEntry.HideApps, SettingsEntry.Folders, SettingsEntry.Layouts, SettingsEntry.OptimizeWallpapers, SettingsEntry.Vpn)

@@ -43,8 +43,8 @@ class SettingsActivityTest {
     }
 
     @Test
-    fun `lists hiding apps, the appearance and the pictures, then the system settings`() {
-        assertEquals(listOf("Hide apps", "Appearance", "System settings"), start().titles().map { it.text.toString() })
+    fun `lists the system settings first`() {
+        assertEquals(listOf("System settings", "Appearance", "Hide apps", "Create folder tile", "Layouts", "Graphics optimization", "VPN shortcut"), start().titles().map { it.text.toString() })
     }
 
     @Test
@@ -52,7 +52,7 @@ class SettingsActivityTest {
         val entries = start().entries()
 
         val gaps = entries.zipWithNext { above, below -> below.top - above.bottom }
-        assertEquals(listOf(0, 0), gaps)
+        assertEquals(List(entries.size - 1) { 0 }, gaps)
     }
 
     @Test
@@ -69,7 +69,7 @@ class SettingsActivityTest {
         controller.configurationChange().visible()   // Robolectric shows the new window only when told
 
         val activity = controller.get()
-        assertEquals(listOf("Hide apps", "Appearance", "System settings"), activity.titles().map { it.text.toString() })
+        assertEquals(listOf("System settings", "Appearance", "Hide apps", "Create folder tile", "Layouts", "Graphics optimization", "VPN shortcut"), activity.titles().map { it.text.toString() })
         assertTrue(activity.entries().first().isFocused)
     }
 
@@ -77,6 +77,7 @@ class SettingsActivityTest {
     fun `OK on Hide apps opens the list of apps`() {
         val activity = start()
 
+        activity.entries()[2].requestFocus()
         activity.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         assertEquals(HideAppsActivity::class.java.name, shadowOf(activity).nextStartedActivity.component?.className)
@@ -89,6 +90,7 @@ class SettingsActivityTest {
         val panel = start()
         val hideApps = Robolectric.buildActivity(HideAppsActivity::class.java).setup().get()
 
+        panel.entries()[2].requestFocus()
         panel.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         assertEquals(1f, panel.window.attributes.alpha)
@@ -118,7 +120,7 @@ class SettingsActivityTest {
     fun `OK on the system settings opens them in a task of their own`() {
         val activity = start()
 
-        activity.entries()[2].requestFocus()
+        activity.entries()[0].requestFocus()
         activity.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         val intent = shadowOf(activity).nextStartedActivity
@@ -132,7 +134,7 @@ class SettingsActivityTest {
         // Nothing handles ACTION_SETTINGS here, so starting it now throws, as on such a device.
         shadowOf(activity.application).checkActivities(true)
 
-        activity.entries()[2].requestFocus()
+        activity.entries()[0].requestFocus()
         activity.press(KeyEvent.KEYCODE_DPAD_CENTER)
 
         assertNull(shadowOf(activity).nextStartedActivity)
@@ -147,7 +149,7 @@ class SettingsActivityTest {
         val titles = start().titles()
         val entry = titles.first().layout
 
-        assertEquals("Hide apps", titles.first().text.toString())
+        assertEquals("System settings", titles.first().text.toString())
         assertEquals(entry.width.toFloat(), entry.getLineRight(0))
     }
 

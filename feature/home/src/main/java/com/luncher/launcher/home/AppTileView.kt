@@ -14,6 +14,7 @@ import android.view.View
 import com.luncher.domain.appearance.AppName
 import com.luncher.domain.apps.AppImages
 import com.luncher.domain.apps.Banner
+import com.luncher.domain.apps.isIconOnly
 import com.luncher.domain.apps.HomeApp
 import com.luncher.domain.apps.PreparedTileImages
 import com.luncher.domain.apps.bannerFor
@@ -250,8 +251,8 @@ internal class AppTileView(
         parts = when {
             w <= 0 || h <= 0 -> null
             prepared != null -> paints.painter.parts(prepared.image, prepared.seeThrough, prepared.shape, picture!!.look, w, h, app.customization.image?.dim ?: 0)
-            own == Banner.IconOnly -> paints.painter.parts(images.render(app, own, w, h), seeThrough = true,
-                look = com.luncher.domain.apps.TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE), dim = app.customization.image?.dim ?: 0)
+            own.isIconOnly() -> paints.painter.parts(images.render(app, own, w, h), seeThrough = true,
+                look = com.luncher.domain.apps.TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE), dim = app.customization.image?.dim ?: 0, iconCorner = app.customization.image?.iconCorner ?: 16)
             else -> paints.painter.parts(images.render(app, own, w, h), dim = app.customization.image?.dim ?: 0)
         }
     }

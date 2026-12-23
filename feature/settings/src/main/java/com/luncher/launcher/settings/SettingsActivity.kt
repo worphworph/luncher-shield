@@ -27,6 +27,7 @@ import android.widget.Toast
 import com.luncher.domain.settings.SettingsEntry
 import com.luncher.domain.settings.settingsMenu
 import com.luncher.launcher.ui.stylePanel
+import com.luncher.domain.appearance.ColorRoles
 import com.luncher.launcher.ui.R as UiR
 
 /**
@@ -46,7 +47,7 @@ class SettingsActivity : Activity() {
     private var bannerListener: (() -> Unit)? = null
     private lateinit var panel: View
     private lateinit var entries: LinearLayout
-    private val theme by lazy { ScreenTheme(graph.appearanceSettings) { panel.stylePanel(it) } }
+    private val theme by lazy { ScreenTheme(graph.appearanceSettings) { styleMenu(it) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -55,7 +56,7 @@ class SettingsActivity : Activity() {
         placeAsSheet(panel, graph.appearanceSettings.read().topBar)
         entries = findViewById(R.id.settings_entries)
         show(settingsMenu())
-        panel.stylePanel(theme.roles)
+        styleMenu(theme.roles)
         entries.getChildAt(0)?.requestFocus()
     }
 
@@ -74,6 +75,13 @@ class SettingsActivity : Activity() {
         theme.stop()
     }
 
+    private fun styleMenu(roles: ColorRoles) = panel.stylePanel(roles)
+
+    override fun onResume() {
+        super.onResume()
+        if (::panel.isInitialized) styleMenu(theme.roles)
+    }
+
     private fun show(menu: List<SettingsEntry>) {
         for (entry in menu) {
             val view = layoutInflater.inflate(R.layout.settings_entry, entries, false)
@@ -89,9 +97,8 @@ class SettingsActivity : Activity() {
         SettingsEntry.HideApps -> R.string.settings_hide_apps
         SettingsEntry.Appearance -> R.string.settings_appearance
         SettingsEntry.Vpn -> R.string.settings_vpn
-        SettingsEntry.Notifications -> R.string.settings_notifications
         SettingsEntry.Layouts -> R.string.settings_layouts
-        SettingsEntry.Folders -> R.string.settings_folders
+        SettingsEntry.Folders -> R.string.settings_create_folder
         SettingsEntry.OptimizeWallpapers -> R.string.settings_graphics_optimization
         SettingsEntry.SystemSettings -> R.string.settings_system
     }
@@ -100,7 +107,6 @@ class SettingsActivity : Activity() {
         SettingsEntry.HideApps -> UiR.drawable.icon_eye_off
         SettingsEntry.Appearance -> UiR.drawable.icon_palette
         SettingsEntry.Vpn -> UiR.drawable.icon_tv
-        SettingsEntry.Notifications -> UiR.drawable.icon_tv
         SettingsEntry.Layouts -> UiR.drawable.icon_folder
         SettingsEntry.Folders -> UiR.drawable.icon_folder
         SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_image
@@ -110,25 +116,13 @@ class SettingsActivity : Activity() {
     /** At the entry's end: a screen of Luncher's, or another app. */
     private fun end(entry: SettingsEntry): Int = when (entry) {
         SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_chevron
-        SettingsEntry.SystemSettings, SettingsEntry.Notifications -> UiR.drawable.icon_open
+        SettingsEntry.SystemSettings -> UiR.drawable.icon_open
     }
 
     private fun open(entry: SettingsEntry) = when (entry) {
         SettingsEntry.HideApps -> openOwnPanel(Intent(this, HideAppsActivity::class.java))
         SettingsEntry.Appearance -> openOwnPanel(Intent(this, AppearanceActivity::class.java))
         SettingsEntry.Vpn -> chooseVpn()
-        SettingsEntry.Notifications -> {
-            try {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-            } catch (e: ActivityNotFoundException) {
-                val enabled = if (android.os.Build.VERSION.SDK_INT >= 27) {
-                    getSystemService(android.app.NotificationManager::class.java)?.isNotificationListenerAccessGranted(
-                        android.content.ComponentName(packageName, "com.luncher.launcher.home.HomeNotificationListener")
-                    ) == true
-                } else false
-                Toast.makeText(this, if (enabled) R.string.settings_notifications_enabled else R.string.settings_notifications_unavailable, Toast.LENGTH_LONG).show()
-            }
-        }
         SettingsEntry.Layouts -> showLayouts()
         SettingsEntry.Folders -> showFolders()
         SettingsEntry.OptimizeWallpapers -> graphicsOptimization()
@@ -150,33 +144,49 @@ class SettingsActivity : Activity() {
 
     private fun graphicsOptimization() {
         optimizeDialog?.dismiss()
+        optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+            .setTitle(R.string.settings_graphics_optimization)
+            .setItems(arrayOf(getString(R.string.settings_graphics_wallpapers),
+                getString(R.string.settings_graphics_banners), getString(R.string.settings_originals_backup))) { _, choice ->
+                optimizeDialog = null
+                when (choice) {
+                    0 -> graphicsGroup(false)
+                    1 -> graphicsGroup(true)
+                    2 -> showOriginalsBackup()
+                }
+            }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun graphicsGroup(banners: Boolean) {
+        optimizeDialog?.dismiss()
         val appearance = graph.appearanceSettings.read()
-        val actions = arrayOf(
-            getString(R.string.settings_wallpaper_quality, qualityLabel(appearance.wallpaperQuality)),
-            getString(R.string.settings_rebuild_wallpapers),
-            getString(R.string.settings_wallpaper_details),
-            getString(R.string.settings_optimize_clear_all),
+        val actions = if (banners) arrayOf(
             getString(R.string.settings_banner_quality, bannerLabel(appearance.bannerQuality)),
-            getString(R.string.settings_rebuild_banners),
-            getString(R.string.settings_banner_details),
-            getString(R.string.settings_clear_banners),
-            getString(R.string.settings_originals_backup)
+            getString(R.string.settings_rebuild_banners), getString(R.string.settings_banner_details),
+            getString(R.string.settings_clear_banners)
+        ) else arrayOf(
+            getString(R.string.settings_wallpaper_quality, qualityLabel(appearance.wallpaperQuality)),
+            getString(R.string.settings_rebuild_wallpapers), getString(R.string.settings_wallpaper_details),
+            getString(R.string.settings_optimize_clear_all)
         )
-        optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_graphics_optimization)
+        optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+            .setTitle(if (banners) R.string.settings_graphics_banners else R.string.settings_graphics_wallpapers)
             .setItems(actions) { _, index ->
                 optimizeDialog = null
-                when (index) {
+                if (banners) when (index) {
+                    0 -> chooseBannerQuality()
+                    1 -> rebuildBanners(appearance.bannerQuality)
+                    2 -> bannerDetails()
+                    3 -> clearBanners()
+                    else -> Unit
+                } else when (index) {
                     0 -> chooseWallpaperQuality()
                     1 -> prepareWallpapers(appearance.wallpaperQuality, assignedWallpapers(), clearAll = true)
                     2 -> optimizeWallpapers()
                     3 -> clearWallpaperCopies(null)
-                    4 -> chooseBannerQuality()
-                    5 -> rebuildBanners(appearance.bannerQuality)
-                    6 -> bannerDetails()
-                    7 -> clearBanners()
-                    8 -> showOriginalsBackup()
+                    else -> Unit
                 }
-            }.setNegativeButton(android.R.string.cancel, null).show()
+            }.setNegativeButton(android.R.string.cancel) { _, _ -> graphicsOptimization() }.show()
     }
 
     private fun bannerDrawings(quality: BannerQuality): Map<com.luncher.domain.apps.LaunchableApp, com.luncher.domain.apps.TileDrawing> {
@@ -187,7 +197,7 @@ class SettingsActivity : Activity() {
 
     private fun chooseBannerQuality() {
         val options = BannerQuality.entries
-        optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_banner_details)
+        optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_banner_details)
             .setSingleChoiceItems(options.map(::bannerLabel).toTypedArray(), options.indexOf(graph.appearanceSettings.read().bannerQuality)) { dialog, index ->
                 dialog.dismiss()
                 rebuildBanners(options[index])
@@ -195,7 +205,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun rebuildBanners(quality: BannerQuality) {
-        val progress = AlertDialog.Builder(this).setTitle(R.string.settings_banner_details)
+        val progress = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_banner_details)
             .setMessage(R.string.settings_rebuild_banners).setCancelable(false).show()
         optimizeDialog = progress
         graph.preparedTileImages.clearPrepared {
@@ -228,7 +238,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun clearBanners() {
-        optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_clear_banners)
+        optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_clear_banners)
             .setMessage(R.string.settings_optimize_clear_confirm)
             .setNegativeButton(android.R.string.cancel) { _, _ -> graphicsOptimization() }
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -249,7 +259,7 @@ class SettingsActivity : Activity() {
             else getString(R.string.settings_optimize_not_cached)
         }
         val labels = drawings.map { entry -> "${names[entry.key] ?: entry.key.packageName} · ${status(entry)}" }
-        optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_banner_details).setItems(labels.toTypedArray()) { _, index ->
+        optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_banner_details).setItems(labels.toTypedArray()) { _, index ->
             val entry = drawings[index]
             val d = entry.value
             val picture = pics[d.picture]
@@ -258,7 +268,7 @@ class SettingsActivity : Activity() {
                 getString(R.string.settings_optimize_copy, status(entry)),
                 getString(R.string.settings_bitmap_ram, formatMiB(d.renderSize.width.toLong() * d.renderSize.height * 4))
             ).joinToString("\n\n")
-            optimizeDialog = AlertDialog.Builder(this).setTitle(names[entry.key] ?: entry.key.packageName).setMessage(message)
+            optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(names[entry.key] ?: entry.key.packageName).setMessage(message)
                 .setPositiveButton(android.R.string.ok) { _, _ -> bannerDetails() }.show()
         }.setNegativeButton(android.R.string.cancel) { _, _ -> graphicsOptimization() }.show()
     }
@@ -276,7 +286,7 @@ class SettingsActivity : Activity() {
             listOfNotNull(appearance.background.picture)
         val pictures = graph.pictures.read().sortedWith(compareByDescending<com.luncher.domain.pictures.Picture> { it.id in used }.thenBy { it.name.lowercase() })
         optimizeDialog?.dismiss()
-        val waiting = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
+        val waiting = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_optimize_wallpapers)
             .setMessage(R.string.settings_optimize_reading).setNegativeButton(android.R.string.cancel) { _, _ -> optimizing.stop(); optimizeDialog = null }.show()
         optimizeDialog = waiting
         optimizing.load({ stopped ->
@@ -289,7 +299,7 @@ class SettingsActivity : Activity() {
                 val prepared = if (copy == null) getString(R.string.settings_optimize_not_cached) else "${copy.width} × ${copy.height} px"
                 "$name\n${picture.width} × ${picture.height} → $prepared"
             }
-            optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_wallpaper_details)
+            optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_wallpaper_details)
                 .setItems(entries.toTypedArray()) { _, index ->
                     val picture = pictures[index]
                     val copy = copies[index]
@@ -298,7 +308,7 @@ class SettingsActivity : Activity() {
                         getString(R.string.settings_optimize_copy, if (copy == null) getString(R.string.settings_optimize_not_cached) else "${copy.width} × ${copy.height} px, ${formatMiB(copy.bytes)}"),
                         getString(R.string.settings_bitmap_ram, if (copy == null) "—" else formatMiB(copy.width.toLong() * copy.height * 4))
                     ).joinToString("\n\n")
-                    optimizeDialog = AlertDialog.Builder(this).setTitle(picture.name).setMessage(message)
+                    optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(picture.name).setMessage(message)
                         .setNegativeButton(android.R.string.cancel) { _, _ -> optimizeWallpapers() }
                         .setNeutralButton(R.string.settings_optimize_clear_one) { _, _ -> clearWallpaperCopies(picture.id) }
                         .setPositiveButton(R.string.settings_optimize_prepare_one) { _, _ -> prepareWallpapers(quality, listOf(picture)) }.show()
@@ -317,7 +327,7 @@ class SettingsActivity : Activity() {
     private fun chooseWallpaperQuality() {
         val options = listOf(WallpaperQuality.NATIVE, WallpaperQuality.QHD, WallpaperQuality.FULL_HD, WallpaperQuality.HD, WallpaperQuality.SD)
         val current = graph.appearanceSettings.read().wallpaperQuality
-        optimizeDialog = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
+        optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_optimize_wallpapers)
             .setSingleChoiceItems(options.map(::qualityLabel).toTypedArray(), options.indexOf(current)) { dialog, index ->
                 dialog.dismiss()
                 graph.appearanceSettings.write(graph.appearanceSettings.read().copy(wallpaperQuality = options[index]))
@@ -329,7 +339,7 @@ class SettingsActivity : Activity() {
 
     private fun clearWallpaperCopies(picture: com.luncher.domain.pictures.PictureId?) {
         val images = graph.wallpaperOptimizer ?: return
-        optimizeDialog = AlertDialog.Builder(this).setTitle(if (picture == null) R.string.settings_optimize_clear_all else R.string.settings_optimize_clear_one)
+        optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(if (picture == null) R.string.settings_optimize_clear_all else R.string.settings_optimize_clear_one)
             .setMessage(R.string.settings_optimize_clear_confirm)
             .setNegativeButton(android.R.string.cancel) { _, _ -> optimizeWallpapers() }
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -351,7 +361,7 @@ class SettingsActivity : Activity() {
         if (clearAll || pictures.any { it.id == background.picture }) graph.wallpaper.rebuild(background, width, height)
         var index = 0
         var succeeded = 0
-        val dialog = AlertDialog.Builder(this).setTitle(R.string.settings_optimize_wallpapers)
+        val dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_optimize_wallpapers)
             .setMessage(getString(R.string.settings_optimize_progress, 1, pictures.size))
             .setCancelable(false)
             .setNegativeButton(android.R.string.cancel) { _, _ -> optimizing.stop(); optimizeDialog = null; optimizeWallpapers() }.show()
@@ -376,16 +386,11 @@ class SettingsActivity : Activity() {
         if (clearAll) optimizing.load({ stopped -> if (!stopped()) images.clearCopies() }) { next() } else next()
     }
 
-    private fun showFolders() {
-        AlertDialog.Builder(this).setTitle(R.string.settings_folders)
-            .setItems(arrayOf(getString(R.string.settings_create_folder), getString(R.string.settings_folder_popup))) { _, choice ->
-                if (choice == 0) createFolder() else FolderPopupStyle.edit(this)
-            }.setNegativeButton(android.R.string.cancel, null).show()
-    }
+    private fun showFolders() = createFolder()
 
     private fun createFolder() {
         val name = EditText(this).apply { setSingleLine(true); setText(getString(R.string.settings_default_folder)) }
-        AlertDialog.Builder(this).setTitle(R.string.settings_create_folder).setView(name)
+        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_create_folder).setView(name)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val id = com.luncher.domain.apps.LaunchableApp.folder(java.util.UUID.randomUUID().toString())
@@ -399,7 +404,7 @@ class SettingsActivity : Activity() {
         val apps = graph.installedApps.tvApps().filter { it.launchable.packageName != packageName }.sortedBy { it.label.lowercase() }
         val selected = graph.vpnShortcut.read()
         val labels = arrayOf(getString(R.string.settings_vpn_none)) + apps.map { it.label }.toTypedArray()
-        AlertDialog.Builder(this).setTitle(R.string.settings_vpn)
+        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_vpn)
             .setSingleChoiceItems(labels, apps.indexOfFirst { it.launchable == selected } + 1) { dialog, choice ->
                 graph.vpnShortcut.save(if (choice == 0) null else apps[choice - 1].launchable)
                 dialog.dismiss()
@@ -415,7 +420,7 @@ class SettingsActivity : Activity() {
 
     /** Saves a previous copy before restoring/importing; images already in the library are kept. */
     private fun applyLayout(profile: LayoutProfile) {
-        AlertDialog.Builder(this).setTitle(R.string.settings_layout_apply)
+        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_layout_apply)
             .setMessage(R.string.settings_layout_confirm)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -431,7 +436,7 @@ class SettingsActivity : Activity() {
 
     private fun showLayouts() {
         val actions = intArrayOf(R.string.settings_layout_save,R.string.settings_layout_load,R.string.settings_layout_import_scl,R.string.settings_layout_export,R.string.settings_layout_import,R.string.settings_layout_folder)
-        AlertDialog.Builder(this).setTitle(R.string.settings_layouts)
+        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_layouts)
             .setItems(actions.map { getString(it) }.toTypedArray()) { _, choice ->
                 when (choice) {
                     0 -> saveLayout()
@@ -446,13 +451,13 @@ class SettingsActivity : Activity() {
 
     private fun saveLayout() {
         val name = EditText(this).apply { setSingleLine(true); setText("Layout " + (graph.layoutProfiles.names().size + 1)) }
-        AlertDialog.Builder(this).setTitle(R.string.settings_layout_save).setView(name)
+        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_layout_save).setView(name)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val value = name.text.toString().trim().take(100)
                 if (value.isNotBlank()) {
                     if (value in graph.layoutProfiles.names()) {
-                        AlertDialog.Builder(this).setMessage(R.string.settings_layout_overwrite)
+                        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setMessage(R.string.settings_layout_overwrite)
                             .setNegativeButton(android.R.string.cancel, null)
                             .setPositiveButton(android.R.string.ok) { _, _ -> saveNamedLayout(value) }.show()
                     } else saveNamedLayout(value)
@@ -488,7 +493,7 @@ class SettingsActivity : Activity() {
                     Toast.makeText(this, R.string.settings_layout_empty, Toast.LENGTH_SHORT).show()
                     return@runOnUiThread
                 }
-                AlertDialog.Builder(this).setTitle(R.string.settings_layout_load).setItems(labels.toTypedArray()) { _, choice ->
+                com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_layout_load).setItems(labels.toTypedArray()) { _, choice ->
                     if (choice < names.size) {
                         runCatching { graph.layoutProfiles.read(names[choice]) }.onSuccess { it?.let(::applyLayout) }.onFailure { layoutError() }
                     } else {
@@ -505,7 +510,7 @@ class SettingsActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun chooseLayoutFolder() {
-        AlertDialog.Builder(this).setTitle(R.string.settings_layout_folder)
+        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_layout_folder)
             .setMessage(layoutFolder.name() ?: getString(R.string.settings_layout_folder_description))
             .setPositiveButton(R.string.settings_layout_choose_folder) { _, _ ->
                 try {
