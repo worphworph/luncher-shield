@@ -31,7 +31,7 @@ class NameField @JvmOverloads constructor(context: Context, attrs: AttributeSet?
             addState(intArrayOf(android.R.attr.state_focused), roundRect(roles.surfaceHigh, radius, edge, focusedEdge))
             addState(intArrayOf(), roundRect(roles.surfaceHigh, radius, edge, if (refused) roles.error else roles.outlineVariant))
         }
-        setTextColor(roles.onSurface)
+        PopupAppearance.styleInput(this, roles.onSurface)
         highlightColor = withAlpha(roles.primary, SELECTION)
     }
 

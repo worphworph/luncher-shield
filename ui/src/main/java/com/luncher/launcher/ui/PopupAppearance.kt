@@ -29,8 +29,7 @@ object PopupAppearance {
     ) {
         val background: Int get() = Color.argb((opacity * 255f / 100).roundToInt(),
             Color.red(color), Color.green(color), Color.blue(color))
-        val foreground: Int get() = if (opacity >= 65 && (Color.red(color) * .299f +
-            Color.green(color) * .587f + Color.blue(color) * .114f) > 155f) Color.BLACK else Color.WHITE
+        val foreground: Int get() = if (opacity >= 65) com.luncher.domain.appearance.adaptiveForeground(color) else Color.WHITE
         /** A subtle tone of this menu itself, never a color from the unrelated home palette. */
         val raisedSurface: Int get() {
             val hsv = FloatArray(3)
@@ -41,7 +40,7 @@ object PopupAppearance {
         fun corner(context: Context): Float = radius * context.resources.displayMetrics.density
         fun roles(base: ColorRoles): ColorRoles {
             val focus = AdaptiveTheme.focusColor(color)
-            val focusedText = focus?.let { com.luncher.domain.appearance.adaptiveForeground(it) } ?: base.inverseOnSurface
+            val focusedText = com.luncher.domain.appearance.adaptiveForeground(focus ?: base.inverseSurface)
             return base.copy(surface = background, surfaceHigh = raisedSurface, onSurface = foreground, onSurfaceVariant = foreground,
                 inverseSurface = focus ?: base.inverseSurface,
                 inverseSurfacePressed = focus?.let {
@@ -111,6 +110,16 @@ object PopupAppearance {
     private val seekTints = java.util.WeakHashMap<android.widget.SeekBar, SeekTints>()
     private val buttonTints = java.util.WeakHashMap<android.widget.CompoundButton, android.content.res.ColorStateList?>()
 
+    /** A text input retains its own surface when focused; unlike a menu row it never inverts. */
+    fun styleInput(view: android.widget.EditText, foreground: Int) {
+        view.setTextColor(foreground)
+        view.setHintTextColor(foreground)
+        view.highlightColor = withAlpha(foreground, .30f)
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            view.textCursorDrawable = view.textCursorDrawable?.mutate()?.apply { setTint(foreground) }
+        }
+    }
+
     fun applyFonts(view: View, style: Values) {
         val accent = AdaptiveTheme.color()
         if (view is android.widget.SeekBar) {
@@ -145,15 +154,32 @@ fun AlertDialog.applyPopupAppearance() {
     val highlight = adaptiveFocus ?: if (style.foreground == Color.WHITE) Color.WHITE else Color.BLACK
     val selected = if (adaptiveFocus == null) { if (style.foreground == Color.WHITE) Color.BLACK else Color.WHITE }
         else com.luncher.domain.appearance.adaptiveForeground(highlight)
-    fun paint(view: View) {
+    val rowColors = stateColors(style.foreground, selected)
+    fun paint(view: View, nativeRow: Boolean = false, customEntry: Boolean = false) {
+        // A custom ListEntry already has a real focus surface and matching role colors.
+        // Keep its own colors; only native list rows and action buttons use this selector.
+        val entry = customEntry || view is ListEntry
         if (view is TextView) {
             PopupAppearance.applyFonts(view, style)
-            view.setTextColor(stateColors(style.foreground, selected))
-            if (view is android.widget.EditText) view.setHintTextColor(style.foreground)
+            when {
+                view is android.widget.EditText -> PopupAppearance.styleInput(view, style.foreground)
+                entry || view is PillButton -> Unit
+                nativeRow -> {
+                    view.setTextColor(rowColors)
+                    if (view is android.widget.CheckedTextView) view.checkMarkTintList = rowColors
+                }
+                else -> view.setTextColor(style.foreground)
+            }
         }
-        if (view is ViewGroup) for (i in 0 until view.childCount) paint(view.getChildAt(i))
+        // Lists paint their visible/recycled rows separately. Do not accidentally style them as
+        // ordinary text while walking the dialog title, message, labels and input controls.
+        if (view is ViewGroup && view !is AbsListView) for (i in 0 until view.childCount) {
+            val child = view.getChildAt(i)
+            if (nativeRow) child.isDuplicateParentStateEnabled = true
+            paint(child, nativeRow, entry)
+        }
     }
-    window?.decorView?.let(::paint)
+    window?.decorView?.let { paint(it) }
     for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE, AlertDialog.BUTTON_NEUTRAL)) {
         getButton(which)?.let { button ->
             val start = button.paddingStart
@@ -161,6 +187,7 @@ fun AlertDialog.applyPopupAppearance() {
             val end = button.paddingEnd
             val bottom = button.paddingBottom
             button.background = stateBackground(roundRect(highlight, style.corner(context)), null, null)
+            button.setTextColor(rowColors)
             button.setPaddingRelative(start, top, end, bottom)
         }
     }
@@ -171,7 +198,7 @@ fun AlertDialog.applyPopupAppearance() {
             for (i in 0 until list.childCount) {
                 val row = list.getChildAt(i)
                 PopupAppearance.applyRowSpacing(row, style, nativeListRow = row is TextView)
-                paint(row)
+                paint(row, nativeRow = true)
                 if (row is ViewGroup) for (j in 0 until row.childCount)
                     row.getChildAt(j).isDuplicateParentStateEnabled = true
             }

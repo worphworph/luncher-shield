@@ -112,4 +112,39 @@ class PopupAppearanceMetricsTest {
             }
         } finally { PopupAppearance.save(activity, previous); activity.finish() }
     }
+
+    @Test
+    fun `dialog input and focused rows use their actual dark and light surfaces`() {
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).setup().get()
+        val previous = PopupAppearance.readStored(activity)
+        try {
+            for (color in listOf(android.graphics.Color.rgb(15, 24, 35), android.graphics.Color.rgb(245, 240, 230))) {
+                PopupAppearance.save(activity, previous.copy(color = color, opacity = 100))
+                val style = PopupAppearance.read(activity)
+                val focus = AdaptiveTheme.focusColor(style.color) ?: if (style.foreground == android.graphics.Color.WHITE) android.graphics.Color.WHITE else android.graphics.Color.BLACK
+                val input = android.widget.EditText(activity).apply { setText("Input text"); hint = "Hint" }
+                val dialog = LuncherAlertDialogBuilder(activity).setTitle("Edit name").setView(input)
+                    .setPositiveButton(android.R.string.ok, null).show()
+                dialog.applyPopupAppearance()
+                input.requestFocus()
+                assertEquals(style.foreground, input.currentTextColor)
+                assertTrue(com.luncher.domain.appearance.adaptiveContrast(input.currentTextColor, style.background) >= 4.5)
+                val focused = intArrayOf(android.R.attr.state_focused, android.R.attr.state_window_focused)
+                val button = dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE)
+                assertTrue(com.luncher.domain.appearance.adaptiveContrast(button.textColors.getColorForState(focused, button.currentTextColor), focus) >= 4.5)
+                dialog.dismiss()
+
+                val choices = LuncherAlertDialogBuilder(activity).setSingleChoiceItems(arrayOf("One", "Two"), 0) { _, _ -> }.show()
+                val list = choices.listView
+                val exact = android.view.View.MeasureSpec.EXACTLY
+                list.measure(android.view.View.MeasureSpec.makeMeasureSpec(500, exact), android.view.View.MeasureSpec.makeMeasureSpec(500, exact))
+                list.layout(0, 0, 500, 500)
+                choices.applyPopupAppearance()
+                val row = list.getChildAt(0) as TextView
+                assertTrue(com.luncher.domain.appearance.adaptiveContrast(row.textColors.defaultColor, style.background) >= 4.5)
+                assertTrue(com.luncher.domain.appearance.adaptiveContrast(row.textColors.getColorForState(intArrayOf(android.R.attr.state_selected), row.currentTextColor), focus) >= 4.5)
+                choices.dismiss()
+            }
+        } finally { PopupAppearance.save(activity, previous); activity.finish() }
+    }
 }

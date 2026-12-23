@@ -59,6 +59,7 @@ internal class LibraryList(
     private val roles: () -> ColorRoles,
     private val listener: Listener,
     private val alternate: Alternate? = null,
+    private val compactFilenames: Boolean = false,
 ) {
 
     data class Alternate(val name: String, val thumbnail: Drawable, val choose: () -> Unit)
@@ -271,7 +272,10 @@ internal class LibraryList(
      */
     private fun pictureRow(picture: Picture): View {
         val row = row(activity.nameOf(picture)) { listener.chosen(picture.id) }
-        row.findViewById<TextView>(R.id.settings_pictures_name).setSingleLine(true)
+        row.findViewById<TextView>(R.id.settings_pictures_name).apply {
+            setSingleLine(true)
+            if (compactFilenames) textSize = 13f
+        }
         row.findViewById<TextView>(R.id.settings_pictures_details).apply {
             text = activity.details(picture.width, picture.height, picture.bytes)
             visibility = View.VISIBLE
@@ -339,7 +343,7 @@ internal class LibraryList(
 
     private fun addFromFolder() {
         @Suppress("DEPRECATION")
-        activity.startActivityForResult(Intent(activity, AddFromFolderActivity::class.java), ADD_FROM_FOLDER)
+        activity.startActivityForResult(Intent(activity, AddFromFolderActivity::class.java).putExtra(AddFromFolderActivity.EXTRA_COMPACT_FILENAMES, compactFilenames), ADD_FROM_FOLDER)
     }
 
     private companion object {

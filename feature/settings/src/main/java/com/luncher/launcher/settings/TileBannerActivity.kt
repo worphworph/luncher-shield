@@ -264,6 +264,7 @@ class TileBannerActivity : Activity() {
                 getString(if (app.launchable.isFolder) R.string.settings_folder_square_icon else R.string.settings_tile_banner_app_icon),
                 BitmapDrawable(resources, graph.appBanners.render(app, Banner.IconOnly, thumbnailWidth, thumbnailHeight)),
             ) { chooseIcon() },
+            compactFilenames = true,
         )
 
         preview.drawWith(graph.appBanners, graph.preparedTiles, graph.wallpaper, graph.jobs, intent.place())

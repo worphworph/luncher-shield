@@ -110,8 +110,14 @@ object FolderPopupStyle {
         fun choice(title: Int, options: IntArray, selected: Int, changed: (Int) -> Unit) {
             panel.addView(TextView(activity).apply { setText(title) })
             panel.addView(Spinner(activity).apply {
-                adapter = ArrayAdapter(activity, android.R.layout.simple_spinner_item, options.map { activity.getString(it) })
-                    .also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+                adapter = object : ArrayAdapter<String>(activity, android.R.layout.simple_spinner_item, options.map { activity.getString(it) }) {
+                    override fun getView(position: Int, convertView: View?, parent: android.view.ViewGroup): View =
+                        super.getView(position, convertView, parent).also {
+                            // The collapsed spinner is on the menu surface, not on its native
+                            // dropdown's own background; recycled/changed selection keeps contrast.
+                            (it as? TextView)?.setTextColor(com.luncher.launcher.ui.PopupAppearance.read(activity).foreground)
+                        }
+                }.also { it.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
                 setSelection(selected)
                 isFocusable = true
                 contentDescription = activity.getString(title)

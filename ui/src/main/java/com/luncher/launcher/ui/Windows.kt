@@ -45,4 +45,13 @@ fun Window.styleScreen(roles: ColorRoles) {
     setBackgroundDrawable(ColorDrawable(roles.screen))
     decorView.styleAll(roles)
     PopupAppearance.applyFonts(decorView, PopupAppearance.read(context))
+    fun stylePlainLabels(view: View) {
+        // Programmatic editor labels are plain TextViews, not ThemedText. They sit on the
+        // actual full-screen surface, so do not inherit the platform's possibly inverse theme.
+        if (view.javaClass == android.widget.TextView::class.java && view.background == null) {
+            (view as android.widget.TextView).setTextColor(com.luncher.domain.appearance.adaptiveForeground(roles.screen))
+        }
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) stylePlainLabels(view.getChildAt(i))
+    }
+    stylePlainLabels(decorView)
 }

@@ -12,6 +12,7 @@ import android.widget.TextView
 import com.luncher.domain.appearance.ColorRoles
 import com.luncher.domain.options.Option
 import com.luncher.launcher.ui.roundRect
+import com.luncher.launcher.ui.PopupAppearance
 import com.luncher.launcher.ui.styleAll
 import com.luncher.launcher.ui.R as UiR
 
@@ -81,13 +82,14 @@ internal class OptionList<M, C, O : Option<M, C, *>>(
             }
             list.addView(entry)
         }
-        list.styleAll(roles)
+        val appearance = PopupAppearance.read(activity)
+        list.styleAll(appearance.roles(roles))
         list.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val reach = reach(row, options)
         val width = maxOf(list.measuredWidth, resources.getDimensionPixelSize(R.dimen.settings_option_list_min_width), reach)
         // Focusable, with a background: it takes the keys, Back closing it, on every API level.
         window = PopupWindow(list, width, ViewGroup.LayoutParams.WRAP_CONTENT, true).apply {
-            setBackgroundDrawable(roundRect(roles.surfaceHigh, resources.getDimension(R.dimen.settings_option_list_corner)))
+            setBackgroundDrawable(roundRect(appearance.background, appearance.corner(activity)))
             elevation = resources.getDimension(R.dimen.settings_option_list_elevation)
             // A short fade in and out, as a dialog's.
             animationStyle = UiR.style.Animation_Luncher_Panel

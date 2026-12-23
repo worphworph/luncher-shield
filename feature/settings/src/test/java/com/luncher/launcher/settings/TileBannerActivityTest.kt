@@ -1325,4 +1325,24 @@ class TileBannerActivityTest {
 
         assertSame(deleteAll, save.focusSearch(View.FOCUS_DOWN))
     }
+
+    @Test
+    fun `banner picture filenames are compact without shrinking thumbnail or navigation rows`() {
+        graph(sunset, beach)
+        val previous = com.luncher.launcher.ui.PopupAppearance.readStored(application)
+        try {
+            com.luncher.launcher.ui.PopupAppearance.save(application, previous.copy(textScalePercent = 100))
+            val activity = start().get()
+            val picture = activity.row("sunset.jpg")
+            val original = activity.row("Original banner")
+            val fileName = picture.findViewById<TextView>(R.id.settings_pictures_name)
+            val originalName = original.findViewById<TextView>(R.id.settings_pictures_name)
+            assertTrue(fileName.textSize < originalName.textSize)
+            assertEquals(1, fileName.maxLines)
+            assertEquals(original.findViewById<View>(R.id.settings_pictures_thumbnail).layoutParams.width,
+                picture.findViewById<View>(R.id.settings_pictures_thumbnail).layoutParams.width)
+            assertEquals(original.findViewById<View>(R.id.settings_pictures_thumbnail).layoutParams.height,
+                picture.findViewById<View>(R.id.settings_pictures_thumbnail).layoutParams.height)
+        } finally { com.luncher.launcher.ui.PopupAppearance.save(application, previous) }
+    }
 }

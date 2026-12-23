@@ -135,7 +135,7 @@ class HideAppsActivity : Activity() {
                 if (name != null) text = getString(R.string.settings_app_renamed, name)
             }
             view.findViewById<View>(R.id.settings_app_hidden).visibility = if (row.hidden) View.VISIBLE else View.GONE
-            view.styleAll(theme.roles)
+            view.styleAll(PopupAppearance.read(this@HideAppsActivity).roles(theme.roles))
             // Compute after shared font styling; recycled rows get the current density too.
             view.layoutParams.height = rowHeight(view)
             return view

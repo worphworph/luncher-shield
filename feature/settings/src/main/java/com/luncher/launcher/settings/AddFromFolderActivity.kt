@@ -432,6 +432,8 @@ class AddFromFolderActivity : Activity() {
 
     internal companion object {
         /** The id of the picture added, in the result. */
+        const val EXTRA_COMPACT_FILENAMES = "com.luncher.launcher.settings.COMPACT_FILENAMES"
+
         const val EXTRA_ADDED = "com.luncher.launcher.settings.ADDED"
 
         /** The ids of the pictures Add all added, in the order they were added, in the result. */
@@ -463,7 +465,10 @@ class AddFromFolderActivity : Activity() {
             val picture = pictures[position]
             val where = getString(if (picture.removable) R.string.settings_pictures_folder_usb else R.string.settings_pictures_folder_local)
             view.findViewById<ImageView>(R.id.settings_pictures_folder_where_icon).setImageResource(if (picture.removable) UiR.drawable.icon_usb else UiR.drawable.icon_tv)
-            view.findViewById<TextView>(R.id.settings_pictures_folder_name).text = picture.name
+            view.findViewById<TextView>(R.id.settings_pictures_folder_name).apply {
+                text = picture.name
+                if (intent.getBooleanExtra(EXTRA_COMPACT_FILENAMES, false) && convertView == null) textSize = 13f
+            }
             // Its size unknown: where alone.
             view.findViewById<TextView>(R.id.settings_pictures_folder_details).text = if (picture.unsupported != null) where
             else getString(R.string.settings_pictures_folder_row, where, details(picture.width, picture.height, picture.bytes))
