@@ -863,6 +863,7 @@ class TileBannerActivityTest {
     @Test
     fun `app icon pack sources load only the selected catalog and save the resource`() {
         val loaded = mutableListOf<String>()
+        val snapshots = mutableListOf<com.luncher.domain.apps.IconPacks.Saved>()
         val packs = object : com.luncher.domain.apps.IconPacks<Bitmap> {
             override fun discover() = listOf(
                 com.luncher.domain.apps.IconPacks.Pack("pack.first", "First pack"),
@@ -873,15 +874,20 @@ class TileBannerActivityTest {
                 return listOf(com.luncher.domain.apps.IconPacks.Icon("cinema_blue", "Cinema blue"))
             }
             override fun thumbnail(pack: com.luncher.domain.apps.IconPacks.Pack, icon: com.luncher.domain.apps.IconPacks.Icon, size: Int): Bitmap? = null
+            override fun saveIcon(packageName: String, drawable: String): Boolean {
+                snapshots += com.luncher.domain.apps.IconPacks.Saved(packageName, drawable, "Cinema blue", 42)
+                return true
+            }
+            override fun savedIcons() = snapshots.toList()
         }
         graph(packs = packs)
         val activity = start().get()
         activity.ok("App icon")
         val chooser = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
         val sources = chooser.listView
-        assertEquals(5, sources.adapter.count)
+        assertEquals(6, sources.adapter.count)
         assertTrue(loaded.isEmpty())
-        sources.performItemClick(sources.getChildAt(4) ?: View(activity), 4, sources.adapter.getItemId(4))
+        sources.performItemClick(sources.getChildAt(5) ?: View(activity), 5, sources.adapter.getItemId(5))
         drawInTheBackground()
         assertEquals(listOf("pack.second"), loaded)
         val catalog = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
@@ -891,6 +897,16 @@ class TileBannerActivityTest {
         activity.save()
         assertEquals("pack.second", stored?.iconPackage)
         assertEquals("cinema_blue", stored?.iconDrawable)
+        assertEquals(1, snapshots.size)
+        assertEquals("pack.second", snapshots.single().packageName)
+        val reopened = start().get()
+        reopened.ok("App icon")
+        val newSources = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().listView
+        assertEquals("Saved Icons (1)", newSources.adapter.getItem(3).toString())
+        newSources.performItemClick(newSources.getChildAt(3) ?: View(reopened), 3, newSources.adapter.getItemId(3))
+        val saved = org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog().findViewById<android.widget.ListView>(android.R.id.list)
+        assertEquals(1, saved.adapter.count)
+        assertEquals(listOf("pack.second"), loaded)
     }
 
     @Test

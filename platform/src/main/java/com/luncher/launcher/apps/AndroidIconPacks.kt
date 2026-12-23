@@ -12,9 +12,17 @@ import com.luncher.domain.apps.IconPacks
 import org.xmlpull.v1.XmlPullParser
 import java.util.Locale
 
-/** Read installed icon-pack resources without running their activities or importing their artwork. */
+/** Index installed icon packs on demand; persist only explicitly chosen artwork. */
 class AndroidIconPacks(private val context: Context) : IconPacks<Bitmap> {
     private val pm = context.packageManager
+    private val saved = SavedIconFiles(context)
+    override fun saveIcon(packageName: String, drawable: String): Boolean =
+        saved.save(packageName, drawable) { packDrawable(pm, packageName, drawable) }
+    override fun savedIcons() = saved.list()
+    override fun savedThumbnail(icon: IconPacks.Saved, size: Int): Bitmap? =
+        saved.thumbnail(icon.packageName, icon.drawable, size)
+    override fun deleteSaved(icon: IconPacks.Saved): Boolean = saved.delete(icon.packageName, icon.drawable)
+
 
     override fun discover(): List<IconPacks.Pack> {
         val providers = linkedSetOf<String>()

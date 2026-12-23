@@ -84,7 +84,21 @@ open class AppGraph(context: Context) : HomeGraph, SettingsGraph {
 
     override val appArrangements: AppArrangements by lazy { PreferencesAppArrangements(appContext) }
 
-    override val appCustomizations: AppCustomizations by lazy { PreferencesAppCustomizations(appContext) }
+    override val appCustomizations: AppCustomizations by lazy {
+        PreferencesAppCustomizations(appContext).also { preferences ->
+            // Upgrade: keep existing choices, including those on hidden apps, without copying entire packs.
+            val existing = preferences.read().values.mapNotNull { value ->
+                value.image?.takeIf { it.useAppIcon }?.let { image ->
+                    val pkg = image.iconPackage
+                    val name = image.iconDrawable
+                    if (pkg != null && name != null) pkg to name else null
+                }
+            }.distinct()
+            if (existing.isNotEmpty()) jobs.run(com.luncher.domain.jobs.JobPriority.PICTURE_SCREENS) {
+                existing.forEach { (pkg, name) -> iconPacks.saveIcon(pkg, name) }
+            }
+        }
+    }
 
     override val appInfoScreen: AppInfoScreen by lazy { PackageManagerAppInfoScreen(appContext) }
 

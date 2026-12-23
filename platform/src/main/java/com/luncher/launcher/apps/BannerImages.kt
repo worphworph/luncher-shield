@@ -36,6 +36,7 @@ import com.luncher.launcher.ui.R as UiR
 class BannerImages(private val context: Context) : AppImages<Bitmap> {
 
     private val packageManager = context.packageManager
+    private val savedIcons = SavedIconFiles(context)
 
     private val cardColor = context.color(R.color.banner_card)
 
@@ -76,7 +77,7 @@ class BannerImages(private val context: Context) : AppImages<Bitmap> {
         val component = ComponentName(app.launchable.packageName, app.launchable.activityName)
         val drawn = when (banner) {
             Banner.IconOnly, is Banner.OtherIcon -> {
-                val icon = if (banner is Banner.OtherIcon) load { banner.drawable.let { resource -> if (resource == null) packageManager.getApplicationIcon(banner.packageName) else packDrawable(packageManager, banner.packageName, resource) } }
+                val icon = if (banner is Banner.OtherIcon) load { banner.drawable.let { resource -> if (resource == null) packageManager.getApplicationIcon(banner.packageName) else savedIcons.drawable(banner.packageName, resource) ?: packDrawable(packageManager, banner.packageName, resource) } }
                     ?: if (app.launchable.isFolder) context.getDrawable(UiR.drawable.icon_folder) ?: packageManager.defaultActivityIcon
                     else load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon
                 else load { packageManager.getActivityIcon(component) } ?: packageManager.defaultActivityIcon

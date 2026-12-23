@@ -537,4 +537,11 @@
     <string name="settings_graphic_dim_title">Darkening</string>
     <string name="settings_graphic_dim_percent">Darkening: %1$d%%</string>
     <string name="settings_notifications_enabled">Notification access is enabled.</string>
+    <string name="settings_saved_icons_count">Saved Icons (%1$d)</string>
+    <string name="settings_saved_icons_size">Saved Icons · %1$s</string>
+    <string name="settings_saved_icons_hint">Long press OK to delete an unused saved icon</string>
+    <string name="settings_saved_icon_failed">Could not save this icon. It has not been selected.</string>
+    <string name="settings_saved_icon_in_use">Icon in use</string>
+    <string name="settings_saved_icon_in_use_message">This icon is used on a tile. Change the tile icon first.</string>
+    <string name="settings_saved_icon_delete">Delete saved icon</string>
 </resources>

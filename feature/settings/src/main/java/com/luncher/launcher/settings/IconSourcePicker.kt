@@ -33,6 +33,7 @@ internal class IconSourcePicker(
     private val app: LaunchableApp,
     private val packs: IconPacks<Bitmap>?,
     jobs: Jobs,
+    private val isUsed: (String, String) -> Boolean = { _, _ -> false },
     private val selected: (String?, String?) -> Unit,
 ) {
     private val pm = activity.packageManager
@@ -43,7 +44,7 @@ internal class IconSourcePicker(
     private fun text(id: Int) = activity.getString(id)
 
     private data class Source(val label: String, val action: () -> Unit)
-    private data class Entry(val label: String, val pkg: String, val drawable: String? = null)
+    private data class Entry(val label: String, val pkg: String, val drawable: String? = null, val snapshot: IconPacks.Saved? = null)
 
     fun show() {
         close()
@@ -52,6 +53,8 @@ internal class IconSourcePicker(
             Source(text(R.string.settings_icons_installed)) { showApps(false) },
             Source(text(R.string.settings_icons_system)) { showApps(true) },
         )
+        val savedCount = packs?.savedIcons()?.size ?: 0
+        if (packs != null) sources += Source(activity.getString(R.string.settings_saved_icons_count, savedCount)) { showSaved() }
         for (pack in packs?.discover().orEmpty()) sources += Source(pack.name) { showPack(pack) }
         dialog = LuncherAlertDialogBuilder(activity).setTitle(R.string.settings_choose_icon)
             .setItems(sources.map { it.label }.toTypedArray()) { _, index -> sources[index].action() }
@@ -91,7 +94,18 @@ internal class IconSourcePicker(
         }
     }
 
-    private fun showEntries(title: String, entries: List<Entry>, thumbnail: (Entry, ImageView) -> Unit) {
+    private fun showSaved() {
+        val catalog = packs ?: return
+        val icons = catalog.savedIcons()
+        val size = android.text.format.Formatter.formatFileSize(activity, icons.sumOf { it.bytes })
+        showEntries(activity.getString(R.string.settings_saved_icons_size, size),
+            icons.map { Entry(it.name + " · " + it.packageName, it.packageName, it.drawable, it) },
+            manage = true) { entry, image ->
+            entry.snapshot?.let { image.setImageBitmap(catalog.savedThumbnail(it, dp(48))) }
+        }
+    }
+
+    private fun showEntries(title: String, entries: List<Entry>, manage: Boolean = false, thumbnail: (Entry, ImageView) -> Unit) {
         close()
         val style = PopupAppearance.read(activity)
         val panel = LinearLayout(activity).apply {
@@ -164,6 +178,10 @@ internal class IconSourcePicker(
         count.text = if (entries.isEmpty()) text(R.string.settings_icon_pack_empty) else activity.getString(R.string.settings_icon_pack_count, entries.size)
         panel.addView(search, LinearLayout.LayoutParams(-1, -2))
         panel.addView(count, LinearLayout.LayoutParams(-1, -2))
+        if (manage) panel.addView(TextView(activity).apply {
+            text = activity.getString(R.string.settings_saved_icons_hint)
+            setTextColor(style.foreground)
+        }, LinearLayout.LayoutParams(-1, -2))
         val height = (activity.resources.displayMetrics.heightPixels * .53f).toInt().coerceAtLeast(dp(100))
         panel.addView(list, LinearLayout.LayoutParams(-1, height))
         val next = LuncherAlertDialogBuilder(activity).setTitle(title).setView(panel)
@@ -171,8 +189,26 @@ internal class IconSourcePicker(
         dialog = next
         list.setOnItemClickListener { _, _, position, _ ->
             val entry = adapter.getItem(position)
+            if (entry.drawable != null && entry.snapshot == null && packs?.saveIcon(entry.pkg, entry.drawable) != true) {
+                android.widget.Toast.makeText(activity, R.string.settings_saved_icon_failed, android.widget.Toast.LENGTH_LONG).show()
+                return@setOnItemClickListener
+            }
             next.dismiss()
             selected(entry.pkg, entry.drawable)
+        }
+        if (manage) list.setOnItemLongClickListener { _, _, position, _ ->
+            val icon = adapter.getItem(position).snapshot ?: return@setOnItemLongClickListener true
+            if (isUsed(icon.packageName, icon.drawable)) {
+                LuncherAlertDialogBuilder(activity).setTitle(R.string.settings_saved_icon_in_use)
+                    .setMessage(R.string.settings_saved_icon_in_use_message).setPositiveButton(android.R.string.ok, null).show()
+            } else {
+                LuncherAlertDialogBuilder(activity).setTitle(R.string.settings_saved_icon_delete)
+                    .setMessage(icon.name).setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.settings_saved_icon_delete) { _, _ ->
+                        if (!isUsed(icon.packageName, icon.drawable) && packs?.deleteSaved(icon) == true) showSaved()
+                    }.show()
+            }
+            true
         }
         if (entries.isNotEmpty()) list.requestFocus() else search.requestFocus()
     }

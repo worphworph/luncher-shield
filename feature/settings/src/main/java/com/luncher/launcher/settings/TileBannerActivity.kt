@@ -336,7 +336,13 @@ class TileBannerActivity : Activity() {
     /** Choose sources separately, automatically discovering packs every time the picker opens. */
     private fun chooseIcon() {
         iconPicker?.close()
-        iconPicker = IconSourcePicker(this, app.launchable, graph.iconPacks, graph.jobs) { pkg, drawable ->
+        iconPicker = IconSourcePicker(this, app.launchable, graph.iconPacks, graph.jobs, isUsed = { pkg, name ->
+            val current = draft.value
+            (current.useAppIcon && current.iconPackage == pkg && current.iconDrawable == name) ||
+                customizations.read().values.any { value ->
+                    value.image?.let { it.useAppIcon && it.iconPackage == pkg && it.iconDrawable == name } == true
+                }
+        }) { pkg, drawable ->
             setDraft(TileImage(null, useAppIcon = true, dim = draft.value.dim,
                 iconPackage = pkg, iconCorner = draft.value.iconCorner, iconBackgroundColor = draft.value.iconBackgroundColor,
                 iconScale = draft.value.iconScale, iconBackgroundCorner = draft.value.iconBackgroundCorner, iconDrawable = drawable))
