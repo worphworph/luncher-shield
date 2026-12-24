@@ -60,13 +60,21 @@ class AdaptivePaletteTest {
         assertEquals(rgb(200,0,0),artworkAccent(tie,100,1))
     }
 
-    @Test fun `neutral palettes make neutral menu surfaces and selection`() {
-        val gray=NEUTRAL_ARTWORK_ACCENT
-        val roles=adaptiveColorRoles(ThemeAppearance(),gray)
-        assertEquals(gray,roles.homeAccent)
-        for(color in listOf(roles.surface,roles.inverseSurface,adaptiveMenuSurface(gray,0xff202124.toInt()))) {
-            assertEquals(color ushr 16 and 255,color ushr 8 and 255)
-            assertEquals(color ushr 8 and 255,color and 255)
+    @Test fun `neutral and chromatic palettes preserve fixed screen and menu surfaces`() {
+        val manual=0xa0455268.toInt()
+        for(mode in ThemeMode.entries) {
+            val theme=ThemeAppearance(mode=mode)
+            val base=colorRoles(theme)
+            for(accent in listOf(NEUTRAL_ARTWORK_ACCENT,0xff32ca45.toInt(),0xffa64347.toInt())) {
+                val roles=adaptiveColorRoles(theme,accent)
+                assertEquals(base.screen,roles.screen)
+                assertEquals(base.surface,roles.surface)
+                assertEquals(base.surfaceHigh,roles.surfaceHigh)
+                assertEquals(base.surfaceHighest,roles.surfaceHighest)
+                assertEquals(manual,adaptiveMenuSurface(accent,manual))
+                assertEquals(accent,roles.homeAccent)
+                assertEquals(accent,roles.inverseSurface)
+            }
         }
     }
     @Test fun `transition endpoints are exact`() {
@@ -75,12 +83,12 @@ class AdaptivePaletteTest {
         assertEquals(b,mixThemeColor(a,b,1f))
         assertEquals(0xff008080.toInt(),mixThemeColor(a,b,.5f))
     }
-    @Test fun `dark green menu and selection are both chromatic and readable`() {
+    @Test fun `dark green selection is chromatic and readable on fixed menu`() {
         val green=0xff32ca45.toInt()
         val roles=adaptiveColorRoles(ThemeAppearance(),green)
         val focus=roles.inverseSurface
         assertTrue((focus ushr 8 and 255)-(focus ushr 16 and 255)>100)
-        assertEquals(0xff061908.toInt(),roles.surface)
+        assertEquals(colorRoles(ThemeAppearance()).surface,roles.surface)
         assertEquals(green,focus)
         assertTrue(adaptiveContrast(focus,roles.inverseOnSurface)>=4.5)
     }

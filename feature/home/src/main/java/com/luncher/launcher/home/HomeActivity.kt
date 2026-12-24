@@ -784,7 +784,8 @@ class HomeActivity : Activity() {
                     text = if (!app.launchable.isFolder && item.launchable == app.launchable) getString(R.string.home_group_main_app, item.installed.label) else item.installed.label
                     setTextColor(style.foreground)
                     typeface = com.luncher.launcher.ui.clockTypeface(style.font, style.weight)
-                    setShadowLayer(density, 0f, density, if (style.foreground == Color.WHITE) Color.BLACK else Color.WHITE)
+                    // Focus inverts the text color; a fixed shadow would blur dark glyphs on the bright selection.
+                    setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
                 }
                 com.luncher.launcher.ui.PopupAppearance.applyRowSpacing(row, style)
                 com.luncher.launcher.ui.PopupAppearance.applyFonts(row, style)

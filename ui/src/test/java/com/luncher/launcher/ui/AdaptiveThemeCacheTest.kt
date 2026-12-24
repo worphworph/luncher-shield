@@ -127,4 +127,37 @@ class AdaptiveThemeCacheTest {
         assertNotEquals(old,AdaptiveTheme.cached(c,id))
         assertEquals(unaffected,AdaptiveTheme.cached(c,other))
     }
+    @Test fun `adaptive palette changes focus but never configured popup background or alpha`() {
+        val c=RuntimeEnvironment.getApplication()
+        val previous=PopupAppearance.readStored(c)
+        val configured=previous.copy(color=0xff465a70.toInt(),opacity=73)
+        val base=com.luncher.domain.appearance.colorRoles(com.luncher.domain.appearance.ThemeAppearance())
+        val red=PictureId("menu-fixed-red")
+        val blue=PictureId("menu-fixed-blue")
+        fun sample(color:Int)=Bitmap.createBitmap(40,40,Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
+        try {
+            PopupAppearance.save(c,configured)
+            AdaptiveTheme.setSource(c,AdaptiveTheme.Source.WALLPAPER)
+            AdaptiveTheme.setEnabled(c,true)
+            assertTrue(AdaptiveTheme.prepareSample(c,red){sample(Color.RED)})
+            assertTrue(AdaptiveTheme.prepareSample(c,blue){sample(Color.BLUE)})
+            val fixed=PopupAppearance.read(c).background
+            assertEquals(configured.background,fixed)
+            assertEquals(186,Color.alpha(fixed))
+            for((id,accent) in listOf(red to Color.RED,blue to Color.BLUE)) {
+                AdaptiveTheme.transition(c,AdaptiveTheme.Source.WALLPAPER,id,Color.WHITE)?.apply(1f)
+                val popup=PopupAppearance.read(c)
+                val roles=popup.roles(base)
+                assertEquals(configured,popup)
+                assertEquals(fixed,popup.background)
+                assertEquals(fixed,roles.surface)
+                assertEquals(popup.raisedSurface,roles.surfaceHigh)
+                assertEquals(accent,roles.inverseSurface)
+                assertTrue(com.luncher.domain.appearance.adaptiveContrast(roles.inverseSurface,roles.inverseOnSurface)>=4.5)
+            }
+        } finally {
+            AdaptiveTheme.setEnabled(c,false)
+            PopupAppearance.save(c,previous)
+        }
+    }
 }

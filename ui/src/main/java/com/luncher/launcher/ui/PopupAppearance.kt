@@ -54,7 +54,8 @@ object PopupAppearance {
     // Reuse the existing app-list preferences: the user's chosen appearance becomes the shared one.
     private fun prefs(context: Context) = context.getSharedPreferences("folder_popup", Context.MODE_PRIVATE)
 
-    fun read(context: Context): Values = readStored(context).let { it.copy(color = AdaptiveTheme.menuColor(it.color)) }
+    /** The user's configured surface is fixed; only the focus/accent adapts to artwork. */
+    fun read(context: Context): Values = readStored(context)
 
     fun readStored(context: Context): Values {
         val p = prefs(context)

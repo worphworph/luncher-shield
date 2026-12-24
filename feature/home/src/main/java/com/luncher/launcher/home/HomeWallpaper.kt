@@ -52,7 +52,6 @@ internal class HomeWallpaper(
     private var waitingImage: Bitmap? = null
     private var waitingKey:PictureId? = null
     private var paletteTransition: com.luncher.launcher.ui.AdaptiveTheme.Transition? = null
-    private var paletteAnimation: ValueAnimator? = null
     private var basePicture: PictureId? = null
     private var baseStyle=PictureStyle()
     private var displayGeneration=0L
@@ -248,42 +247,26 @@ internal class HomeWallpaper(
         next.alpha = 0
         val layers = LayerDrawable(arrayOf(previous, next))
         activity.window.setBackgroundDrawable(layers)
-        animatePalette()
+        val thisPalette = paletteTransition
         animation = ValueAnimator.ofInt(0,255).apply {
-            duration = 1500L
+            duration = 800L
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
                 val alpha = it.animatedValue as Int
                 next.alpha = alpha
-
+                thisPalette?.let {
+                    it.apply(alpha/255f)
+                    if(alpha==255) onPalette(true) else onPalette(false)
+                }
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     next.alpha = 255
                     activity.window.setBackgroundDrawable(next)
+                    thisPalette?.apply(1f)
+                    paletteTransition = null
+                    if (wallpaperColors()) onPalette(true)
                     this@HomeWallpaper.animation = null
-                }
-            })
-            start()
-        }
-    }
-
-    /** Blend only the frame/accent in 160ms; the wallpaper retains its own 1500ms fade. */
-    private fun animatePalette() {
-        val target=paletteTransition ?: return
-        paletteAnimation=ValueAnimator.ofFloat(0f,1f).apply {
-            duration=ADAPTIVE_COLOR_TRANSITION_MS
-            interpolator=AccelerateDecelerateInterpolator()
-            addUpdateListener {
-                target.apply(it.animatedValue as Float)
-                if(wallpaperColors()) onPalette(false)
-            }
-            addListener(object:AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation:Animator) {
-                    target.apply(1f)
-                    paletteTransition=null
-                    paletteAnimation=null
-                    if(wallpaperColors()) onPalette(true)
                 }
             })
             start()
@@ -295,11 +278,6 @@ internal class HomeWallpaper(
         animation?.removeAllUpdateListeners()
         animation?.cancel()
         animation = null
-        // Cancel callbacks before retargeting: AdaptiveTheme.transition starts from current RGB.
-        paletteAnimation?.removeAllListeners()
-        paletteAnimation?.removeAllUpdateListeners()
-        paletteAnimation?.cancel()
-        paletteAnimation=null
         if(settlePalette) paletteTransition?.let { it.apply(1f); if(wallpaperColors()) onPalette(true) }
         paletteTransition = null
         shownDrawable.alpha = 255

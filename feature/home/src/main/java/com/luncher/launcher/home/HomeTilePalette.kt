@@ -17,9 +17,6 @@ import com.luncher.domain.pictures.PictureImages
 import com.luncher.launcher.ui.AdaptiveTheme
 import com.luncher.launcher.ui.tilePaletteSource
 
-/** A quick frame hue blend, independent of wallpaper fades and the breathing pulse. */
-internal const val ADAPTIVE_COLOR_TRANSITION_MS = 160L
-
 /** Tile colors have their own focus debounce. Wallpaper changes never extract or override a palette. */
 internal class HomeTilePalette(
     private val activity:Activity,
@@ -112,7 +109,7 @@ internal class HomeTilePalette(
         if (next == null) { onPalette(true); return }
         transition = next
         animation = ValueAnimator.ofFloat(0f,1f).apply {
-            duration = ADAPTIVE_COLOR_TRANSITION_MS
+            duration = 800L
             interpolator = AccelerateDecelerateInterpolator()
             addUpdateListener {
                 next.apply(it.animatedValue as Float)

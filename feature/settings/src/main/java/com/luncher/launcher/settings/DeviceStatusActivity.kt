@@ -799,10 +799,25 @@ class DeviceStatusActivity : Activity() {
             },LinearLayout.LayoutParams(dp(36),-2))
         }
         configIcon(OverviewIcon.Kind.VPN,1,getString(R.string.settings_vpn),"vpn-config") { VpnShortcutEditor.show(this) }
+        // The status and bell form a compact group; the spacer belongs after the bell.
+        // Cap the text only at the actual room left by the measured sensor labels and controls.
+        val headerWidth = statusStrip.width.takeIf { it > 0 }
+            ?: ((root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - root.paddingLeft - root.paddingRight)
+        val usedWidth = (0 until statusStrip.childCount).sumOf { index ->
+            val child = statusStrip.getChildAt(index)
+            val params = child.layoutParams as LinearLayout.LayoutParams
+            val width = if (params.width >= 0) params.width else {
+                child.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+                child.measuredWidth
+            }
+            width + params.marginStart + params.marginEnd
+        }
+        val statusWidth = (headerWidth - usedWidth - dp(36 + 36 + 92 + 99)).coerceAtLeast(0)
         statusStrip.addView(label(snapshot?.let { "VPN "+DeviceVpnStatus.label(advancedResult?.vpn,it.vpn,managerRows.map { app -> DeviceVpnStatus.Installed(app.packageName,app.uid,app.system?.not()) },managerComplete)+" · "+DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at)) } ?: "Device Status",12f,rootText).apply {
-            maxLines=1; ellipsize=TextUtils.TruncateAt.END
-        },LinearLayout.LayoutParams(0,-2,1f))
+            maxLines=1; ellipsize=TextUtils.TruncateAt.END; maxWidth=statusWidth
+        },LinearLayout.LayoutParams(-2,-2))
         configIcon(OverviewIcon.Kind.BELL,3,getString(R.string.settings_notification_filters),"notification-config") { NotificationFilterEditor.show(this) }
+        statusStrip.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
         val actual=shizukuRaw?.status()
         val state=when {
             actual==DeviceShizukuClient.Status.AUTHORIZED && shizukuPreference.enabled -> "Authorized"

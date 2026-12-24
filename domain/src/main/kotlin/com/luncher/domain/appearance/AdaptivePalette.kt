@@ -116,37 +116,21 @@ fun adaptiveForeground(color:Int):Int {
         else if(wc>=adaptiveContrast(black,color)) white else black
 }
 
-/** Multiplication by the dark neutral texture used by Nimbus's dialogs. */
-private fun tint(accent:Int,amount:Double):Int {
-    fun channel(shift:Int)=((accent ushr shift and 255)*amount).roundToInt().coerceIn(0,255) shl shift
-    return 0xff000000.toInt() or channel(16) or channel(8) or channel(0)
-}
-
 /** Nimbus focus and selector use the sampled RGB itself, with no additional saturation or whitening. */
 @Suppress("UNUSED_PARAMETER")
 fun adaptiveFocus(accent:Int,background:Int):Int = accent or 0xff000000.toInt()
 
-/** Dark dialogs follow the same 31/255 texture multiplication as Nimbus.
- * Keep intentionally light user menus light rather than silently replacing their chosen mode. */
-fun adaptiveMenuSurface(accent:Int,manual:Int):Int {
-    val level=maxOf(manual ushr 16 and 255,manual ushr 8 and 255,manual and 255)/255.0
-    if(level<=.65) return tint(accent,31.0/255)
-    val neutral=(level*255).roundToInt()
-    val gray=0xff000000.toInt() or (neutral shl 16) or (neutral shl 8) or neutral
-    return mixThemeColor(gray,accent,.12f)
-}
+/** Adaptive focus must never replace the manually configured menu surface or its alpha. */
+@Suppress("UNUSED_PARAMETER")
+fun adaptiveMenuSurface(accent:Int,manual:Int):Int = manual
 
 fun adaptiveColorRoles(theme:ThemeAppearance,accent:Int):ColorRoles {
     val base=colorRoles(theme.copy(customAccent=accent))
-    val dark=theme.mode==ThemeMode.DARK
-    fun surface(weight:Double,lightWeight:Float)=if(dark) tint(accent,weight)
-        else mixThemeColor(0xfffafafa.toInt(),accent,lightWeight)
     val focus=adaptiveFocus(accent,base.surface)
     val focusText=adaptiveForeground(focus)
     val pressed=mixThemeColor(focus,focusText,.10f)
     val pressedSafe=if(adaptiveContrast(pressed,focusText)>=4.5) pressed else focus
     return base.copy(
-        screen=surface(.10,.08f),surface=surface(31.0/255,.12f),surfaceHigh=surface(.18,.17f),surfaceHighest=surface(.24,.22f),
         primary=focus,onPrimary=focusText,
         inverseSurface=focus,inverseSurfacePressed=pressedSafe,inverseOnSurface=focusText,
     )
