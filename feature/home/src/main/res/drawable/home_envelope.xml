@@ -1,6 +1,7 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
     <group android:pivotX="12" android:pivotY="12" android:scaleX="0.94273" android:scaleY="0.94273" android:translateY="0">
-        <path android:fillColor="@color/text_primary" android:strokeColor="@color/wallpaper_outline" android:strokeWidth="1.5" android:strokeLineJoin="round" android:pathData="M2,4 H22 Q23,4 23,5 V19 Q23,20 22,20 H2 Q1,20 1,19 V5 Q1,4 2,4 Z" />
-        <path android:fillColor="@android:color/transparent" android:strokeColor="@color/background" android:strokeWidth="1.8" android:strokeLineJoin="round" android:pathData="M2,6.5 L12,13.5 L22,6.5" />
+        <!-- White silhouette includes the old outline's extent. The fold is a real cutout,
+             so the wallpaper or focus background remains visible through it. -->
+        <path android:fillColor="@color/text_primary" android:fillType="evenOdd" android:pathData="M2,3.25 H22 Q23.75,3.25 23.75,5 V19 Q23.75,20.75 22,20.75 H2 Q0.25,20.75 0.25,19 V5 Q0.25,3.25 2,3.25 Z M1.484,7.237 L12,14.599 L22.516,7.237 L21.484,5.763 L12,12.401 L2.516,5.763 Z" />
     </group>
 </vector>

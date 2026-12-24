@@ -59,21 +59,23 @@ class HomeNotificationListener : NotificationListenerService() {
             val flags = sbn.notification.flags
             val ongoing = flags and Notification.FLAG_ONGOING_EVENT != 0
             val foreground = flags and Notification.FLAG_FOREGROUND_SERVICE != 0
-            if (sbn.packageName in filters.blockedPackages ||
-                (!filters.showServiceStatus && !showNotificationFlags(flags)) ||
-                (!filters.showOngoing && ongoing)) return@mapNotNull null
+            if (sbn.packageName in filters.blockedPackages) return@mapNotNull null
             val info = try { packageManager.getApplicationInfo(sbn.packageName, 0) }
                 catch (_: PackageManager.NameNotFoundException) { null }
             val system = sbn.packageName == "android" || (info?.flags ?: 0) and
                 (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
-            val kind = notificationKind(sbn.notification.category, system)
-            if (!filters.allows(sbn.packageName, kind, ongoing, foreground)) return@mapNotNull null
             val extras = sbn.notification.extras
-            val app = info?.let { packageManager.getApplicationLabel(it).toString() } ?: sbn.packageName
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+            val bridgeFilename = if (android.os.Build.VERSION.SDK_INT >= 29)
+                BridgeFileNotification.filename(sbn.packageName, sbn.uid, sbn.tag, title,
+                    extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(), sbn.opPkg)
+                else null
+            val kind = notificationKind(sbn.notification.category, system, trustedReceivedFile = bridgeFilename != null)
+            if (!filters.allows(sbn.packageName, kind, ongoing, foreground)) return@mapNotNull null
+            val app = info?.let { packageManager.getApplicationLabel(it).toString() } ?: sbn.packageName
             val body = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
                 ?: extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
-            HomeNotification(sbn.key, app, title, body, sbn.isClearable)
+            HomeNotification(sbn.key, app, title, body, sbn.isClearable, bridgeFilename)
         }
     } catch (_: SecurityException) {
         emptyList()
@@ -84,7 +86,7 @@ class HomeNotificationListener : NotificationListenerService() {
     }
 }
 
-internal data class HomeNotification(val key: String, val app: String, val title: String, val text: String, val clearable: Boolean)
+internal data class HomeNotification(val key: String, val app: String, val title: String, val text: String, val clearable: Boolean, val bridgeFilename: String? = null)
 
 internal interface NotificationSource {
     fun read(): List<HomeNotification>

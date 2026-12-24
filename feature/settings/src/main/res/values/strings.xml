@@ -592,6 +592,7 @@
     <string name="settings_notify_downloads">Downloads and progress</string>
     <string name="settings_notify_reminders">Alarms and reminders</string>
     <string name="settings_notify_other">Other app notifications</string>
+    <string name="settings_notify_received_files">Received files</string>
     <string name="settings_notify_ongoing">Persistent notifications</string>
     <string name="settings_notify_services">Foreground service status</string>
     <string name="settings_notification_filters">Notifications</string>

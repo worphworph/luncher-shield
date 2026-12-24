@@ -875,23 +875,55 @@ class HomeActivity : Activity() {
         val active = HomeNotifications.read()
         if (active.isEmpty()) return
         notificationsDialog?.dismiss()
-        notificationsDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+        val builder = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
             .setTitle(R.string.home_notifications)
-            .setItems(active.map { listOf(it.app, it.title).filter(String::isNotBlank).joinToString(" — ") }.toTypedArray()) { _, index ->
-                showNotification(active[index].key)
+        val labels = active.map {
+            it.bridgeFilename ?: listOf(it.app, it.title).filter(String::isNotBlank).joinToString(" — ")
+        }
+        if (active.any { it.bridgeFilename != null }) {
+            val adapter = object : ArrayAdapter<String>(builder.context, android.R.layout.select_dialog_item, labels) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val row = super.getView(position, convertView, parent) as TextView
+                    val icon = active[position].bridgeFilename?.let { receivedFileIcon(row.context, it, true) }
+                    row.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
+                    row.compoundDrawablePadding = if (icon == null) 0 else (12 * resources.displayMetrics.density).toInt()
+                    return row
+                }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            builder.setAdapter(adapter) { _, index -> showNotification(active[index].key) }
+        } else builder.setItems(labels.toTypedArray()) { _, index -> showNotification(active[index].key) }
+        notificationsDialog = builder.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private val bridgeFileOpener by lazy { BridgeFileOpener(this) }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == BridgeFileOpener.CHOOSE_FOLDER) {
+            bridgeFileOpener.folderResult(resultCode, data)
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     private fun showNotification(key: String) {
         val item = HomeNotifications.read().firstOrNull { it.key == key } ?: return
         val builder = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
-            .setTitle(item.app)
-            .setMessage(listOf(item.title, item.text).filter(String::isNotBlank).joinToString("\n\n"))
-            .setNegativeButton(R.string.home_notification_back) { _, _ -> showNotifications() }
-        if (item.clearable) builder.setPositiveButton(R.string.home_notification_dismiss) { _, _ ->
-            HomeNotifications.dismiss(item.key)
+        val filename = item.bridgeFilename
+        if (filename != null) {
+            builder.setTitle(item.title)
+                .setView(receivedFileDetailView(builder.context, filename))
+                .setPositiveButton(R.string.home_notification_open_file) { _, _ -> bridgeFileOpener.open(filename) }
+            if (item.clearable) builder.setNegativeButton(R.string.home_notification_dismiss) { _, _ ->
+                HomeNotifications.dismiss(item.key)
+            }
+        } else {
+            builder.setTitle(item.app)
+                .setMessage(listOf(item.title, item.text).filter(String::isNotBlank).joinToString("\n\n"))
+                .setNegativeButton(R.string.home_notification_back) { _, _ -> showNotifications() }
+            if (item.clearable) builder.setPositiveButton(R.string.home_notification_dismiss) { _, _ ->
+                HomeNotifications.dismiss(item.key)
+            }
         }
         notificationsDialog = builder.show()
     }

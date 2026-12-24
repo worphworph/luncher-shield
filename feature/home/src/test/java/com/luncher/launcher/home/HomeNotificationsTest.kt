@@ -53,4 +53,125 @@ class HomeNotificationsTest {
             controller.pause().stop().destroy()
         }
     }
+
+    @Test fun onlyExactShellBridgeNotificationCanOfferSafeBasename() {
+        val tag = "termux_bridge_file_123e4567-e89b-12d3-a456-426614174000"
+        fun parse(file: String, pkg: String = "com.android.shell", uid: Int = 2000, title: String = "Termux Bridge", id: String = tag, opPkg: String = "com.android.shell") =
+            BridgeFileNotification.filename(pkg, uid, id, title, file, opPkg)
+        assertEquals("Luncher 1.0.29.apk", parse("Luncher 1.0.29.apk"))
+        for (file in listOf("", ".", "..", "../a.apk", "a/b.apk", "a\\b.apk", "a\n.apk", " a.apk")) assertEquals(null, parse(file))
+        assertEquals(null, parse("a.apk", pkg = "android"))
+        assertEquals(null, parse("a.apk", uid = 1000))
+        assertEquals(null, parse("a.apk", opPkg = "other"))
+        assertEquals(com.luncher.domain.settings.NotificationKind.RECEIVED_FILES,
+            com.luncher.domain.settings.notificationKind(null, true, parse("a.apk") != null))
+        assertEquals(com.luncher.domain.settings.NotificationKind.SYSTEM,
+            com.luncher.domain.settings.notificationKind(null, true, parse("a.apk", opPkg = "other") != null))
+        assertEquals(null, parse("a.apk", title = "Other"))
+        assertEquals(null, parse("a.apk", id = "termux_bridge_file_not-a-uuid"))
+    }
+
+    @Test fun receivedFilesDefaultOnForExistingFiltersAndRestoreDefault() {
+        val context = RuntimeEnvironment.getApplication()
+        val prefs = com.luncher.launcher.ui.NotificationFilterPreferences
+        val received = com.luncher.domain.settings.NotificationKind.RECEIVED_FILES
+        val system = com.luncher.domain.settings.NotificationKind.SYSTEM
+        val stored = prefs.preferences(context)
+        stored.edit().clear().putStringSet("kinds", setOf(system.name)).commit()
+        try {
+            val initial = prefs.read(context)
+            assertEquals(setOf(system, received), initial.kinds)
+            prefs.save(context, initial.copy(kinds = initial.kinds - received))
+            assertEquals(setOf(system), prefs.read(context).kinds)
+            prefs.save(context, com.luncher.domain.settings.NotificationFilters())
+            assertTrue(received in prefs.read(context).kinds)
+        } finally { stored.edit().clear().commit() }
+    }
+
+    @Test fun receivedFileRowsShowFilenameAndIconButOrdinaryRowsRemainUnchanged() {
+        val application = RuntimeEnvironment.getApplication() as HomeTestApplication
+        application.graph = TestHomeGraph(application)
+        val active = listOf(
+            HomeNotification("file", "Shell", "Termux Bridge", "document.pdf", true, "document.pdf"),
+            HomeNotification("ordinary", "Android", "Battery", "15%", false)
+        )
+        val source = object : NotificationSource {
+            override fun read() = active
+            override fun dismiss(key: String) = Unit
+        }
+        val controller = Robolectric.buildActivity(HomeActivity::class.java).setup()
+        try {
+            HomeNotifications.connected(source)
+            controller.get().findViewById<View>(R.id.home_notifications).performClick()
+            val list = ShadowAlertDialog.getLatestAlertDialog().listView
+            val file = list.adapter.getView(0, null, list) as android.widget.TextView
+            assertEquals("document.pdf", file.text.toString())
+            assertTrue(file.compoundDrawablesRelative[0] != null)
+            val ordinary = list.adapter.getView(1, file, list) as android.widget.TextView
+            assertEquals("Android — Battery", ordinary.text.toString())
+            assertEquals(null, ordinary.compoundDrawablesRelative[0])
+        } finally {
+            HomeNotifications.disconnected(source)
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun receivedFileDetailHasLargeIconAndWrapsCompleteFilename() {
+        val context = RuntimeEnvironment.getApplication()
+        val name = "long_".repeat(40) + "document.pdf"
+        val detail = receivedFileDetailView(context, name)
+        val row = detail.getChildAt(0) as android.widget.LinearLayout
+        val icon = row.getChildAt(0) as android.widget.ImageView
+        val text = row.getChildAt(1) as android.widget.TextView
+        val expected = (56 * context.resources.displayMetrics.density).toInt()
+        assertEquals(expected, icon.layoutParams.width)
+        assertEquals(expected, icon.layoutParams.height)
+        assertEquals(name, text.text.toString())
+        assertTrue(text.maxLines > 1)
+        assertEquals(null, text.ellipsize)
+        assertEquals(1f, (text.layoutParams as android.widget.LinearLayout.LayoutParams).weight)
+    }
+
+    @Test fun receivedFileTypesHaveDistinctIconsAndUnknownTypesUseGeneric() {
+        val expected = mapOf(
+            "document.PDF" to R.drawable.home_file_pdf, "photo.jpg" to R.drawable.home_file_picture,
+            "app.APK" to R.drawable.home_file_apk, "archive.tar.gz" to R.drawable.home_file_archive,
+            "music.flac" to R.drawable.home_file_audio, "movie.mkv" to R.drawable.home_file_video,
+            "notes.txt" to R.drawable.home_file_text, "readme" to R.drawable.home_file_generic,
+            "file.unknown" to R.drawable.home_file_generic)
+        for ((filename, icon) in expected) assertEquals(icon, receivedFileIconRes(filename))
+        assertEquals(8, expected.values.toSet().size)
+    }
+
+    @Test fun bridgeFileActionsUseReadOnlyViewerAndNeverGenericApkFallback() {
+        val uri = android.net.Uri.parse("content://com.android.externalstorage.documents/document/test")
+        val apk = BridgeFileOpener.viewIntent(uri, "Luncher.APK", "application/octet-stream")
+        assertEquals(android.content.Intent.ACTION_VIEW, apk.action)
+        assertEquals("application/vnd.android.package-archive", apk.type)
+        assertEquals(uri, apk.data)
+        assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, apk.flags)
+        assertEquals(null, BridgeFileOpener.fallbackChooser(apk))
+
+        val picture = BridgeFileOpener.viewIntent(uri, "picture.png", "image/png")
+        assertEquals("image/png", picture.type)
+        val generic = BridgeFileOpener.viewIntent(uri, "archive.unknownextension", null)
+        assertEquals("application/octet-stream", generic.type)
+        val fallback = BridgeFileOpener.fallbackChooser(picture)!!
+        assertEquals(android.content.Intent.ACTION_CHOOSER, fallback.action)
+        @Suppress("DEPRECATION")
+        val target = fallback.getParcelableExtra<android.content.Intent>(android.content.Intent.EXTRA_INTENT)!!
+        assertEquals("*/*", target.type)
+        assertEquals(uri, target.data)
+        assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, target.flags)
+    }
+
+    @Test fun bridgeAcceptsOnlyExactPrimaryDownloadsSubfolderTree() {
+        fun uri(id: String, authority: String = "com.android.externalstorage.documents") =
+            android.provider.DocumentsContract.buildTreeDocumentUri(authority, id)
+        assertTrue(BridgeFileOpener.validTree(uri("primary:Download/TV Bridge")))
+        for (id in listOf("primary:Download", "primary:", "primary:Download/TV Bridge/other", "USB:Download/TV Bridge")) {
+            assertFalse(BridgeFileOpener.validTree(uri(id)))
+        }
+        assertFalse(BridgeFileOpener.validTree(uri("primary:Download/TV Bridge", "example.invalid")))
+    }
 }

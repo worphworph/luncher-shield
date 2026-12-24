@@ -27,7 +27,7 @@ internal object NotificationFilterEditor {
         val names = intArrayOf(R.string.settings_notify_system, R.string.settings_notify_media,
             R.string.settings_notify_messages, R.string.settings_notify_downloads,
             R.string.settings_notify_reminders, R.string.settings_notify_other,
-            R.string.settings_notify_ongoing, R.string.settings_notify_services)
+            R.string.settings_notify_received_files, R.string.settings_notify_ongoing, R.string.settings_notify_services)
         val checked = BooleanArray(names.size) { index ->
             when (index) { kinds.size -> current.showOngoing; kinds.size + 1 -> current.showServiceStatus; else -> kinds[index] in current.kinds }
         }

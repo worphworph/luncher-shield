@@ -108,4 +108,9 @@
     <string name="home_notifications">Notifications</string>
     <string name="home_notification_dismiss">Dismiss notification</string>
     <string name="home_notification_back">Back to notifications</string>
+    <string name="home_notification_open_file">Open file</string>
+    <string name="home_bridge_choose_folder">Choose Downloads/TV Bridge to allow read-only access.</string>
+    <string name="home_bridge_picker_unavailable">No system folder picker is available on this device.</string>
+    <string name="home_bridge_file_unavailable">The file is missing or read access is unavailable.</string>
+    <string name="home_bridge_viewer_unavailable">No app can open this file.</string>
 </resources>
