@@ -57,7 +57,7 @@ internal class BridgeFileOpener(private val activity: Activity) {
         pending = null
         if (result != Activity.RESULT_OK) return
         val uri = data?.data
-        if (uri == null || !validTree(uri) || (data?.flags ?: 0) and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0) {
+        if (uri == null || !validTree(uri) || data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION == 0) {
             toast(R.string.home_bridge_choose_folder)
             return
         }
