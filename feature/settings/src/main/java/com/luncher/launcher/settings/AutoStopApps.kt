@@ -8,7 +8,12 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
-import android.widget.Button
+import android.view.Gravity
+import android.widget.TextView
+import com.luncher.launcher.ui.AdaptiveTheme
+import com.luncher.launcher.ui.ListEntry
+import com.luncher.launcher.ui.PopupAppearance
+import com.luncher.launcher.ui.stateColors
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ArrayAdapter
@@ -153,16 +158,42 @@ internal object AutoStopAppsEditor {
         val selected=AutoStopApps.selected(activity).toMutableSet()
         val panel=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL }
         val tabs=LinearLayout(activity).apply { orientation=LinearLayout.HORIZONTAL }
-        val user=Button(activity).apply { text="User apps"; isAllCaps=false }
-        val system=Button(activity).apply { text="System apps"; isAllCaps=false }
+        val appearance=PopupAppearance.read(activity)
+        val roles=appearance.roles(AdaptiveTheme.roles(activity.graph.appearanceSettings.read().theme))
+        val density=activity.resources.displayMetrics.density
+        fun dp(value:Int)=(value*density).toInt()
+        fun tab(label:String)=ListEntry(activity).apply {
+            id=View.generateViewId()
+            isFocusable=true
+            isFocusableInTouchMode=true
+            orientation=LinearLayout.VERTICAL
+            gravity=Gravity.CENTER
+            minimumHeight=dp(36)
+            setPadding(dp(10),dp(5),dp(10),dp(5))
+            addView(TextView(activity).apply {
+                text=label
+                textSize=14f
+                gravity=Gravity.CENTER
+                isDuplicateParentStateEnabled=true
+                setTextColor(stateColors(roles.onSurface,roles.inverseOnSurface))
+            })
+            style(roles)
+            contentDescription=label
+        }
+        val user=tab("User apps")
+        val system=tab("System apps")
+        user.nextFocusRightId=system.id
+        system.nextFocusLeftId=user.id
         tabs.addView(user,LinearLayout.LayoutParams(0,-2,1f))
-        tabs.addView(system,LinearLayout.LayoutParams(0,-2,1f))
+        tabs.addView(system,LinearLayout.LayoutParams(0,-2,1f).apply { marginStart=dp(4) })
         panel.addView(tabs)
         val list=ListView(activity).apply {
+            id=View.generateViewId()
             choiceMode=ListView.CHOICE_MODE_MULTIPLE
             isFocusable=true
         }
-        val density=activity.resources.displayMetrics.density
+        user.nextFocusDownId=list.id
+        system.nextFocusDownId=list.id
         panel.addView(list,LinearLayout.LayoutParams(-1,(320*density).toInt()))
         var currentSystem:Boolean?=null
         var returnRow=-1
@@ -170,8 +201,9 @@ internal object AutoStopAppsEditor {
             if(currentSystem==systemApps) return
             currentSystem=systemApps
             returnRow=-1
-            user.text=if(systemApps) "User apps" else "✓ User apps"
-            system.text=if(systemApps) "✓ System apps" else "System apps"
+            user.isActivated=!systemApps
+            system.isActivated=systemApps
+            list.nextFocusUpId=if(systemApps) system.id else user.id
             val rows=apps.filter { it.system==systemApps }.sortedWith(
                 compareByDescending<Choice> { it.allowed && it.name in selected }
                     .thenByDescending { it.allowed }
