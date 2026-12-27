@@ -52,7 +52,8 @@ class BridgeReceivedFileProvider : ContentProvider() {
         val columns=(projection?.toList() ?: listOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE))
             .filter { it==OpenableColumns.DISPLAY_NAME || it==OpenableColumns.SIZE }
         return MatrixCursor(columns.toTypedArray(),1).apply {
-            addRow(columns.map { if(it==OpenableColumns.DISPLAY_NAME) file.name else file.length() }.toTypedArray())
+            val row=newRow()
+            columns.forEach { if(it==OpenableColumns.DISPLAY_NAME) row.add(file.name) else row.add(file.length()) }
         }
     }
 
