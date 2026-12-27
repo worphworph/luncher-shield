@@ -8,8 +8,15 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Android 11+ excludes Download from persistent tree grants. User must explicitly allow this in Settings. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <application android:supportsRtl="true">
+        <!-- External local transfer producers supply display-only metadata. No privileged action. -->
+        <receiver android:name=".BridgeTransferProgressReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="org.tvbridge.browser.TERMUX_DOWNLOAD_PROGRESS" />
+            </intent-filter>
+        </receiver>
         <provider android:name=".BridgeReceivedFileProvider"
             android:authorities="${applicationId}.bridge.received"
             android:exported="false"

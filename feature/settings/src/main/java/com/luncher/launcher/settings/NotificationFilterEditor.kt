@@ -1,6 +1,11 @@
 package com.luncher.launcher.settings
 
 import android.app.Activity
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.provider.Settings
+import android.widget.Toast
 import com.luncher.domain.settings.NotificationFilters
 import com.luncher.domain.settings.NotificationKind
 import com.luncher.launcher.ui.LuncherAlertDialogBuilder
@@ -10,15 +15,26 @@ import java.util.Locale
 /** Local display filters only. Nothing changes Android's notification permissions or delivery. */
 internal object NotificationFilterEditor {
     fun show(activity: Activity) {
-        val labels = intArrayOf(R.string.settings_notify_categories, R.string.settings_notify_apps, R.string.settings_notify_reset)
+        val labels = listOf(R.string.settings_notify_categories, R.string.settings_notify_apps, R.string.settings_notify_reset).map { activity.getString(it) }.toMutableList()
+        if(Build.VERSION.SDK_INT>=26) labels.add(activity.getString(R.string.settings_notify_transfer_overlay,
+            activity.getString(if(Settings.canDrawOverlays(activity)) R.string.settings_notify_overlay_allowed else R.string.settings_notify_overlay_not_allowed)))
         LuncherAlertDialogBuilder(activity).setTitle(R.string.settings_notification_filters)
-            .setItems(labels.map { activity.getString(it) }.toTypedArray()) { _, choice ->
+            .setItems(labels.toTypedArray()) { _, choice ->
                 when (choice) {
                     0 -> categories(activity)
                     1 -> apps(activity)
                     2 -> reset(activity)
+                    3 -> overlayAccess(activity)
                 }
             }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun overlayAccess(activity:Activity) {
+        if(Build.VERSION.SDK_INT<26) return
+        runCatching {
+            activity.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                Uri.parse("package:"+activity.packageName)))
+        }.onFailure { Toast.makeText(activity,R.string.settings_notify_overlay_unavailable,Toast.LENGTH_LONG).show() }
     }
 
     private fun categories(activity: Activity) {

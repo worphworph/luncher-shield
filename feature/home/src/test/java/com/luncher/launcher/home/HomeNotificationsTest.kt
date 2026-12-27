@@ -193,4 +193,37 @@ class HomeNotificationsTest {
             assertEquals(null,BridgeFileOpener.resolveDownload(root,"missing.apk"))
         } finally { root.deleteRecursively() }
     }
+    @Test fun progressReceiptsAreStrictAndMonotonicWithoutFileActions() {
+        val id="4c535b68-011b-4cb6-aa8d-6abeaa1f4c34"
+        val other="5c535b68-011b-4cb6-aa8d-6abeaa1f4c34"
+        fun event(written:Long,state:String="progress",name:String="exact.apk",request:String=id,total:Long=100L)=
+            BridgeTransferProgress.Event.parse(request,name,written,total,state)
+        assertEquals(null,event(1,name="../secret"))
+        assertEquals(null,event(101))
+        assertTrue(event(10,"finished")!=null)
+        assertEquals(null,event(10,total=0)!!.percent)
+        assertEquals(null,event(10,"unknown"))
+        assertEquals(null,event(1,request="invalid"))
+        val tracker=BridgeTransferProgress.Tracker()
+        assertTrue(tracker.accept(event(0)!!,1000))
+        assertTrue(tracker.accept(event(10)!!,1100))
+        assertEquals(10,tracker.active!!.percent!!)
+        assertFalse(tracker.accept(event(9)!!,1200))
+        assertFalse(tracker.accept(event(10)!!,1201))
+        assertFalse(tracker.accept(event(20,name="other.apk")!!,1202))
+        assertFalse(tracker.accept(event(20,request=other)!!,1203))
+        assertFalse(tracker.expired(1100+BridgeTransferProgress.IDLE_MS-1))
+        assertTrue(tracker.expired(1100+BridgeTransferProgress.IDLE_MS))
+        assertTrue(tracker.accept(event(40)!!,50000))
+        assertTrue(tracker.accept(event(0,"failed")!!,51000))
+        assertEquals(null,tracker.active)
+        assertFalse(tracker.accept(event(50)!!,52000))
+        assertTrue(tracker.accept(event(1,request=other,total=0)!!,52000))
+        assertEquals(null,tracker.active!!.percent)
+        assertTrue(tracker.accept(event(1,request=other,total=100)!!,52100))
+        assertEquals(1,tracker.active!!.percent!!)
+        assertTrue(tracker.accept(event(98,"finished",request=other,total=0)!!,53000))
+        assertEquals(null,tracker.active)
+        assertFalse(tracker.accept(event(90,request=other)!!,54000))
+    }
 }

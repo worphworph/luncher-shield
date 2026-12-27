@@ -600,4 +600,8 @@
     <string name="settings_find_remote">Find my remote</string>
     <string name="settings_auto_stop_apps">Auto-stop apps</string>
     <string name="settings_menu_row_height">Menu row height</string>
+    <string name="settings_notify_transfer_overlay">Transfer progress overlay · %1$s</string>
+    <string name="settings_notify_overlay_allowed">Allowed</string>
+    <string name="settings_notify_overlay_not_allowed">Not allowed</string>
+    <string name="settings_notify_overlay_unavailable">Open Android settings to allow display over other apps.</string>
 </resources>
