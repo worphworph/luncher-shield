@@ -12,6 +12,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[30])
 class DeviceShizukuClientTest {
+    @Test fun `legacy preferences migrate without turning off existing always-on users`() {
+        assertEquals(DeviceShizukuPreference.Mode.OFF,DeviceShizukuPreference.migrate(false,false))
+        assertEquals(DeviceShizukuPreference.Mode.OFF,DeviceShizukuPreference.migrate(false,true))
+        assertEquals(DeviceShizukuPreference.Mode.AUTO,DeviceShizukuPreference.migrate(true,false))
+        assertEquals(DeviceShizukuPreference.Mode.ALWAYS,DeviceShizukuPreference.migrate(true,true))
+    }
+
+    @Test fun `mode survives new preference instance`() {
+        val context=org.robolectric.RuntimeEnvironment.getApplication()
+        val pref=DeviceShizukuPreference(context)
+        for(mode in DeviceShizukuPreference.Mode.entries) {
+            pref.mode=mode
+            assertEquals(mode,DeviceShizukuPreference(context).mode)
+            assertEquals(mode!=DeviceShizukuPreference.Mode.OFF,pref.enabled)
+        }
+    }
+
     @Test fun `typed reply preserves measured PSS and optional real sensors`() {
         val reply=Bundle().apply {
             putBoolean("ok",true)

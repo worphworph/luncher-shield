@@ -14,11 +14,11 @@ class LuncherApplication : Application(), HomeGraph.Owner, SettingsGraph.Owner {
         super.onCreate()
         Foreground.register(this)
         registerActivityLifecycleCallbacks(object:ActivityLifecycleCallbacks {
-            override fun onActivityStarted(activity:android.app.Activity) {
+            override fun onActivityStarted(activity:android.app.Activity) {}
+            override fun onActivityCreated(activity:android.app.Activity,state:android.os.Bundle?) {}
+            override fun onActivityResumed(activity:android.app.Activity) {
                 if(activity is com.luncher.launcher.home.HomeActivity) com.luncher.launcher.settings.LocalShizukuLifecycle.onLauncherForeground(this@LuncherApplication)
             }
-            override fun onActivityCreated(activity:android.app.Activity,state:android.os.Bundle?) {}
-            override fun onActivityResumed(activity:android.app.Activity) {}
             override fun onActivityPaused(activity:android.app.Activity) {}
             override fun onActivityStopped(activity:android.app.Activity) {}
             override fun onActivitySaveInstanceState(activity:android.app.Activity,state:android.os.Bundle) {}

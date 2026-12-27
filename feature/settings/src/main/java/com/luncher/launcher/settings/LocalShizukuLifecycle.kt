@@ -22,6 +22,71 @@ object LocalShizukuLifecycle {
     enum class Result { RUNNING, STOPPED, BUSY, UNAVAILABLE, UNCONFIRMED }
     private val occupied=AtomicBoolean(false)
     private val bootAttempted=AtomicBoolean(false)
+    private val lifecycleLock=Any()
+    private var openPanel:Any?=null
+    private data class IntentRequest(val start:Boolean,val prompt:Boolean,val callback:(Result)->Unit)
+    private var desired:IntentRequest?=null
+    private var processing=false
+
+    /** A single short-lived serial worker; a later desired state wins even if an earlier ADB
+     * authorization/start is still in progress. Never retain an Activity through the session token. */
+    private fun reconcile(context:Context,start:Boolean,prompt:Boolean,callback:(Result)->Unit = {}) {
+        val app=context.applicationContext
+        synchronized(lifecycleLock) {
+            desired=IntentRequest(start,prompt,callback)
+            if(processing) return
+            processing=true
+        }
+        Thread {
+            while(true) {
+                val request=synchronized(lifecycleLock) {
+                    val next=desired
+                    desired=null
+                    if(next==null) processing=false
+                    next
+                } ?: break
+                var result=change(app,request.start,request.prompt)
+                // Another locally authorized ADB task may hold the transport temporarily.
+                // Retry BUSY only, bounded; never repeat a refusal/authorization failure.
+                repeat(20) {
+                    if(result==Result.BUSY && synchronized(lifecycleLock) { desired==null }) {
+                        Thread.sleep(250)
+                        result=change(app,request.start,request.prompt)
+                    }
+                }
+                if(synchronized(lifecycleLock) { desired==null }) runCatching { request.callback(result) }
+            }
+        }.apply { isDaemon=true; start() }
+    }
+
+    internal fun enterPanel(context:Context,token:Any,callback:(Result)->Unit):Boolean {
+        val changed=synchronized(lifecycleLock) {
+            if(openPanel===token) false else { openPanel=token; true }
+        }
+        if(!changed) return false
+        val mode=DeviceShizukuPreference(context).mode
+        // Never elicit an unsolicited first-use RSA prompt.
+        if(!authorized(context)) return false
+        reconcile(context,mode!=DeviceShizukuPreference.Mode.OFF,false,callback)
+        return true
+    }
+
+    internal fun selectMode(context:Context,token:Any,mode:DeviceShizukuPreference.Mode,callback:(Result)->Unit) {
+        synchronized(lifecycleLock) { openPanel=token }
+        DeviceShizukuPreference(context).mode=mode
+        reconcile(context,mode!=DeviceShizukuPreference.Mode.OFF,true,callback)
+    }
+
+    internal fun leavePanel(context:Context,token:Any) {
+        val left=synchronized(lifecycleLock) {
+            if(openPanel!==token) false else { openPanel=null; true }
+        }
+        if(left && DeviceShizukuPreference(context).mode==DeviceShizukuPreference.Mode.AUTO)
+            reconcile(context,false,false)
+    }
+
+    private fun authorized(context:Context)=File(context.applicationContext.noBackupFilesDir,"local_shizuku_adb/authorized").isFile
+
     private val marker="__LUNCHER_ADB_DONE__"
     private val base64=AdbBase64 { data -> Base64.encodeToString(data,Base64.NO_WRAP) }
 
@@ -251,12 +316,12 @@ object LocalShizukuLifecycle {
     fun onLauncherForeground(context:Context) {
         val app=context.applicationContext
         val pref=DeviceShizukuPreference(app)
-        val authorized=File(app.noBackupFilesDir,"local_shizuku_adb/authorized").isFile
+        val authorized=authorized(app)
+        val active=synchronized(lifecycleLock) { openPanel }
+        if(active!=null) leavePanel(app,active)
         val boot=bootCount(app) ?: return
-        if(!authorized || !pref.enabled || !pref.autoStart || pref.lastBoot==boot || !bootAttempted.compareAndSet(false,true)) return
+        if(!authorized || pref.mode!=DeviceShizukuPreference.Mode.ALWAYS || pref.lastBoot==boot || !bootAttempted.compareAndSet(false,true)) return
         pref.lastBoot=boot
-        Thread {
-            if(DeviceShizukuPreference(app).enabled) change(app,true,false)
-        }.apply { isDaemon=true; start() }
+        reconcile(app,true,false)
     }
 }

@@ -141,6 +141,7 @@ class DeviceStatusActivity : Activity() {
     private var authorizationPending=false
     private var lifecycleAuthorizing=false
     private var lifecycleRunning=false
+    private val lifecycleToken=Any()
     private var lifecycleResult:LocalShizukuLifecycle.Result?=null
     private val shizukuPreference by lazy { DeviceShizukuPreference(this) }
     private val shizukuRaw by lazy { if(Build.VERSION.SDK_INT>=26) DeviceShizukuClient(this,::onShizukuChanged) else null }
@@ -217,6 +218,7 @@ class DeviceStatusActivity : Activity() {
         theme.start()
         shizuku?.start()
         if(!managerLoaded) { loadVisibleApps(); render() }
+        if(LocalShizukuLifecycle.enterPanel(applicationContext,lifecycleToken,::onLifecycleResult)) lifecycleRunning=true
         if(!lifecycleRunning) readPage()
     }
 
@@ -229,6 +231,7 @@ class DeviceStatusActivity : Activity() {
         generation++
         task?.cancel(true)
         shizukuRaw?.stop()
+        if(isFinishing) LocalShizukuLifecycle.leavePanel(applicationContext,lifecycleToken)
         task=null
         moveDialog?.dismiss(); moveDialog=null
         globalSearchDialog?.dismiss(); globalSearchDialog=null; searchResultsChanged=null
@@ -249,6 +252,11 @@ class DeviceStatusActivity : Activity() {
             // apply() writes before completing its stop transition. No settings are changed here.
             Handler(Looper.getMainLooper()).post { Process.killProcess(Process.myPid()) }
         }
+    }
+
+    override fun onDestroy() {
+        if(!isChangingConfigurations) LocalShizukuLifecycle.leavePanel(applicationContext,lifecycleToken)
+        super.onDestroy()
     }
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -590,51 +598,52 @@ class DeviceStatusActivity : Activity() {
         query.requestFocus()
     }
 
-    /** One user click controls the actual local server. Android may request RSA authorization once. */
+    /** The existing control opens one native, remote-friendly mode selector. */
     private fun showShizukuControl() {
         if(lifecycleRunning || busy) return
-        val status=shizukuRaw?.status()
-        if(status==null) { Toast.makeText(this,"Shizuku unavailable on this device",Toast.LENGTH_LONG).show(); return }
-        val running=status!=DeviceShizukuClient.Status.OFFLINE || lifecycleResult==LocalShizukuLifecycle.Result.RUNNING
-        val start=!running
-        shizukuPreference.enabled=start
-        shizukuPreference.autoStart=false
-        generation++
-        task?.cancel(true); task=null
-        shizukuRaw?.stop()
-        lifecycleRunning=true
-        lifecycleAuthorizing=false
-        authorizationPending=false
-        busy=true
-        if(start) Toast.makeText(this,"Starting Shizuku. Allow Android USB debugging if prompted.",Toast.LENGTH_LONG).show()
-        render(reuseExisting=true)
-        Thread {
-            val result=LocalShizukuLifecycle.change(applicationContext,start,true)
-            runOnUiThread {
-                lifecycleRunning=false
-                lifecycleResult=result
-                if(result==LocalShizukuLifecycle.Result.RUNNING && start) shizukuPreference.autoStart=true
-                if(pool==null || isFinishing || isDestroyed) return@runOnUiThread
-                busy=false
-                panelCache.clear()
-                processReport=null; advancedResult=null; playbackSelected.clear()
-                if(start && result==LocalShizukuLifecycle.Result.RUNNING) {
-                    lifecycleAuthorizing=true
-                    shizukuRaw?.start()
+        if(shizukuRaw==null) { Toast.makeText(this,"Shizuku unavailable on this device",Toast.LENGTH_LONG).show(); return }
+        val modes=DeviceShizukuPreference.Mode.entries
+        LuncherAlertDialogBuilder(this)
+            .setTitle("Shizuku · "+shizukuPreference.mode.title)
+            .setSingleChoiceItems(modes.map { it.title }.toTypedArray(),modes.indexOf(shizukuPreference.mode)) { dialog,index ->
+                dialog.dismiss()
+                val mode=modes[index]
+                generation++
+                task?.cancel(true); task=null
+                shizukuRaw?.stop()
+                lifecycleRunning=true
+                lifecycleAuthorizing=false
+                authorizationPending=false
+                busy=true
+                if(mode!=DeviceShizukuPreference.Mode.ALWAYS)
+                    Toast.makeText(this,"Stopping the Shizuku server also affects other Shizuku apps.",Toast.LENGTH_LONG).show()
+                render(reuseExisting=true)
+                LocalShizukuLifecycle.selectMode(applicationContext,lifecycleToken,mode,::onLifecycleResult)
+            }
+            .setNegativeButton(android.R.string.cancel,null)
+            .show()
+    }
+
+    private fun onLifecycleResult(result:LocalShizukuLifecycle.Result) {
+        runOnUiThread {
+            lifecycleRunning=false
+            lifecycleResult=result
+            if(pool==null || isFinishing || isDestroyed) return@runOnUiThread
+            busy=false
+            panelCache.clear()
+            processReport=null; advancedResult=null; playbackSelected.clear()
+            if(shizukuPreference.enabled) {
+                lifecycleAuthorizing=result==LocalShizukuLifecycle.Result.RUNNING
+                shizukuRaw?.start()
+                if(lifecycleAuthorizing) {
                     onShizukuChanged()
-                    if(lifecycleAuthorizing) Toast.makeText(this,"Shizuku server started; waiting for authorization.",Toast.LENGTH_LONG).show()
-                } else {
-                    if(start && result!=LocalShizukuLifecycle.Result.RUNNING) shizukuPreference.enabled=false
-                    val message=when(result) {
-                        LocalShizukuLifecycle.Result.STOPPED -> "Shizuku server stopped."
-                        LocalShizukuLifecycle.Result.BUSY -> "Shizuku operation already running."
-                        else -> "Shizuku state could not be changed or verified. Check local ADB authorization."
-                    }
-                    Toast.makeText(this,message,Toast.LENGTH_LONG).show()
-                    readPage()
+                    if(lifecycleAuthorizing) { readPage(); return@runOnUiThread }
                 }
             }
-        }.apply { isDaemon=true; start() }
+            if(result!=LocalShizukuLifecycle.Result.RUNNING && result!=LocalShizukuLifecycle.Result.STOPPED)
+                Toast.makeText(this,"Shizuku state could not be verified. Select its mode to authorize local ADB.",Toast.LENGTH_LONG).show()
+            readPage()
+        }
     }
 
     private fun openShizukuManager() {
@@ -824,10 +833,10 @@ class DeviceStatusActivity : Activity() {
             actual!=null && actual!=DeviceShizukuClient.Status.OFFLINE || lifecycleResult==LocalShizukuLifecycle.Result.RUNNING -> "Server running"
             else -> "Server unavailable"
         }
-        val color=when(state) {
-            "Authorized" -> DeviceChartColors.category(actualRoot,0)
-            "Server running" -> DeviceChartColors.category(actualRoot,2)
-            else -> rootText
+        val color=when(shizukuPreference.mode) {
+            DeviceShizukuPreference.Mode.ALWAYS -> DeviceChartColors.category(actualRoot,5)
+            DeviceShizukuPreference.Mode.AUTO -> DeviceChartColors.category(actualRoot,1)
+            DeviceShizukuPreference.Mode.OFF -> rootText
         }
         val control=ListEntry(this).apply {
             tag="shizuku-control"; isFocusable=true; isFocusableInTouchMode=true
@@ -835,7 +844,7 @@ class DeviceStatusActivity : Activity() {
             minimumHeight=dp(36); setPadding(dp(6),dp(4),dp(6),dp(4))
             addView(OverviewIcon(this@DeviceStatusActivity,OverviewIcon.Kind.LINK,color),LinearLayout.LayoutParams(dp(20),dp(20)).apply { marginEnd=dp(5) })
             addView(label("Shizuku",13f,rootText).apply { isDuplicateParentStateEnabled=true; setTextColor(stateColors(rootText,roles.inverseOnSurface)) })
-            contentDescription="Shizuku · "+state+" · "+(if(state=="Server unavailable") "Start" else "Stop")
+            contentDescription="Shizuku · "+shizukuPreference.mode.title+" · "+state+" · Change mode"
             style(roles)
             setOnClickListener { showShizukuControl() }
         }
