@@ -134,15 +134,21 @@ class DeviceStatusDashboardTest {
         org.junit.Assert.assertSame(usb,scroll.getChildAt(0))
         controller.destroy()
     }
-    @Test fun shizukuPreferenceDefaultsOnAndPersistsWithoutServerAction() {
+    @Test fun shizukuPreferenceDefaultsAutoAndPersistsModesWithoutServerAction() {
         val context=RuntimeEnvironment.getApplication()
         val store=context.getSharedPreferences("device_diagnostics",android.content.Context.MODE_PRIVATE)
         store.edit().clear().commit()
         try {
+            assertEquals(DeviceShizukuPreference.Mode.AUTO,DeviceShizukuPreference(context).mode)
             assertTrue(DeviceShizukuPreference(context).enabled)
-            DeviceShizukuPreference(context).enabled=false
+            DeviceShizukuPreference(context).mode=DeviceShizukuPreference.Mode.OFF
+            assertEquals(DeviceShizukuPreference.Mode.OFF,DeviceShizukuPreference(context).mode)
             assertTrue(!DeviceShizukuPreference(context).enabled)
-            DeviceShizukuPreference(context).enabled=true
+            DeviceShizukuPreference(context).mode=DeviceShizukuPreference.Mode.ALWAYS
+            assertEquals(DeviceShizukuPreference.Mode.ALWAYS,DeviceShizukuPreference(context).mode)
+            assertTrue(DeviceShizukuPreference(context).enabled)
+            DeviceShizukuPreference(context).mode=DeviceShizukuPreference.Mode.AUTO
+            assertEquals(DeviceShizukuPreference.Mode.AUTO,DeviceShizukuPreference(context).mode)
             assertTrue(DeviceShizukuPreference(context).enabled)
         } finally { store.edit().clear().commit() }
     }
