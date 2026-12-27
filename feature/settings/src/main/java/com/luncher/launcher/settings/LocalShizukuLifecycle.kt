@@ -153,7 +153,7 @@ object LocalShizukuLifecycle {
                 if(timedOut.get() || !stillHome()) return false
                 // Re-check current opt-in and protected packages immediately before each stop.
                 if(!AutoStopApps.isSelectedAndEligible(app,name) || name !in enabled ||
-                    !AutoStopPolicy.isAllowed(name,own,name in ordinary)) continue
+                    !AutoStopPolicy.isAllowed(name,own,name in ordinary,launchableSystem=name !in ordinary)) continue
                 val resumed=command(adb,"dumpsys activity activities | grep -m1 'mResumedActivity:'") ?: return false
                 if(!AutoStopPolicy.homeInForeground(resumed,own) || !stillHome()) return false
                 if(command(adb,"am force-stop --user 0 "+name)==null) return false

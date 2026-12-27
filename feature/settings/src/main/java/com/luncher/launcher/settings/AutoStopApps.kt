@@ -9,6 +9,13 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.ListView
+import android.widget.ArrayAdapter
+import android.view.View
+import android.view.ViewGroup
+import android.widget.CheckedTextView
 import com.luncher.launcher.ui.LuncherAlertDialogBuilder
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -41,7 +48,10 @@ object AutoStopApps {
         val pm=context.packageManager
         val info=pm.getApplicationInfo(name,0)
         val ordinary=(info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))==0
-        if(!info.enabled || !AutoStopPolicy.isAllowed(name,context.packageName,ordinary)) return@runCatching false
+        if(!info.enabled || info.uid<10000 || (info.flags and ApplicationInfo.FLAG_PERSISTENT)!=0) return@runCatching false
+        val launchable=pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(name),0).isNotEmpty() ||
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(name),0).isNotEmpty()
+        if(!AutoStopPolicy.isAllowed(name,context.packageName,ordinary,!ordinary && launchable)) return@runCatching false
         val keyboard=Settings.Secure.getString(context.contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
             ?.substringBefore('/') ?: return@runCatching false
         if(name==keyboard) return@runCatching false
@@ -52,9 +62,7 @@ object AutoStopApps {
         val services=pm.getPackageInfo(name,PackageManager.GET_SERVICES).services.orEmpty()
         if(services.any { it.permission=="android.permission.BIND_VPN_SERVICE" ||
                 it.permission=="android.permission.BIND_INPUT_METHOD" }) return@runCatching false
-        name=="com.android.vending" ||
-            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(name),0).isNotEmpty() ||
-            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(name),0).isNotEmpty()
+        launchable || AutoStopPolicy.optionalSystemService(name)
     }.getOrDefault(false)
 
     internal fun isSelectedAndEligible(context:Context,name:String)=name in selected(context) && eligible(context,name)
@@ -112,19 +120,66 @@ internal object AutoStopAppsEditor {
             }.setNegativeButton(android.R.string.cancel,null).show()
     }
 
+    private data class Choice(val name:String,val label:String,val system:Boolean,val allowed:Boolean)
     private fun choose(activity:Activity) {
         val pm=activity.packageManager
-        val candidates=activity.graph.installedApps.tvApps().map { it.launchable.packageName }.toSet()+setOf("com.android.vending")
-        val apps=candidates.filter { AutoStopApps.eligible(activity,it) }.map { name ->
-            name to runCatching { pm.getApplicationLabel(pm.getApplicationInfo(name,0)).toString() }.getOrDefault(name)
-        }.sortedWith(compareBy<Pair<String,String>> { it.second.lowercase() }.thenBy { it.first })
-        val existing=AutoStopApps.selected(activity)
-        val checked=BooleanArray(apps.size) { apps[it].first in existing }
+        val visible=pm.getInstalledApplications(0)
+        val named=activity.graph.installedApps.tvApps().map { it.launchable.packageName } +
+            listOf("com.android.vending","com.google.android.apps.mediashell","com.google.android.tvrecommendations")
+        val infos=(visible+named.mapNotNull { name -> runCatching { pm.getApplicationInfo(name,0) }.getOrNull() })
+            .distinctBy { it.packageName }
+        val apps=infos.map { info ->
+            val name=info.packageName
+            val system=(info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0
+            Choice(name,runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(name),system,AutoStopApps.eligible(activity,name))
+        }.sortedWith(compareBy<Choice> { it.label.lowercase() }.thenBy { it.name })
+        val selected=AutoStopApps.selected(activity).toMutableSet()
+        val panel=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL }
+        val tabs=LinearLayout(activity).apply { orientation=LinearLayout.HORIZONTAL }
+        val user=Button(activity).apply { text="User apps"; isAllCaps=false }
+        val system=Button(activity).apply { text="System apps"; isAllCaps=false }
+        tabs.addView(user,LinearLayout.LayoutParams(0,-2,1f))
+        tabs.addView(system,LinearLayout.LayoutParams(0,-2,1f))
+        panel.addView(tabs)
+        val list=ListView(activity).apply {
+            choiceMode=ListView.CHOICE_MODE_MULTIPLE
+            isFocusable=true
+        }
+        val density=activity.resources.displayMetrics.density
+        panel.addView(list,LinearLayout.LayoutParams(-1,(320*density).toInt()))
+        fun display(systemApps:Boolean) {
+            user.text=if(systemApps) "User apps" else "✓ User apps"
+            system.text=if(systemApps) "✓ System apps" else "System apps"
+            val rows=apps.filter { it.system==systemApps }
+            val labels=rows.map { it.label+" ("+it.name+")"+if(it.allowed) "" else " · Protected" }
+            list.clearChoices()
+            list.adapter=object:ArrayAdapter<String>(activity,android.R.layout.simple_list_item_multiple_choice,labels) {
+                override fun areAllItemsEnabled()=false
+                override fun isEnabled(position:Int)=rows[position].allowed
+                override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
+                    val row=super.getView(position,convertView,parent)
+                    row.isEnabled=rows[position].allowed
+                    row.alpha=if(rows[position].allowed) 1f else .5f
+                    (row as? CheckedTextView)?.isChecked=rows[position].name in selected && rows[position].allowed
+                    return row
+                }
+            }
+            rows.forEachIndexed { index,choice -> list.setItemChecked(index,choice.allowed && choice.name in selected) }
+            list.setOnItemClickListener { _,_,position,_ ->
+                val choice=rows[position]
+                if(choice.allowed) {
+                    if(list.isItemChecked(position)) selected.add(choice.name) else selected.remove(choice.name)
+                }
+            }
+            list.setSelection(0)
+        }
+        user.setOnClickListener { display(false) }
+        system.setOnClickListener { display(true) }
+        display(false)
         LuncherAlertDialogBuilder(activity).setTitle("Choose apps to stop")
-            .setMultiChoiceItems(apps.map { it.second+" ("+it.first+")" }.toTypedArray(),checked) { _,which,value -> checked[which]=value }
+            .setView(panel)
             .setPositiveButton("Save") { _,_ ->
-                AutoStopApps.configure(activity,apps.filterIndexed { i,_ -> checked[i] }.map { it.first }.toSet(),
-                    AutoStopApps.onBoot(activity),AutoStopApps.onReturn(activity))
+                AutoStopApps.configure(activity,selected,AutoStopApps.onBoot(activity),AutoStopApps.onReturn(activity))
                 show(activity)
             }
             .setNegativeButton(android.R.string.cancel) { _,_ -> show(activity) }.show()

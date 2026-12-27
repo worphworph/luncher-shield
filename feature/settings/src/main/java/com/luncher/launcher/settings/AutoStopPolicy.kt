@@ -1,9 +1,10 @@
 package com.luncher.launcher.settings
 
-/** Only explicitly selected launchable third-party apps, plus the Play Store. */
+/** Explicitly selected ordinary apps and noncritical system apps. */
 internal object AutoStopPolicy {
     private val packageName=Regex("""[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)+""")
-    fun isAllowed(name:String,own:String,ordinary:Boolean):Boolean =
+    fun optionalSystemService(name:String):Boolean = name in setOf("com.android.vending","com.google.android.apps.mediashell","com.google.android.tvrecommendations")
+    fun isAllowed(name:String,own:String,ordinary:Boolean,launchableSystem:Boolean=false):Boolean =
         packageName.matches(name) && name!=own &&
             name!="com.luncher.launcher" && name!="com.luncher.launcher.shield" &&
             name!="com.android.systemui" && name!="com.android.settings" &&
@@ -11,7 +12,7 @@ internal object AutoStopPolicy {
             name!="com.google.android.katniss" && name!="com.google.android.tts" &&
             name!="moe.shizuku.privileged.api" &&
             name!="com.termux" && !name.startsWith("com.termux.") &&
-            !name.startsWith("org.tvbridge.") && (ordinary || name=="com.android.vending")
+            !name.startsWith("org.tvbridge.") && (ordinary || launchableSystem || optionalSystemService(name))
 
     /** Accept only this launcher's actual Home activity, never an app or its settings panel. */
     fun homeInForeground(line:String,own:String):Boolean {

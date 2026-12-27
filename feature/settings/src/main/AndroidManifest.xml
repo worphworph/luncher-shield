@@ -11,6 +11,9 @@
          Luncher alone seems the default. -->
     <queries>
         <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.android.vending" />
+        <package android:name="com.google.android.apps.mediashell" />
+        <package android:name="com.google.android.tvrecommendations" />
         <package android:name="com.nvidia.shieldtech.accessoryui" />
         <package android:name="com.nvidia.remotelocator" />
         <intent>

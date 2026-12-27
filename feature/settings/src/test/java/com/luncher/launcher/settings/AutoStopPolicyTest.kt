@@ -7,6 +7,10 @@ class AutoStopPolicyTest {
     @Test fun onlyApprovedAppKinds() {
         val own="com.luncher.launcher.shield"
         assertTrue(AutoStopPolicy.isAllowed("com.android.vending",own,false))
+        assertTrue(AutoStopPolicy.isAllowed("com.google.android.apps.mediashell",own,false))
+        assertTrue(AutoStopPolicy.isAllowed("com.google.android.tvrecommendations",own,false))
+        assertTrue(AutoStopPolicy.isAllowed("com.vendor.player",own,false,launchableSystem=true))
+        assertFalse(AutoStopPolicy.isAllowed("com.google.android.katniss",own,false,launchableSystem=true))
         assertTrue(AutoStopPolicy.isAllowed("com.example.player",own,true))
         assertFalse(AutoStopPolicy.isAllowed("com.android.vending; echo bad",own,true))
         for(name in listOf(own,"com.android.systemui","com.android.tv.settings","com.google.android.gms","com.termux","org.tvbridge.browser.gecko.dev","moe.shizuku.privileged.api"))
