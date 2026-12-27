@@ -168,6 +168,51 @@ object LocalShizukuLifecycle {
         }
     }
 
+
+    /** Read-only diagnostics on demand, using the existing local ADB authorization. */
+    fun exitHistory(context:Context):List<ExitHistoryPolicy.Entry>? {
+        if(!Build.MANUFACTURER.equals("NVIDIA",ignoreCase=true) || Build.VERSION.SDK_INT<30) return null
+        if(!occupied.compareAndSet(false,true)) return null
+        val app=context.applicationContext
+        val socket=Socket()
+        val watchdog=Thread {
+            try { Thread.sleep(60_000L); socket.close() }
+            catch(_:InterruptedException) { Thread.currentThread().interrupt() }
+            catch(_:Exception) {}
+        }.apply { isDaemon=true; start() }
+        var connection:AdbConnection?=null
+        try {
+            val dir=File(app.noBackupFilesDir,"local_shizuku_adb")
+            if(!dir.exists() && !dir.mkdirs()) return null
+            val privateKey=File(dir,"private.key")
+            val publicKey=File(dir,"public.key")
+            val crypto=if(privateKey.isFile && publicKey.isFile) AdbCrypto.loadAdbKeyPair(base64,privateKey,publicKey)
+            else {
+                if(privateKey.exists() || publicKey.exists()) return null
+                AdbCrypto.generateAdbKeyPair(base64).also { it.saveAdbKeyPair(privateKey,publicKey) }
+            }
+            socket.connect(InetSocketAddress("127.0.0.1",5555),1500)
+            socket.soTimeout=45_000
+            val adb=AdbConnection.create(socket,crypto)
+            connection=adb
+            if(!adb.connect(45L,TimeUnit.SECONDS,false)) return null
+            if(command(adb,"id -u")?.trim()!="2000") return null
+            if(command(adb,"getprop ro.build.fingerprint")?.trim()!=Build.FINGERPRINT) return null
+            val own=app.packageName
+            if(!Regex("""[A-Za-z][A-Za-z0-9_.]+""").matches(own)) return null
+            val apk=command(adb,"pm path "+own)?.lineSequence()?.firstOrNull { it.startsWith("package:") }?.substringAfter("package:")?.trim()
+            if(apk!=app.applicationInfo.sourceDir) return null
+            val result=command(adb,ExitHistoryPolicy.COMMAND) ?: return null
+            return ExitHistoryPolicy.parse(result)
+        } catch(_:Exception) { return null }
+        finally {
+            watchdog.interrupt()
+            runCatching { socket.close() }
+            runCatching { connection?.close() }
+            occupied.set(false)
+        }
+    }
+
     private fun safeApkPath(path:String)=path.startsWith("/data/app/") && path.endsWith("/base.apk") &&
         Regex("""/[A-Za-z0-9_./~+=-]+""").matches(path) && !path.contains("..")
 
