@@ -1,0 +1,149 @@
+package com.luncher.launcher.settings
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.widget.Toast
+import com.luncher.launcher.ui.LuncherAlertDialogBuilder
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
+
+/** No worker service, alarm or polling. All automation runs off actual Home lifecycle events. */
+object AutoStopApps {
+    private const val PREF="auto_stop_apps"
+    private const val SELECTED="selected"
+    private const val BOOT="on_boot"
+    private const val EXIT="on_return"
+    private const val LAST_BOOT="last_boot"
+    private val generation=AtomicLong()
+    private val launched=AtomicReference<String?>(null)
+    @Volatile private var homeActive=false
+    private fun prefs(context:Context)=context.applicationContext.getSharedPreferences(PREF,Context.MODE_PRIVATE)
+    internal fun selected(context:Context):Set<String> = prefs(context).getStringSet(SELECTED,emptySet()).orEmpty().toSet()
+    internal fun onBoot(context:Context)=prefs(context).getBoolean(BOOT,false)
+    internal fun onReturn(context:Context)=prefs(context).getBoolean(EXIT,false)
+    internal fun configure(context:Context,names:Set<String>,boot:Boolean,exit:Boolean) {
+        val editor=prefs(context).edit().putStringSet(SELECTED,names.filter { eligible(context,it) }.toSet())
+            .putBoolean(BOOT,boot).putBoolean(EXIT,exit)
+        if(boot && !onBoot(context)) bootCount(context)?.let { editor.putInt(LAST_BOOT,it) }
+        editor.apply()
+    }
+    private fun bootCount(context:Context):Int?=runCatching {
+        Settings.Global.getInt(context.contentResolver,Settings.Global.BOOT_COUNT)
+    }.getOrNull()
+
+    internal fun eligible(context:Context,name:String):Boolean=runCatching {
+        val pm=context.packageManager
+        val info=pm.getApplicationInfo(name,0)
+        val ordinary=(info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))==0
+        if(!info.enabled || !AutoStopPolicy.isAllowed(name,context.packageName,ordinary)) return@runCatching false
+        val keyboard=Settings.Secure.getString(context.contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/') ?: return@runCatching false
+        if(name==keyboard) return@runCatching false
+        val home=pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),0)
+            ?.activityInfo?.packageName
+        if(name==home) return@runCatching false
+        @Suppress("DEPRECATION")
+        val services=pm.getPackageInfo(name,PackageManager.GET_SERVICES).services.orEmpty()
+        if(services.any { it.permission=="android.permission.BIND_VPN_SERVICE" ||
+                it.permission=="android.permission.BIND_INPUT_METHOD" }) return@runCatching false
+        name=="com.android.vending" ||
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(name),0).isNotEmpty() ||
+            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(name),0).isNotEmpty()
+    }.getOrDefault(false)
+
+    internal fun isSelectedAndEligible(context:Context,name:String)=name in selected(context) && eligible(context,name)
+
+    fun onAppLaunched(context:Context,name:String) {
+        homeActive=false
+        generation.incrementAndGet()
+        launched.set(name.takeIf { onReturn(context) && isSelectedAndEligible(context,it) })
+    }
+    fun onHomePaused() {
+        homeActive=false
+        generation.incrementAndGet()
+    }
+    fun onHomeResumed(context:Context) {
+        val app=context.applicationContext
+        homeActive=true
+        val token=generation.incrementAndGet()
+        val returned=launched.getAndSet(null).takeIf { onReturn(app) }
+        if(!LocalShizukuLifecycle.autoStopAuthorized(app)) return
+        val boot=bootCount(app)
+        val bootDue=onBoot(app) && boot!=null && prefs(app).getInt(LAST_BOOT,-1)!=boot
+        val names=AutoStopPolicy.targets(selected(app),bootDue,returned).filter { eligible(app,it) }.toSet()
+        if(names.isEmpty()) return
+        Thread {
+            val active={ homeActive && generation.get()==token }
+            val done=LocalShizukuLifecycle.autoStop(app,names,false,active)
+            if(done && active() && bootDue && boot!=null) prefs(app).edit().putInt(LAST_BOOT,boot).apply()
+            if(!done && active() && returned!=null) Handler(Looper.getMainLooper()).post {
+                if(active()) Toast.makeText(app,"Auto-stop unavailable; check ADB authorization.",Toast.LENGTH_SHORT).show()
+            }
+        }.apply { isDaemon=true; start() }
+    }
+}
+
+/** A TV-remote-friendly list with independent boot and exit switches. */
+internal object AutoStopAppsEditor {
+    fun show(activity:Activity) {
+        val boot=AutoStopApps.onBoot(activity)
+        val exit=AutoStopApps.onReturn(activity)
+        val authorized=LocalShizukuLifecycle.autoStopAuthorized(activity)
+        val entries=arrayOf(
+            "Choose apps ("+AutoStopApps.selected(activity).size+")",
+            "After restart: "+if(boot) "On" else "Off",
+            "After returning Home: "+if(exit) "On" else "Off",
+            "Local ADB: "+if(authorized) "Authorized" else "Authorize"
+        )
+        LuncherAlertDialogBuilder(activity).setTitle("Auto-stop apps")
+            .setItems(entries) { _,which ->
+                when(which) {
+                    0 -> choose(activity)
+                    1 -> { AutoStopApps.configure(activity,AutoStopApps.selected(activity),!boot,exit); show(activity) }
+                    2 -> { AutoStopApps.configure(activity,AutoStopApps.selected(activity),boot,!exit); show(activity) }
+                    3 -> authorize(activity)
+                }
+            }.setNegativeButton(android.R.string.cancel,null).show()
+    }
+
+    private fun choose(activity:Activity) {
+        val pm=activity.packageManager
+        val candidates=activity.graph.installedApps.tvApps().map { it.launchable.packageName }.toSet()+setOf("com.android.vending")
+        val apps=candidates.filter { AutoStopApps.eligible(activity,it) }.map { name ->
+            name to runCatching { pm.getApplicationLabel(pm.getApplicationInfo(name,0)).toString() }.getOrDefault(name)
+        }.sortedWith(compareBy<Pair<String,String>> { it.second.lowercase() }.thenBy { it.first })
+        val existing=AutoStopApps.selected(activity)
+        val checked=BooleanArray(apps.size) { apps[it].first in existing }
+        LuncherAlertDialogBuilder(activity).setTitle("Choose apps to stop")
+            .setMultiChoiceItems(apps.map { it.second+" ("+it.first+")" }.toTypedArray(),checked) { _,which,value -> checked[which]=value }
+            .setPositiveButton("Save") { _,_ ->
+                AutoStopApps.configure(activity,apps.filterIndexed { i,_ -> checked[i] }.map { it.first }.toSet(),
+                    AutoStopApps.onBoot(activity),AutoStopApps.onReturn(activity))
+                show(activity)
+            }
+            .setNegativeButton(android.R.string.cancel) { _,_ -> show(activity) }.show()
+    }
+
+    private fun authorize(activity:Activity) {
+        LuncherAlertDialogBuilder(activity).setTitle("Authorize local ADB?")
+            .setMessage("Luncher will only stop your selected apps after restart or when you return Home. This can interrupt downloads, playback and background work in those apps. No data is deleted. Android may ask you to authorize the local ADB key.")
+            .setNegativeButton(android.R.string.cancel) { _,_ -> show(activity) }
+            .setPositiveButton("Authorize") { _,_ ->
+                Thread {
+                    val ok=LocalShizukuLifecycle.autoStop(activity.applicationContext,emptySet(),true) { false }
+                    activity.runOnUiThread {
+                        if(!activity.isFinishing && !activity.isDestroyed) {
+                            Toast.makeText(activity,if(ok) "Local ADB authorized" else "Local ADB unavailable or not authorized",Toast.LENGTH_LONG).show()
+                            show(activity)
+                        }
+                    }
+                }.apply { isDaemon=true; start() }
+            }.show()
+    }
+}

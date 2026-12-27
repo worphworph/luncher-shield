@@ -30,7 +30,7 @@ object FolderPopupStyle {
         var font = value.font
         var weight = value.weight
         var spacing = value.rowSpacingDp
-        var textScale = value.textScalePercent
+        var textSize = value.displayedMenuTextSp
         val density = activity.resources.displayMetrics.density
         val panel = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
@@ -43,13 +43,12 @@ object FolderPopupStyle {
             minimumHeight = (48 * density).roundToInt()
         }
         panel.addView(sample, LinearLayout.LayoutParams(-1, -2))
-        val sampleSize = sample.textSize
         fun redraw() {
-            val current = com.luncher.launcher.ui.PopupAppearance.Values(Color.HSVToColor(hsv), opacity, font, weight, radius, spacing, textScale)
+            val current = com.luncher.launcher.ui.PopupAppearance.Values(Color.HSVToColor(hsv), opacity, font, weight, radius, spacing, value.textScalePercent, textSize)
             sample.background = com.luncher.launcher.ui.roundRect(current.background, radius * density)
             sample.setTextColor(current.foreground)
             sample.typeface = clockTypeface(font, weight)
-            sample.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sampleSize * textScale / 100f)
+            sample.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, textSize.toFloat())
             sample.minimumHeight = ((48 + spacing) * density).roundToInt()
             sample.setShadowLayer(density, 0f, density, if (current.foreground == Color.WHITE) Color.BLACK else Color.WHITE)
         }
@@ -102,10 +101,12 @@ object FolderPopupStyle {
         }
         val minSpacing = com.luncher.launcher.ui.PopupAppearance.MIN_ROW_SPACING_DP
         val maxSpacing = com.luncher.launcher.ui.PopupAppearance.MAX_ROW_SPACING_DP
-        sliderOption(R.string.settings_menu_row_spacing, (maxSpacing - minSpacing) / 2, (spacing - minSpacing) / 2,
-            { n -> "${n * 2 + minSpacing} dp" }, { n -> spacing = n * 2 + minSpacing })
-        sliderOption(R.string.settings_menu_text_size, 10, (textScale - 80) / 5,
-            { n -> "${80 + n * 5}%" }, { n -> textScale = 80 + n * 5 })
+        sliderOption(R.string.settings_menu_row_spacing, maxSpacing - minSpacing, spacing - minSpacing,
+            { n -> "${n + minSpacing} dp" }, { n -> spacing = n + minSpacing })
+        val minText = com.luncher.launcher.ui.PopupAppearance.MIN_MENU_TEXT_SP
+        val maxText = com.luncher.launcher.ui.PopupAppearance.MAX_MENU_TEXT_SP
+        sliderOption(R.string.settings_menu_text_size, maxText - minText, textSize - minText,
+            { n -> "${minText + n} sp" }, { n -> textSize = minText + n })
 
         fun choice(title: Int, options: IntArray, selected: Int, changed: (Int) -> Unit) {
             panel.addView(TextView(activity).apply { setText(title) })
@@ -141,7 +142,7 @@ object FolderPopupStyle {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 com.luncher.launcher.ui.PopupAppearance.save(activity, com.luncher.launcher.ui.PopupAppearance.Values(
-                    Color.HSVToColor(hsv), opacity, font, weight, radius, spacing, textScale))
+                    Color.HSVToColor(hsv), opacity, font, weight, radius, spacing, value.textScalePercent, textSize))
                 changed()
             }.show()
         redraw()

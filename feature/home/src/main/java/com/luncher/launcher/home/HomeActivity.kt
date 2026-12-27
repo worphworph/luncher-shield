@@ -224,6 +224,7 @@ class HomeActivity : Activity() {
     // read. Moving an app ended as it stopped.
     override fun onResume() {
         super.onResume()
+        com.luncher.launcher.settings.AutoStopApps.onHomeResumed(this)
         val adaptive = com.luncher.launcher.ui.AdaptiveTheme
         val selection = adaptive.isEnabled(this) to adaptive.source(this)
         if (selection != adaptiveSelection) {
@@ -265,6 +266,11 @@ class HomeActivity : Activity() {
         else @Suppress("DEPRECATION") registerReceiver(calendarDateChanged, dateEvents)
         refresh()
         refreshDynamicCalendars()
+    }
+
+    override fun onPause() {
+        com.luncher.launcher.settings.AutoStopApps.onHomePaused()
+        super.onPause()
     }
 
     override fun onStop() {
@@ -855,6 +861,7 @@ class HomeActivity : Activity() {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         try {
             startActivity(intent)
+            com.luncher.launcher.settings.AutoStopApps.onAppLaunched(this, app.launchable.packageName)
         } catch (e: ActivityNotFoundException) {
             refresh()   // uninstalled since the tiles were read: drop its tile
         }

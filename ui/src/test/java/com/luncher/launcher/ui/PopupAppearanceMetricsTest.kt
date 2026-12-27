@@ -34,6 +34,27 @@ class PopupAppearanceMetricsTest {
         assertEquals(12, row.paddingTop)
         assertEquals(base, label.textSize, .02f)
     }
+    @Test fun `explicit menu size is absolute and supports small sizes with legacy settings`() {
+        val c = RuntimeEnvironment.getApplication()
+        val old = PopupAppearance.readStored(c)
+        val label = TextView(c)
+        label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP,18f)
+        assertEquals(14,PopupAppearance.Values(textScalePercent=80).displayedMenuTextSp)
+        try {
+            val size=PopupAppearance.Values(menuTextSizeSp=10,rowSpacingDp=-14)
+            PopupAppearance.save(c,size)
+            assertEquals(size,PopupAppearance.read(c))
+            val expected=android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,10f,c.resources.displayMetrics)
+            PopupAppearance.applyFonts(label,size)
+            assertEquals(expected,label.textSize,.02f)
+            PopupAppearance.applyFonts(label,size,nativeMenuRow=true)
+            assertEquals(expected,label.textSize,.02f)
+            PopupAppearance.applyFonts(label,size,nativeMenuRow=true)
+            assertEquals(expected,label.textSize,.02f)
+            assertEquals(8,PopupAppearance.Values(menuTextSizeSp=1).displayedMenuTextSp)
+            assertEquals(32,PopupAppearance.Values(menuTextSizeSp=40).displayedMenuTextSp)
+        } finally { PopupAppearance.save(c,old) }
+    }
     @Test fun `raised menu surface follows selected hue and opacity`() {
         val color = android.graphics.Color.HSVToColor(floatArrayOf(210f, .65f, .35f))
         val dark = PopupAppearance.Values(color = color, opacity = 73)

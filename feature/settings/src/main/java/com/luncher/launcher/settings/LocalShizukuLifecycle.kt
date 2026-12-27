@@ -100,6 +100,74 @@ object LocalShizukuLifecycle {
         }
     }
 
+    /** Separate explicit opt-in for app stopping; never starts Shizuku. */
+    fun autoStopAuthorized(context:Context):Boolean =
+        File(context.applicationContext.noBackupFilesDir,"local_shizuku_adb/auto_stop_authorized").isFile
+
+    /** Fixed local command only. An interactive authorization request never stops an app. */
+    fun autoStop(context:Context,names:Set<String>,allowPrompt:Boolean,stillHome:()->Boolean):Boolean {
+        if(!Build.MANUFACTURER.equals("NVIDIA",ignoreCase=true) || Build.VERSION.SDK_INT<26) return false
+        if(allowPrompt && names.isNotEmpty()) return false
+        if(!allowPrompt && (!autoStopAuthorized(context) || names.isEmpty() || !stillHome())) return false
+        if(!occupied.compareAndSet(false,true)) return false
+        val app=context.applicationContext
+        val socket=Socket()
+        val timedOut=AtomicBoolean(false)
+        val watchdog=Thread {
+            try { Thread.sleep(if(allowPrompt) 60_000L else 12_000L); timedOut.set(true); socket.close() }
+            catch(_:InterruptedException) { Thread.currentThread().interrupt() }
+            catch(_:Exception) {}
+        }.apply { isDaemon=true; start() }
+        var connection:AdbConnection?=null
+        try {
+            val dir=File(app.noBackupFilesDir,"local_shizuku_adb")
+            if(!dir.exists() && (!allowPrompt || !dir.mkdirs())) return false
+            val privateKey=File(dir,"private.key")
+            val publicKey=File(dir,"public.key")
+            val crypto=if(privateKey.isFile && publicKey.isFile) AdbCrypto.loadAdbKeyPair(base64,privateKey,publicKey)
+            else {
+                if(!allowPrompt || privateKey.exists() || publicKey.exists()) return false
+                AdbCrypto.generateAdbKeyPair(base64).also { it.saveAdbKeyPair(privateKey,publicKey) }
+            }
+            socket.connect(InetSocketAddress("127.0.0.1",5555),1500)
+            socket.soTimeout=if(allowPrompt) 45_000 else 8_000
+            val adb=AdbConnection.create(socket,crypto)
+            connection=adb
+            if(!adb.connect(if(allowPrompt) 45L else 6L,TimeUnit.SECONDS,!allowPrompt)) return false
+            if(command(adb,"id -u")?.trim()!="2000") return false
+            if(command(adb,"getprop ro.build.fingerprint")?.trim()!=Build.FINGERPRINT) return false
+            val own=app.packageName
+            if(!Regex("""[A-Za-z][A-Za-z0-9_.]+""").matches(own)) return false
+            val apk=command(adb,"pm path "+own)?.lineSequence()?.firstOrNull { it.startsWith("package:") }?.substringAfter("package:")?.trim()
+            if(apk!=app.applicationInfo.sourceDir) return false
+            if(allowPrompt) {
+                if(timedOut.get()) return false
+                File(dir,"auto_stop_authorized").writeText("yes")
+                return true
+            }
+            val ordinary=command(adb,"pm list packages -3 -e --user 0")?.lineSequence()
+                ?.map { it.trim().removePrefix("package:") }?.toSet() ?: return false
+            val enabled=command(adb,"pm list packages -e --user 0")?.lineSequence()
+                ?.map { it.trim().removePrefix("package:") }?.toSet() ?: return false
+            for(name in names.sorted()) {
+                if(timedOut.get() || !stillHome()) return false
+                // Re-check current opt-in and protected packages immediately before each stop.
+                if(!AutoStopApps.isSelectedAndEligible(app,name) || name !in enabled ||
+                    !AutoStopPolicy.isAllowed(name,own,name in ordinary)) continue
+                val resumed=command(adb,"dumpsys activity activities | grep -m1 'mResumedActivity:'") ?: return false
+                if(!AutoStopPolicy.homeInForeground(resumed,own) || !stillHome()) return false
+                if(command(adb,"am force-stop --user 0 "+name)==null) return false
+            }
+            return true
+        } catch(_:Exception) { return false }
+        finally {
+            watchdog.interrupt()
+            runCatching { socket.close() }
+            runCatching { connection?.close() }
+            occupied.set(false)
+        }
+    }
+
     private fun safeApkPath(path:String)=path.startsWith("/data/app/") && path.endsWith("/base.apk") &&
         Regex("""/[A-Za-z0-9_./~+=-]+""").matches(path) && !path.contains("..")
 

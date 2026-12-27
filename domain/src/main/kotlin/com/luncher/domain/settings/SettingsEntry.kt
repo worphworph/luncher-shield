@@ -30,6 +30,9 @@ sealed interface SettingsEntry {
     /** On-demand device memory and storage information. */
     data object DeviceStatus : SettingsEntry
 
+    /** User-selected applications stopped on boot or after returning Home. */
+    data object AutoStopApps : SettingsEntry
+
     /** User-confirmed device restart via optional privileged service. */
     data object RestartShield : SettingsEntry
 

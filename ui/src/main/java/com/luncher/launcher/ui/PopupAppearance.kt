@@ -17,6 +17,9 @@ object PopupAppearance {
     const val MIN_ROW_SPACING_DP = -24
     const val MAX_ROW_SPACING_DP = 16
     const val MIN_ROW_HEIGHT_DP = 32
+    const val DEFAULT_MENU_TEXT_SP = 18
+    const val MIN_MENU_TEXT_SP = 8
+    const val MAX_MENU_TEXT_SP = 32
     private const val DEFAULT_NATIVE_ROW_HEIGHT_DP = 56
     data class Values(
         val color: Int = 0xff202124.toInt(),
@@ -25,8 +28,14 @@ object PopupAppearance {
         val weight: ClockWeight = ClockWeight.REGULAR,
         val radius: Int = 16,
         val rowSpacingDp: Int = 0,
+        // Retain the old value until an explicit menu size is selected.
         val textScalePercent: Int = 100,
+        val menuTextSizeSp: Int? = null,
     ) {
+        val displayedMenuTextSp: Int get() = (menuTextSizeSp ?: (DEFAULT_MENU_TEXT_SP * textScalePercent / 100f).roundToInt())
+            .coerceIn(MIN_MENU_TEXT_SP, MAX_MENU_TEXT_SP)
+        val effectiveTextScale: Float get() = menuTextSizeSp?.coerceIn(MIN_MENU_TEXT_SP,MAX_MENU_TEXT_SP)
+            ?.let { it.toFloat() / DEFAULT_MENU_TEXT_SP } ?: (textScalePercent.coerceIn(80,130) / 100f)
         val background: Int get() = Color.argb((opacity * 255f / 100).roundToInt(),
             Color.red(color), Color.green(color), Color.blue(color))
         val foreground: Int get() = if (opacity >= 65) com.luncher.domain.appearance.adaptiveForeground(color) else Color.WHITE
@@ -65,14 +74,18 @@ object PopupAppearance {
             ClockWeight.entries.firstOrNull { it.name == p.getString("weight", null) } ?: ClockWeight.REGULAR,
             p.getInt("radius", 16).coerceIn(0, 56),
             p.getInt("rowSpacingDp", 0).coerceIn(MIN_ROW_SPACING_DP, MAX_ROW_SPACING_DP),
-            p.getInt("textScalePercent", 100).coerceIn(80, 130))
+            p.getInt("textScalePercent", 100).coerceIn(80, 130),
+            if(p.contains("menuTextSizeSp")) p.getInt("menuTextSizeSp",DEFAULT_MENU_TEXT_SP).coerceIn(MIN_MENU_TEXT_SP,MAX_MENU_TEXT_SP) else null)
     }
     fun save(context: Context, values: Values) {
-        prefs(context).edit().putInt("color", values.color).putInt("opacity", values.opacity)
+        val editor = prefs(context).edit().putInt("color", values.color).putInt("opacity", values.opacity)
             .putString("font", values.font.name).putString("weight", values.weight.name)
             .putInt("radius", values.radius)
             .putInt("rowSpacingDp", values.rowSpacingDp.coerceIn(MIN_ROW_SPACING_DP, MAX_ROW_SPACING_DP))
-            .putInt("textScalePercent", values.textScalePercent.coerceIn(80, 130)).apply()
+            .putInt("textScalePercent", values.textScalePercent.coerceIn(80, 130))
+        if(values.menuTextSizeSp==null) editor.remove("menuTextSizeSp")
+        else editor.putInt("menuTextSizeSp",values.displayedMenuTextSp)
+        editor.apply()
     }
 
     // Main-thread weak maps preserve each view's original XML dimensions through repeat styling,
@@ -103,7 +116,7 @@ object PopupAppearance {
         val bottom = (base.bottom + extra - extra / 2).coerceAtLeast(0)
         if (view.minimumHeight != height) view.minimumHeight = height
         if (view.paddingTop != top || view.paddingBottom != bottom) view.setPaddingRelative(base.start, top, base.end, bottom)
-        return changed && (previous != null || style.rowSpacingDp != 0 || style.textScalePercent != 100 ||
+        return changed && (previous != null || style.rowSpacingDp != 0 || style.effectiveTextScale != 1f ||
             style.font != ClockFont.SANS || style.weight != ClockWeight.REGULAR)
     }
 
@@ -121,7 +134,7 @@ object PopupAppearance {
         }
     }
 
-    fun applyFonts(view: View, style: Values) {
+    fun applyFonts(view: View, style: Values, nativeMenuRow: Boolean = false) {
         val accent = AdaptiveTheme.color()
         if (view is android.widget.SeekBar) {
             if (accent != null) {
@@ -138,7 +151,9 @@ object PopupAppearance {
         }
         if (view is TextView) {
             val base = textSizes.getOrPut(view) { view.textSize }
-            val size = base * style.textScalePercent.coerceIn(80, 130) / 100f
+            val size = if(nativeMenuRow && style.menuTextSizeSp!=null) android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP,style.displayedMenuTextSp.toFloat(),view.resources.displayMetrics)
+                else base * style.effectiveTextScale
             if (kotlin.math.abs(view.textSize - size) > 0.01f) view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
             val face = clockTypeface(style.font, style.weight)
             if (view.typeface != face) view.typeface = face
@@ -161,7 +176,7 @@ fun AlertDialog.applyPopupAppearance() {
         // Keep its own colors; only native list rows and action buttons use this selector.
         val entry = customEntry || view is ListEntry
         if (view is TextView) {
-            PopupAppearance.applyFonts(view, style)
+            PopupAppearance.applyFonts(view, style, nativeMenuRow = nativeRow && !entry)
             when {
                 view is android.widget.EditText -> PopupAppearance.styleInput(view, style.foreground)
                 entry || view is PillButton -> Unit
