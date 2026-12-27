@@ -258,4 +258,21 @@ class HomeNotificationsTest {
         assertFalse(disabled.allows("com.android.shell",received,true,true))
         assertTrue(disabled.allows("android",com.luncher.domain.settings.NotificationKind.SYSTEM,true,false))
     }
+    @Test fun browserForegroundEvidenceOnlySuppressesExactBrowserAndNeverStaleEvents() {
+        val policy=TransferBrowserForeground
+        val unknown=TransferBrowserForeground.Evidence()
+        val browser=policy.reduce(unknown,policy.PACKAGE,1,100)
+        assertTrue(browser.browser)
+        assertEquals(browser,policy.reduce(browser,"com.other",2,101))
+        assertEquals(browser,policy.reduce(browser,"com.other",1,99))
+        val other=policy.reduce(browser,"com.other",1,102)
+        assertFalse(other.browser)
+        assertEquals(other,policy.reduce(other,policy.PACKAGE,1,100))
+        assertFalse(policy.reduce(browser,policy.PACKAGE,2,103).browser)
+        assertFalse(policy.reduce(browser,policy.PACKAGE,23,104).browser)
+        val home=TransferBrowserForeground.Evidence(false,200)
+        assertEquals(home,policy.reduce(home,policy.PACKAGE,1,199))
+        assertTrue(policy.reduce(home,policy.PACKAGE,1,201).browser)
+        assertFalse(policy.reduce(unknown,policy.PACKAGE+".other",1,100).browser)
+    }
 }

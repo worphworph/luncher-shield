@@ -1,5 +1,8 @@
 package com.luncher.launcher.home
 
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -9,6 +12,7 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.text.TextUtils
@@ -96,6 +100,43 @@ internal object BridgeTransferProgress {
     }
 }
 
+/** Content-free foreground evidence from already-granted Android Usage Access. No new grant,
+ * no polling. Only the latest foreground transition and whether it belongs to TV Bridge survive. */
+internal object TransferBrowserForeground {
+    const val PACKAGE="org.tvbridge.browser.gecko.dev"
+    data class Evidence(val browser:Boolean=false,val at:Long=0L)
+    fun reduce(previous:Evidence,pkg:String?,type:Int,time:Long):Evidence {
+        if(time<previous.at) return previous
+        return when(type) {
+            1 -> Evidence(pkg==PACKAGE,time) // ACTIVITY_RESUMED / MOVE_TO_FOREGROUND
+            2,23 -> if(pkg==PACKAGE && previous.browser) Evidence(false,time) else previous // PAUSED / STOPPED
+            else -> previous
+        }
+    }
+
+    fun read(context:Context,previous:Evidence,initial:Boolean):Evidence {
+        return runCatching {
+            val ops=context.getSystemService(AppOpsManager::class.java) ?: return Evidence()
+            if(ops.checkOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS,Process.myUid(),context.packageName)!=AppOpsManager.MODE_ALLOWED)
+                return Evidence()
+            val usage=context.getSystemService(UsageStatsManager::class.java) ?: return Evidence()
+            val now=System.currentTimeMillis()
+            val base=if(previous.at>now) Evidence() else previous
+            val window=if(initial || previous.at>now) 30*60_000L else 10_000L
+            val events=usage.queryEvents((now-window).coerceAtLeast(0L),now) ?: return Evidence()
+            val event=UsageEvents.Event()
+            var result=base
+            var count=0
+            while(events.hasNextEvent()) {
+                if(++count>1024) return Evidence() // uncertain, never hide on partial evidence
+                if(!events.getNextEvent(event)) break
+                result=reduce(result,event.packageName,event.eventType,event.timeStamp)
+            }
+            result
+        }.getOrDefault(Evidence())
+    }
+}
+
 internal object BridgeTransferOverlay {
     private val main=Handler(Looper.getMainLooper())
     private val tracker=BridgeTransferProgress.Tracker()
@@ -108,6 +149,12 @@ internal object BridgeTransferOverlay {
     private var progress:ProgressBar?=null
     private var params:WindowManager.LayoutParams?=null
     private var lastRender=0L
+    private var renderedTransferId:String?=null
+    private var foreground=TransferBrowserForeground.Evidence()
+    private var foregroundInitial=true
+    private var foregroundPending=false
+    private var foregroundGeneration=0
+    private var lastForegroundRead=0L
 
     /** A notification is deferred only while its matching transfer overlay is visible. */
     fun displayedTransfer():BridgeTransferProgress.Event? = tracker.active?.takeIf {
@@ -121,6 +168,14 @@ internal object BridgeTransferOverlay {
         homeIcon?.get()?.let { measureIconTop(it)?.let { y -> lastIconTop=y } }
         homeIcon=icon?.let { WeakReference(it) }
         icon?.let { measureIconTop(it)?.let { y -> lastIconTop=y } }
+        if(icon!=null) {
+            // Actual Home resume is stronger than any delayed UsageEvents entry.
+            foreground=TransferBrowserForeground.Evidence(false,System.currentTimeMillis())
+            foregroundGeneration++
+            tracker.active?.takeIf { !tracker.expired(SystemClock.elapsedRealtime()) }?.let {
+                renderActive(icon.context.applicationContext,it,true)
+            }
+        }
         updatePosition()
     }
 
@@ -155,16 +210,60 @@ internal object BridgeTransferOverlay {
     fun accept(context:Context,event:BridgeTransferProgress.Event) {
         if(Build.VERSION.SDK_INT<26 || !Settings.canDrawOverlays(context)) { hide(); return }
         val now=SystemClock.elapsedRealtime()
-        val priorDisplayed=displayedTransfer()?.id
+        val previous=tracker.active?.id
         if(!tracker.accept(event,now)) return
         main.removeCallbacks(expire)
         val current=tracker.active
         if(current==null) { hide(); return }
         // No timer while inactive; this one callback only removes a stale active receipt.
         main.postDelayed(expire,BridgeTransferProgress.IDLE_MS)
-        if(panel!=null && now-lastRender<200L && (current.total==0L || current.written!=current.total)) return
+        if(previous!=current.id) {
+            foregroundGeneration++
+            foregroundInitial=true
+            lastForegroundRead=0L
+        }
+        if(homeIcon?.get()?.isShown==true) {
+            foreground=TransferBrowserForeground.Evidence(false,System.currentTimeMillis())
+            renderActive(context,current)
+            return
+        }
+        // One bounded asynchronous query per actual transfer progress (at most once/second).
+        // No independent polling; when another app comes forward, the next progress event
+        // restores the latest receipt. Home restore is immediate via home().
+        if(!foregroundPending && (foregroundInitial || now-lastForegroundRead>=1000L)) {
+            foregroundPending=true
+            lastForegroundRead=now
+            val generation=foregroundGeneration
+            val evidence=foreground
+            val initial=foregroundInitial
+            Thread {
+                val result=TransferBrowserForeground.read(context,evidence,initial)
+                main.post {
+                    foregroundPending=false
+                    if(generation!=foregroundGeneration) return@post
+                    foreground=result
+                    foregroundInitial=false
+                    tracker.active?.takeIf { it.id==current.id && !tracker.expired(SystemClock.elapsedRealtime()) }?.let {
+                        renderActive(context,it,true)
+                    }
+                }
+            }.apply { isDaemon=true; start() }
+        }
+        if(!foregroundInitial) renderActive(context,current)
+    }
+
+    private fun renderActive(context:Context,current:BridgeTransferProgress.Event,force:Boolean=false) {
+        if(Build.VERSION.SDK_INT<26 || !Settings.canDrawOverlays(context)) { hide(); return }
+        if(foreground.browser) {
+            removeWindow() // retain tracker and existing expiry while browser's own indicator is visible
+            return
+        }
+        val priorDisplayed=renderedTransferId
+        val now=SystemClock.elapsedRealtime()
+        if(!force && panel!=null && now-lastRender<200L && (current.total==0L || current.written!=current.total)) return
         lastRender=now
         if(panel==null && !show(context)) return
+        renderedTransferId=current.id
         if(priorDisplayed!=current.id) HomeNotifications.transferChanged()
         updatePosition()
         title?.text=current.name
@@ -221,9 +320,17 @@ internal object BridgeTransferOverlay {
 
     private fun hide() {
         main.removeCallbacks(expire)
+        foregroundGeneration++
+        foreground=TransferBrowserForeground.Evidence()
+        foregroundInitial=true
+        lastForegroundRead=0L
+        removeWindow()
+    }
+
+    private fun removeWindow() {
         val wasVisible=panel!=null
         panel?.let { view -> runCatching { manager?.removeViewImmediate(view) } }
-        manager=null; panel=null; title=null; detail=null; progress=null; params=null
+        manager=null; panel=null; title=null; detail=null; progress=null; params=null; renderedTransferId=null
         if(wasVisible) HomeNotifications.transferChanged()
     }
 }
