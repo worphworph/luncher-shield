@@ -198,8 +198,10 @@ class DeviceStatusDashboardTest {
             addState(intArrayOf(),android.graphics.drawable.ColorDrawable(light))
         }
         assertEquals(light,AutoStopAppsEditor.focusedChoiceText(selector,context,light))
-        assertEquals(android.graphics.Color.BLACK,AutoStopAppsEditor.focusedChoiceText(
-            android.graphics.drawable.ColorDrawable(light),context,dark))
+        val onLight=AutoStopAppsEditor.focusedChoiceText(
+            android.graphics.drawable.ColorDrawable(light),context,dark)
+        assertEquals(0xff141515.toInt(),onLight) // The shared readable near-black role, not pure black.
+        assertTrue(com.luncher.domain.appearance.adaptiveContrast(onLight,light)>=4.5)
         assertEquals(light,AutoStopAppsEditor.focusedChoiceText(null,context,dark))
     }
     @Test fun autoStopCheckedMarkKeepsOriginalOrangeOnFocusedRows() {
