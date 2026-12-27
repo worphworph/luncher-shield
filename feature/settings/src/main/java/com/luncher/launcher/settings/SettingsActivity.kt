@@ -110,7 +110,6 @@ class SettingsActivity : Activity() {
         SettingsEntry.Vpn -> R.string.settings_vpn
         SettingsEntry.Notifications -> R.string.settings_notification_filters
         SettingsEntry.DeviceStatus -> R.string.settings_device_status
-        SettingsEntry.AutoStopApps -> R.string.settings_auto_stop_apps
         SettingsEntry.RestartShield -> R.string.settings_restart_shield
         SettingsEntry.FindRemote -> R.string.settings_find_remote
         SettingsEntry.Layouts -> R.string.settings_layouts
@@ -125,7 +124,6 @@ class SettingsActivity : Activity() {
         SettingsEntry.Vpn -> UiR.drawable.icon_tv
         SettingsEntry.Notifications -> UiR.drawable.icon_notification_envelope
         SettingsEntry.DeviceStatus -> UiR.drawable.icon_tv
-        SettingsEntry.AutoStopApps -> UiR.drawable.icon_tv
         SettingsEntry.RestartShield -> R.drawable.settings_restart
         SettingsEntry.FindRemote -> R.drawable.settings_remote
         SettingsEntry.Layouts -> UiR.drawable.icon_folder
@@ -136,7 +134,7 @@ class SettingsActivity : Activity() {
 
     /** At the entry's end: a screen of Luncher's, or another app. */
     private fun end(entry: SettingsEntry): Int = when (entry) {
-        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.Notifications, SettingsEntry.DeviceStatus, SettingsEntry.AutoStopApps -> UiR.drawable.icon_chevron
+        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.Notifications, SettingsEntry.DeviceStatus -> UiR.drawable.icon_chevron
         SettingsEntry.SystemSettings, SettingsEntry.RestartShield, SettingsEntry.FindRemote -> UiR.drawable.icon_open
     }
 
@@ -146,7 +144,6 @@ class SettingsActivity : Activity() {
         SettingsEntry.Vpn -> VpnShortcutEditor.show(this)
         SettingsEntry.Notifications -> NotificationFilterEditor.show(this)
         SettingsEntry.DeviceStatus -> openOwnPanel(Intent(this, DeviceStatusActivity::class.java))
-        SettingsEntry.AutoStopApps -> AutoStopAppsEditor.show(this)
         SettingsEntry.RestartShield -> askRestartShield()
         SettingsEntry.FindRemote -> findRemote()
         SettingsEntry.Layouts -> showLayouts()

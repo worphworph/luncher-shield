@@ -1600,7 +1600,11 @@ class DeviceStatusActivity : Activity() {
             controls.addView(action("Sort: "+processSort.name,cardText) { processSort=ProcessSort.entries[(processSort.ordinal+1)%ProcessSort.entries.size]; restoreFocusTag="process-sort"; render() }.apply { tag="process-sort" },LinearLayout.LayoutParams(0,-2,1f))
             controls.addView(action(if(playbackReview) "View: Cached processes" else "View: All processes",cardText) { playbackReview=!playbackReview; playbackSelected.clear(); restoreFocusTag="playback-toggle"; if(playbackReview) refreshProcesses() else render() }.apply { tag="playback-toggle" },LinearLayout.LayoutParams(0,-2,1.4f))
             addView(controls)
-            addView(action("Exit history",cardText) { ExitHistoryEditor.show(this@DeviceStatusActivity) }.apply { tag="exit-history" })
+            addView(LinearLayout(this@DeviceStatusActivity).apply {
+                orientation=LinearLayout.HORIZONTAL
+                addView(action("Exit history",cardText) { ExitHistoryEditor.show(this@DeviceStatusActivity) }.apply { tag="exit-history" },LinearLayout.LayoutParams(0,-2,1f))
+                addView(action("Auto-stop apps",cardText) { AutoStopAppsEditor.show(this@DeviceStatusActivity) }.apply { tag="auto-stop-apps" },LinearLayout.LayoutParams(0,-2,1f))
+            })
             val eligibleNow=report?.apps.orEmpty().filter { it.cachedCandidate }
             val pss=eligibleNow.mapNotNull { it.pss }.sum()
             addView(action("Free RAM ("+eligibleNow.size+" apps)"+(if(pss>0) " · "+bytes(pss)+" PSS" else ""),cardText) { confirmPlaybackStop(all=true) }.apply {
