@@ -226,4 +226,11 @@ class HomeNotificationsTest {
         assertEquals(null,tracker.active)
         assertFalse(tracker.accept(event(90,request=other)!!,54000))
     }
+    @Test fun transferOverlayAnchorsToVisibleIconNotTallClockOrLogo() {
+        // 32dp top, 40dp control, 8dp internal padding, 3dp visual gap.
+        assertEquals(67,BridgeTransferOverlay.iconEdgeY(32,40,8,3,16))
+        // Scaled icon and a different actual screen position use the same optical edge.
+        assertEquals(89,BridgeTransferOverlay.iconEdgeY(46,50,10,3,16))
+        assertEquals(16,BridgeTransferOverlay.iconEdgeY(-40,40,8,3,16))
+    }
 }

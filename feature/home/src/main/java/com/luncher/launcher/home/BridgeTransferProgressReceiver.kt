@@ -99,7 +99,8 @@ internal object BridgeTransferProgress {
 internal object BridgeTransferOverlay {
     private val main=Handler(Looper.getMainLooper())
     private val tracker=BridgeTransferProgress.Tracker()
-    private var homeBar:WeakReference<View>?=null
+    private var homeIcon:WeakReference<View>?=null
+    private var lastIconTop:Int?=null
     private var manager:WindowManager?=null
     private var panel:LinearLayout?=null
     private var title:TextView?=null
@@ -110,22 +111,40 @@ internal object BridgeTransferOverlay {
     private val expire=Runnable { if(tracker.expired(SystemClock.elapsedRealtime())) hide() }
     private fun dp(context:Context,value:Int)=(context.resources.displayMetrics.density*value+.5f).toInt()
 
-    fun home(bar:View?) {
-        homeBar=bar?.let { WeakReference(it) }
-        val view=panel ?: return
-        val layout=params ?: return
-        layout.y=top(view.context)
-        runCatching { manager?.updateViewLayout(view,layout) }
+    fun home(icon:View?) {
+        // Keep the last measured icon edge when moving from Home into another app.
+        homeIcon?.get()?.let { measureIconTop(it)?.let { y -> lastIconTop=y } }
+        homeIcon=icon?.let { WeakReference(it) }
+        icon?.let { measureIconTop(it)?.let { y -> lastIconTop=y } }
+        updatePosition()
     }
 
+    private fun measureIconTop(icon:View):Int? {
+        if(!icon.isAttachedToWindow || !icon.isShown || icon.height<=0) return null
+        val xy=IntArray(2)
+        icon.getLocationOnScreen(xy)
+        return iconEdgeY(xy[1],icon.height,icon.paddingBottom,dp(icon.context,3),dp(icon.context,16))
+    }
+
+    internal fun iconEdgeY(top:Int,height:Int,bottomPadding:Int,gap:Int,minimum:Int):Int =
+        (top+height-bottomPadding.coerceIn(0,height)+gap).coerceAtLeast(minimum)
+
     private fun top(context:Context):Int {
-        val bar=homeBar?.get()
-        if(bar!=null && bar.isAttachedToWindow && bar.height>0) {
-            val xy=IntArray(2)
-            bar.getLocationOnScreen(xy)
-            return (xy[1]+bar.height+dp(context,8)).coerceAtLeast(dp(context,16))
-        }
-        return dp(context,76)
+        homeIcon?.get()?.let { measureIconTop(it)?.let { y -> lastIconTop=y } }
+        return lastIconTop ?: iconEdgeY(
+            context.resources.getDimensionPixelSize(R.dimen.home_padding_vertical),
+            context.resources.getDimensionPixelSize(R.dimen.home_settings_size),
+            context.resources.getDimensionPixelSize(R.dimen.home_settings_padding),
+            dp(context,3),dp(context,16))
+    }
+
+    private fun updatePosition() {
+        val view=panel ?: return
+        val layout=params ?: return
+        val y=top(view.context)
+        if(layout.y==y) return
+        layout.y=y
+        runCatching { manager?.updateViewLayout(view,layout) }
     }
 
     fun accept(context:Context,event:BridgeTransferProgress.Event) {
@@ -140,6 +159,7 @@ internal object BridgeTransferOverlay {
         if(panel!=null && now-lastRender<200L && (current.total==0L || current.written!=current.total)) return
         lastRender=now
         if(panel==null && !show(context)) return
+        updatePosition()
         title?.text=current.name
         val percent=current.percent
         detail?.text=when {

@@ -224,7 +224,7 @@ class HomeActivity : Activity() {
     // read. Moving an app ended as it stopped.
     override fun onResume() {
         super.onResume()
-        BridgeTransferOverlay.home(topBar)
+        BridgeTransferOverlay.home(findViewById(R.id.home_settings))
         com.luncher.launcher.settings.AutoStopApps.onHomeResumed(this)
         val adaptive = com.luncher.launcher.ui.AdaptiveTheme
         val selection = adaptive.isEnabled(this) to adaptive.source(this)
