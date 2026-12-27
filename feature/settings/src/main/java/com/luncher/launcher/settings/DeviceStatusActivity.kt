@@ -1154,6 +1154,30 @@ class DeviceStatusActivity : Activity() {
         else emptyCard(if(busy) "Reading installed applications…" else "Select Refresh for installed application inventory.")
     }
 
+    private fun uninstallProtected(name:String)=UninstallProtection.isProtected(name,packageName,UninstallProtection.selected(this))
+    private fun protectedText():Int=readable(composite(alpha(cardText,.65f),actualCard),actualCard,4.5)
+
+    private fun showUninstallProtection(focusTag:String) {
+        val selected=UninstallProtection.selected(this)
+        val apps=(visibleInstalledApplications().map(::unmeasuredApp)+managerRows+storageRows)
+            .distinctBy { it.packageName }
+            .filter { it.system==false && it.packageName!=packageName }
+            .sortedWith(compareBy<AppSpace> { it.name.lowercase(Locale.ROOT) }.thenBy { it.packageName })
+        val pending=apps.map { it.packageName in selected }.toBooleanArray()
+        val labels=apps.map { it.name+" ("+it.packageName+")" }.toTypedArray()
+        val dialog=LuncherAlertDialogBuilder(this)
+            .setTitle("Protect apps from uninstall · Luncher always protected")
+            .setMultiChoiceItems(labels,pending) { _,index,checked -> pending[index]=checked }
+            .setNegativeButton(android.R.string.cancel,null)
+            .setPositiveButton("Save") { _,_ ->
+                val names=apps.map { it.packageName }
+                UninstallProtection.configure(this,UninstallProtection.updatedSelection(selected,names,names.filterIndexed { index,_ -> pending[index] }.toSet(),packageName))
+                restoreFocusTag=focusTag
+                render()
+            }.show()
+        dialog.listView?.requestFocus()
+    }
+
     private fun drawInventory(rows:List<AppSpace>,complete:Boolean,manage:Boolean) {
         val volumeRows=rows.filter { appVolume==null || it.volumeId?.equals(appVolume,true)==true }
         val filtered=volumeRows.filter { when(appFilter) {
@@ -1162,12 +1186,14 @@ class DeviceStatusActivity : Activity() {
             AppFilter.SYSTEM -> it.system==true
             AppFilter.UNKNOWN -> it.system==null
         } }
-        val ordered=when(appSort) {
+        val sorted=when(appSort) {
             AppSort.SIZE -> filtered.sortedWith(compareByDescending<AppSpace> { it.bytes ?: -1L }.thenBy { it.name.lowercase(Locale.ROOT) })
             AppSort.RECENT -> filtered.sortedWith(compareByDescending<AppSpace> { it.lastUsed ?: -1L }.thenBy { it.name.lowercase(Locale.ROOT) })
             AppSort.OLDEST -> filtered.sortedWith(compareBy<AppSpace> { it.lastUsed ?: Long.MAX_VALUE }.thenBy { it.name.lowercase(Locale.ROOT) })
             AppSort.NAME -> filtered.sortedBy { it.name.lowercase(Locale.ROOT) }
         }
+        val protected=UninstallProtection.selected(this)
+        val ordered=UninstallProtection.protectedLast(sorted,packageName,protected) { it.packageName }
         val heading=if(manage) "Installed applications" else "Application storage details"
         val left=card(heading).apply {
             addView(label((if(complete) "Installed " else "Visible (partial) ")+rows.size+" · "+rows.count { it.bytes!=null }+" measured · "+ordered.size+" filtered",14f,cardText))
@@ -1183,13 +1209,16 @@ class DeviceStatusActivity : Activity() {
             addView(panelAction("Volume: "+when(appVolume) { null->"All"; "internal"->"Internal"; else->"USB / adopted" },cardText) {
                 appVolume=volumes[(volumes.indexOf(appVolume)+1)%volumes.size]; restoreFocusTag="app-volume"; render()
             }.apply { tag="app-volume" })
-            fun columnText(text:String,weight:Float,header:Boolean=false)=label(text,if(header) 12f else 14f,cardText).apply {
+            addView(panelAction("Uninstall protection ("+(protected.size+1)+")",cardText) {
+                showUninstallProtection("app-uninstall-protection")
+            }.apply { tag="app-uninstall-protection" })
+            fun columnText(text:String,weight:Float,header:Boolean=false,muted:Boolean=false)=label(text,if(header) 12f else 14f,cardText).apply {
                 gravity=Gravity.START
                 maxLines=1
                 ellipsize=TextUtils.TruncateAt.END
                 layoutParams=LinearLayout.LayoutParams(0,-2,weight)
                 isDuplicateParentStateEnabled=!header
-                if(!header) setTextColor(stateColors(cardText,roles.inverseOnSurface))
+                if(!header) setTextColor(stateColors(if(muted) protectedText() else cardText,roles.inverseOnSurface))
             }
             addView(LinearLayout(this@DeviceStatusActivity).apply {
                 orientation=LinearLayout.HORIZONTAL
@@ -1199,6 +1228,7 @@ class DeviceStatusActivity : Activity() {
             val list=column()
             if(ordered.isEmpty()) list.addView(label("No applications in this category.",16f,cardText))
             for(app in ordered) {
+                val guarded=UninstallProtection.isProtected(app.packageName,packageName,protected)
                 val sizeText=app.bytes?.let(::bytes) ?: "—"
                 val type=when(app.system) { true->"System";false->"User";null->"—" }
                 val used=app.lastUsed?.let { DateFormat.getDateInstance(DateFormat.SHORT).format(Date(it)) } ?: "—"
@@ -1210,10 +1240,11 @@ class DeviceStatusActivity : Activity() {
                     val image=ImageView(this@DeviceStatusActivity).apply {
                         setImageDrawable(runCatching { packageManager.getApplicationIcon(app.packageName) }.getOrNull() ?: packageManager.defaultActivityIcon)
                         scaleType=ImageView.ScaleType.FIT_CENTER
+                        if(guarded) alpha=.65f
                     }
                     addView(image,LinearLayout.LayoutParams(dp(21),dp(21)).apply { marginEnd=dp(5) })
-                    addView(columnText(app.name+(if(app.volumeId!=null && app.volumeId!="internal") " · USB" else ""),2.5f)); addView(columnText(sizeText,1f)); addView(columnText(used,1.3f)); addView(columnText(type,.85f))
-                    contentDescription=app.name+" · "+sizeText+" · "+used+" · "+type
+                    addView(columnText(app.name+(if(app.volumeId!=null && app.volumeId!="internal") " · USB" else ""),2.5f,muted=guarded)); addView(columnText(sizeText,1f,muted=guarded)); addView(columnText(used,1.3f,muted=guarded)); addView(columnText(if(guarded) "Protected" else type,.85f,muted=guarded))
+                    contentDescription=app.name+" · "+sizeText+" · "+used+" · "+type+(if(guarded) " · Protected from uninstall" else "")
                     style(roles)
                     setOnClickListener { restoreFocusTag="app:"+app.packageName; showAppDetails(app) }
                 }
@@ -1460,14 +1491,8 @@ class DeviceStatusActivity : Activity() {
                     .setNegativeButton(android.R.string.cancel,null)
                     .setPositiveButton("Restart") { _,_ -> forceStopSelected(ManagedApp(name,title,pss,false,false),launch) }.show()
             }
-            add("Uninstall…") {
-                LuncherAlertDialogBuilder(this).setTitle("Uninstall "+title+"?")
-                    .setMessage("The application and its data may be removed. Android will ask for confirmation.")
-                    .setNegativeButton(android.R.string.cancel,null)
-                    .setPositiveButton("Continue") { _,_ ->
-                        if(knownOrdinary(name)) runCatching { startActivity(Intent(Intent.ACTION_DELETE,Uri.fromParts("package",name,null))) }
-                            .onFailure { openAnyAppInfo(name,"Choose Uninstall in Android") }
-                    }.show()
+            add(if(uninstallProtected(name)) "Uninstall… · Protected" else "Uninstall…") {
+                confirmUninstall(name,title)
             }
             if(moveAllowed(name)) add("Move storage…") { showMoveTargets(name,title) }
             else if(name!=packageName) add("Move storage · Android app info") { openAnyAppInfo(name,"Android may offer Change storage if this app is eligible.") }
@@ -1485,6 +1510,30 @@ class DeviceStatusActivity : Activity() {
         add("Android app info") { openAnyAppInfo(name) }
         LuncherAlertDialogBuilder(this).setTitle(title).setItems(choices.map { it.first }.toTypedArray()) { _,index -> choices[index].second() }
             .setNegativeButton(android.R.string.cancel,null).show()
+    }
+
+    /** A protected app requires an explicit additional confirmation before the normal flow. */
+    private fun confirmUninstall(name:String,title:String) {
+        if(!knownOrdinary(name)) return
+        fun normalConfirmation(protectionConfirmed:Boolean) {
+            if(!knownOrdinary(name)) return
+            LuncherAlertDialogBuilder(this).setTitle("Uninstall "+title+"?")
+                .setMessage("The application and its data may be removed. Android will ask for confirmation.")
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton("Continue") { _,_ ->
+                    if(knownOrdinary(name) && (!uninstallProtected(name) || protectionConfirmed)) {
+                        runCatching { startActivity(Intent(Intent.ACTION_DELETE,Uri.fromParts("package",name,null))) }
+                            .onFailure { openAnyAppInfo(name,"Choose Uninstall in Android") }
+                    }
+                }.show().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).requestFocus()
+        }
+        if(uninstallProtected(name)) {
+            LuncherAlertDialogBuilder(this).setTitle("Protected application")
+                .setMessage(title+" is protected against accidental uninstall. Are you sure you want to continue?")
+                .setNegativeButton(android.R.string.cancel,null)
+                .setPositiveButton("Continue to uninstall") { _,_ -> normalConfirmation(true) }
+                .show().getButton(android.app.AlertDialog.BUTTON_NEGATIVE).requestFocus()
+        } else normalConfirmation(false)
     }
 
     private fun moveAllowed(name:String):Boolean {
@@ -1627,6 +1676,10 @@ class DeviceStatusActivity : Activity() {
                 addView(panelAction("Exit history",cardText) { ExitHistoryEditor.show(this@DeviceStatusActivity) }.apply { tag="exit-history" },LinearLayout.LayoutParams(0,-2,1f))
                 addView(panelAction("Auto-stop apps",cardText) { AutoStopAppsEditor.show(this@DeviceStatusActivity) }.apply { tag="auto-stop-apps" },LinearLayout.LayoutParams(0,-2,1f))
             })
+            val protected=UninstallProtection.selected(this@DeviceStatusActivity)
+            addView(panelAction("Uninstall protection ("+(protected.size+1)+")",cardText) {
+                showUninstallProtection("process-uninstall-protection")
+            }.apply { tag="process-uninstall-protection" })
             val eligibleNow=report?.apps.orEmpty().filter { it.cachedCandidate }
             val pss=eligibleNow.mapNotNull { it.pss }.sum()
             addView(panelAction("Free RAM ("+eligibleNow.size+" apps)"+(if(pss>0) " · "+bytes(pss)+" PSS" else ""),cardText) { confirmPlaybackStop(all=true) }.apply {
@@ -1650,14 +1703,16 @@ class DeviceStatusActivity : Activity() {
                 ProcessSort.CPU -> filtered.sortedByDescending { cpuValue(it) ?: -1.0 }
                 ProcessSort.NAME -> filtered.sortedBy { it.label.lowercase(Locale.ROOT) }
             }
-            val shown=if(playbackReview) ProcessManagement.actionableFirst(sorted) { it.cacheState.eligible } else sorted
-            fun columnText(text:String,weight:Float,header:Boolean=false)=label(text,if(header) 12f else 14f,cardText).apply {
+            fun guarded(group:ProcessGroup)=UninstallProtection.isProtected(group.app?.packageName ?: group.key.substringBefore(':'),packageName,protected)
+            val shown=if(playbackReview) ProcessManagement.actionableFirst(sorted) { it.cacheState.eligible }
+                else UninstallProtection.protectedLast(sorted,packageName,protected) { it.app?.packageName ?: it.key.substringBefore(':') }
+            fun columnText(text:String,weight:Float,header:Boolean=false,muted:Boolean=false)=label(text,if(header) 12f else 14f,cardText).apply {
                 gravity=Gravity.START
                 maxLines=1
                 ellipsize=TextUtils.TruncateAt.END
                 layoutParams=LinearLayout.LayoutParams(0,-2,weight)
                 isDuplicateParentStateEnabled=!header
-                if(!header) setTextColor(stateColors(cardText,roles.inverseOnSurface))
+                if(!header) setTextColor(stateColors(if(muted) protectedText() else cardText,roles.inverseOnSurface))
             }
             addView(LinearLayout(this@DeviceStatusActivity).apply {
                 orientation=LinearLayout.HORIZONTAL
@@ -1673,6 +1728,7 @@ class DeviceStatusActivity : Activity() {
                 val cpu=cpuValue(group)?.let { String.format(Locale.ROOT,"%.1f%%",it) } ?: "—"
                 val count=group.samples.size.takeIf { it>0 }?.toString() ?: "—"
                 val checked=group.app?.packageName?.let { it in playbackSelected }==true
+                val protectedRow=!playbackReview && guarded(group)
                 val row=ListEntry(this@DeviceStatusActivity).apply {
                     tag="process:"+group.key
                     isFocusable=true; isFocusableInTouchMode=true
@@ -1682,9 +1738,9 @@ class DeviceStatusActivity : Activity() {
                         gravity=Gravity.CENTER; isDuplicateParentStateEnabled=true
                         setTextColor(stateColors(cardText,roles.inverseOnSurface))
                     },LinearLayout.LayoutParams(dp(28),-2))
-                    addView(columnText(if(playbackReview && group.cacheState.reason!=null) group.label+" · "+group.cacheState.reason else group.label,2.6f)); addView(columnText(amount,1f))
-                    addView(columnText(cpu,.9f)); addView(columnText(count,.65f))
-                    contentDescription=group.label+" · RAM "+amount+" · CPU "+cpu+" · PIDs "+count+(if(playbackReview) " · "+(group.cacheState.reason ?: "Cached, selectable") else "")
+                    addView(columnText(if(playbackReview && group.cacheState.reason!=null) group.label+" · "+group.cacheState.reason else group.label+(if(protectedRow) " · Protected" else ""),2.6f,muted=protectedRow)); addView(columnText(amount,1f,muted=protectedRow))
+                    addView(columnText(cpu,.9f,muted=protectedRow)); addView(columnText(count,.65f,muted=protectedRow))
+                    contentDescription=group.label+" · RAM "+amount+" · CPU "+cpu+" · PIDs "+count+(if(playbackReview) " · "+(group.cacheState.reason ?: "Cached, selectable") else if(protectedRow) " · Protected from uninstall" else "")
                     style(roles)
                     setOnClickListener {
                         restoreFocusTag="process:"+group.key
