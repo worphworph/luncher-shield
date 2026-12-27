@@ -172,7 +172,11 @@ internal object AutoStopAppsEditor {
             returnRow=-1
             user.text=if(systemApps) "User apps" else "✓ User apps"
             system.text=if(systemApps) "✓ System apps" else "System apps"
-            val rows=apps.filter { it.system==systemApps }
+            val rows=apps.filter { it.system==systemApps }.sortedWith(
+                compareByDescending<Choice> { it.allowed && it.name in selected }
+                    .thenByDescending { it.allowed }
+                    .thenBy { it.label.lowercase() }.thenBy { it.name }
+            )
             val labels=rows.map { it.label+" ("+it.name+")"+(it.reason?.let { reason -> " · "+reason.label } ?: "") }
             list.clearChoices()
             list.adapter=object:ArrayAdapter<String>(activity,android.R.layout.simple_list_item_multiple_choice,labels) {
