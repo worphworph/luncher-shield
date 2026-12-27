@@ -105,18 +105,18 @@ internal object AutoStopAppsEditor {
     fun show(activity:Activity) {
         val panel=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL }
         val chooseButton=Button(activity).apply {
-            text="Choose apps ("+AutoStopApps.selected(activity).size+")"
+            text="Choose apps to stop ("+AutoStopApps.selected(activity).size+")"
             isAllCaps=false
         }
         val bootSwitch=Switch(activity).apply {
-            text="After restart"
-            textOn="On"; textOff="Off"; showText=true
+            text="Stop selected apps after restart"
+            textOn="Stop"; textOff="Leave running"; showText=true
             isChecked=AutoStopApps.onBoot(activity)
             isFocusable=true
         }
         val homeSwitch=Switch(activity).apply {
-            text="After returning Home"
-            textOn="On"; textOff="Off"; showText=true
+            text="Stop selected app when returning Home"
+            textOn="Stop"; textOff="Leave running"; showText=true
             isChecked=AutoStopApps.onReturn(activity)
             isFocusable=true
         }
