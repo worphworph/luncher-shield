@@ -910,6 +910,10 @@ class HomeActivity : Activity() {
             bridgeFileOpener.folderResult(resultCode, data)
             return
         }
+        if(requestCode==BridgeFileOpener.CHOOSE_STORAGE_ACCESS) {
+            bridgeFileOpener.storageAccessResult()
+            return
+        }
         super.onActivityResult(requestCode, resultCode, data)
     }
 

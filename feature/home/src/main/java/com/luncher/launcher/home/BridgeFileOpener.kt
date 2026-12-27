@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
+import android.provider.Settings
+import java.io.File
 import android.provider.DocumentsContract
 import android.webkit.MimeTypeMap
 import android.widget.Toast
@@ -27,14 +30,37 @@ internal object BridgeFileNotification {
     }
 }
 
-/** No process/service or storage access until the user selects Open file. The SAF grant is only
- * for the exact Downloads/TV Bridge subfolder and is read-only. */
+/** Only a user click triggers access. Android 11 disallows SAF grants for Download itself;
+ * use the app's explicitly granted all-files access, but offer only exact read-only file URIs. */
 internal class BridgeFileOpener(private val activity: Activity) {
     private var pending: String? = null
 
     fun open(filename: String) {
         if (!BridgeFileNotification.validFilename(filename)) return
-        val grant = activity.contentResolver.persistedUriPermissions.firstOrNull { it.isReadPermission && validTree(it.uri) }
+        if (Build.VERSION.SDK_INT >= 30) {
+            if (Environment.isExternalStorageManager()) {
+                openDirect(filename)
+                return
+            }
+            pending = filename
+            toast(R.string.home_bridge_choose_storage_access)
+            val request = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:"+activity.packageName))
+            try {
+                @Suppress("DEPRECATION")
+                activity.startActivityForResult(request, CHOOSE_STORAGE_ACCESS)
+            } catch (_: android.content.ActivityNotFoundException) {
+                pending=null
+                toast(R.string.home_bridge_picker_unavailable)
+            } catch (_: SecurityException) {
+                pending=null
+                toast(R.string.home_bridge_file_unavailable)
+            }
+            return
+        }
+        val grant = activity.contentResolver.persistedUriPermissions.firstOrNull {
+            it.isReadPermission && validTree(it.uri) && treeFolder(it.uri)==FOLDER
+        }
         if (grant != null) {
             openFrom(grant.uri, filename)
             return
@@ -50,6 +76,31 @@ internal class BridgeFileOpener(private val activity: Activity) {
             pending = null
             toast(R.string.home_bridge_picker_unavailable)
         }
+    }
+
+    fun storageAccessResult() {
+        val filename=pending ?: return
+        pending=null
+        if(Build.VERSION.SDK_INT>=30 && Environment.isExternalStorageManager()) openDirect(filename)
+        else toast(R.string.home_bridge_file_unavailable)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun openDirect(filename:String) {
+        val root=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+        val file=resolveDownload(root,filename)
+        if(file==null) {
+            toast(R.string.home_bridge_file_unavailable)
+            return
+        }
+        val uri=runCatching {
+            BridgeReceivedFileProvider.uri(activity.packageName,root,file)
+        }.getOrNull()
+        if(uri==null) {
+            toast(R.string.home_bridge_file_unavailable)
+            return
+        }
+        launch(uri,filename,null)
     }
 
     fun folderResult(result: Int, data: Intent?) {
@@ -72,12 +123,13 @@ internal class BridgeFileOpener(private val activity: Activity) {
     private fun openFrom(tree: Uri, filename: String) {
         val resolver = activity.contentResolver
         val document = runCatching {
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, FOLDER)
+            val folder = treeFolder(tree) ?: return@runCatching null
+            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, folder)
             val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
             resolver.query(children, columns, null, null, null)?.use { cursor ->
                 var match: Pair<Uri, String?>? = null
                 while (cursor.moveToNext()) {
-                    if (cursor.getString(1) != filename || cursor.getString(0) != "$FOLDER/$filename" ||
+                    if (cursor.getString(1) != filename || cursor.getString(0) != "$folder/$filename" ||
                         cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR) continue
                     if (match != null) return@use null
                     match = DocumentsContract.buildDocumentUriUsingTree(tree, cursor.getString(0)) to cursor.getString(2)
@@ -90,6 +142,10 @@ internal class BridgeFileOpener(private val activity: Activity) {
             return
         }
         val (uri, providerMime) = document
+        launch(uri,filename,providerMime)
+    }
+
+    private fun launch(uri:Uri, filename:String, providerMime:String?) {
         val launch = viewIntent(uri, filename, providerMime)
         try {
             activity.startActivity(launch)
@@ -113,6 +169,7 @@ internal class BridgeFileOpener(private val activity: Activity) {
 
     companion object {
         const val CHOOSE_FOLDER = 30291
+        const val CHOOSE_STORAGE_ACCESS = 30292
         private const val APK_MIME = "application/vnd.android.package-archive"
 
         internal fun viewIntent(uri: Uri, filename: String, providerMime: String?): Intent {
@@ -129,8 +186,29 @@ internal class BridgeFileOpener(private val activity: Activity) {
                 Intent(launch).setDataAndType(launch.data, "*/*"), null
             )
         private const val AUTHORITY = "com.android.externalstorage.documents"
-        private const val FOLDER = "primary:Download/TV Bridge"
-        fun validTree(uri: Uri): Boolean = uri.scheme == "content" && uri.authority == AUTHORITY &&
-            uri.pathSegments.firstOrNull() == "tree" && runCatching { DocumentsContract.getTreeDocumentId(uri) == FOLDER }.getOrDefault(false)
+        private const val FOLDER = "primary:Download"
+        private const val LEGACY_FOLDER = "primary:Download/TV Bridge"
+        private fun treeFolder(uri:Uri):String? =
+            if(uri.scheme=="content" && uri.authority==AUTHORITY && uri.pathSegments.size==2 && uri.pathSegments.firstOrNull()=="tree")
+                runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+                    ?.takeIf { it==FOLDER || it==LEGACY_FOLDER }
+            else null
+        fun validTree(uri: Uri): Boolean = treeFolder(uri)!=null
+
+        /** Only immediate regular files, no traversal or aliases to other locations. */
+        internal fun resolveDownload(root:File, filename:String):File? = runCatching {
+            if(!BridgeFileNotification.validFilename(filename)) return null
+            val canonicalRoot=root.canonicalFile
+            val primary=File(canonicalRoot,filename)
+            if(primary.canonicalFile!=primary) return null
+            if(primary.exists()) {
+                return primary.takeIf { it.canonicalFile==it && it.isFile && it.canRead() }
+            }
+            val legacy=File(canonicalRoot,"TV Bridge")
+            if(legacy.canonicalFile!=legacy || !legacy.isDirectory) return null
+            val previous=File(legacy,filename)
+            previous.takeIf { it.canonicalFile==it && it.isFile && it.canRead() }
+        }.getOrNull()
+
     }
 }

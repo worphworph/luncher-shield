@@ -165,13 +165,32 @@ class HomeNotificationsTest {
         assertEquals(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION, target.flags)
     }
 
-    @Test fun bridgeAcceptsOnlyExactPrimaryDownloadsSubfolderTree() {
+    @Test fun bridgeAcceptsOnlyExactPrimaryDownloadsOrLegacyTree() {
         fun uri(id: String, authority: String = "com.android.externalstorage.documents") =
             android.provider.DocumentsContract.buildTreeDocumentUri(authority, id)
         assertTrue(BridgeFileOpener.validTree(uri("primary:Download/TV Bridge")))
-        for (id in listOf("primary:Download", "primary:", "primary:Download/TV Bridge/other", "USB:Download/TV Bridge")) {
+        assertTrue(BridgeFileOpener.validTree(uri("primary:Download")))
+        for (id in listOf("primary:", "primary:Download/TV Bridge/other", "USB:Download/TV Bridge")) {
             assertFalse(BridgeFileOpener.validTree(uri(id)))
         }
         assertFalse(BridgeFileOpener.validTree(uri("primary:Download/TV Bridge", "example.invalid")))
+    }
+    @Test fun receivedFileResolvesRootFirstAndLegacyOnlyWhenMissing() {
+        val root=java.nio.file.Files.createTempDirectory("received-test").toFile().canonicalFile
+        try {
+            val legacy=java.io.File(root,"TV Bridge").apply { mkdir() }
+            val old=java.io.File(legacy,"file.apk").apply { writeText("old") }
+            val current=java.io.File(root,"file.apk").apply { writeText("new") }
+            assertEquals(current,BridgeFileOpener.resolveDownload(root,"file.apk"))
+            val rootUri=BridgeReceivedFileProvider.uri("com.example",root,current)
+            assertEquals(listOf("file","root","file.apk"),rootUri.pathSegments)
+            current.delete()
+            assertEquals(old,BridgeFileOpener.resolveDownload(root,"file.apk"))
+            val legacyUri=BridgeReceivedFileProvider.uri("com.example",root,old)
+            assertEquals(listOf("file","legacy","file.apk"),legacyUri.pathSegments)
+            assertEquals(null,BridgeFileOpener.resolveDownload(root,"../file.apk"))
+            assertEquals(null,BridgeFileOpener.resolveDownload(root,"TV Bridge"))
+            assertEquals(null,BridgeFileOpener.resolveDownload(root,"missing.apk"))
+        } finally { root.deleteRecursively() }
     }
 }

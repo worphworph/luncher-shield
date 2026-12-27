@@ -6,8 +6,14 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Explicit user click on a received APK opens Android's own installer. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Android 11+ excludes Download from persistent tree grants. User must explicitly allow this in Settings. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <application android:supportsRtl="true">
+        <provider android:name=".BridgeReceivedFileProvider"
+            android:authorities="${applicationId}.bridge.received"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <service android:name=".HomeNotificationListener"
             android:exported="false"
             android:label="@string/home_notifications"
