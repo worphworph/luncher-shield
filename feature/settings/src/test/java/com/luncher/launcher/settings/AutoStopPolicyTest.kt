@@ -4,18 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AutoStopPolicyTest {
-    @Test fun onlyApprovedAppKinds() {
+    @Test fun onlyCoreAndCurrentLauncherAreBlocked() {
         val own="com.luncher.launcher.shield"
-        assertTrue(AutoStopPolicy.isAllowed("com.android.vending",own,false))
-        assertTrue(AutoStopPolicy.isAllowed("com.google.android.apps.mediashell",own,false))
-        assertTrue(AutoStopPolicy.isAllowed("com.google.android.tvrecommendations",own,false))
-        assertTrue(AutoStopPolicy.isAllowed("com.vendor.player",own,false,launchableSystem=true))
-        assertFalse(AutoStopPolicy.isAllowed("com.google.android.katniss",own,false,launchableSystem=true))
-        assertTrue(AutoStopPolicy.isAllowed("com.example.player",own,true))
-        assertFalse(AutoStopPolicy.isAllowed("com.android.vending; echo bad",own,true))
-        for(name in listOf(own,"com.android.systemui","com.android.tv.settings","com.google.android.gms","com.termux","org.tvbridge.browser.gecko.dev","moe.shizuku.privileged.api"))
-            assertFalse(AutoStopPolicy.isAllowed(name,own,true))
-        assertFalse(AutoStopPolicy.isAllowed("com.vendor.system",own,false))
+        for(name in listOf("com.android.vending","com.google.android.apps.mediashell","com.google.android.tvrecommendations","com.google.android.katniss","com.termux","org.tvbridge.browser.gecko.dev","com.google.android.gms","com.vendor.vpn","com.vendor.system")) {
+            assertTrue(AutoStopPolicy.isAllowed(name,own))
+            assertNull(AutoStopPolicy.blockedReason(name,own,own,true,10123,false))
+        }
+        assertFalse(AutoStopPolicy.isAllowed("com.android.vending; echo bad",own))
+        assertFalse(AutoStopPolicy.isAllowed(own,own))
+        assertEquals(AutoStopPolicy.BlockReason.PROTECTED,AutoStopPolicy.blockedReason(own,own,own,true,10123,false))
+        assertEquals(AutoStopPolicy.BlockReason.PROTECTED,AutoStopPolicy.blockedReason("com.other.home",own,"com.other.home",true,10123,false))
+        assertEquals(AutoStopPolicy.BlockReason.CRITICAL,AutoStopPolicy.blockedReason("com.android.systemui",own,own,true,10123,false))
+        assertEquals(AutoStopPolicy.BlockReason.CRITICAL,AutoStopPolicy.blockedReason("com.android.core",own,own,true,1000,false))
+        assertEquals(AutoStopPolicy.BlockReason.CRITICAL,AutoStopPolicy.blockedReason("com.vendor.persistent",own,own,true,10123,true))
+        assertEquals(AutoStopPolicy.BlockReason.DISABLED,AutoStopPolicy.blockedReason("com.vendor.disabled",own,own,false,10123,false))
     }
     @Test fun onlyActualHome() {
         val own="com.luncher.launcher.shield"

@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -46,26 +45,17 @@ object AutoStopApps {
         Settings.Global.getInt(context.contentResolver,Settings.Global.BOOT_COUNT)
     }.getOrNull()
 
-    internal fun eligible(context:Context,name:String):Boolean=runCatching {
-        val pm=context.packageManager
-        val info=pm.getApplicationInfo(name,0)
-        val ordinary=(info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))==0
-        if(!info.enabled || info.uid<10000 || (info.flags and ApplicationInfo.FLAG_PERSISTENT)!=0) return@runCatching false
-        val launchable=pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER).setPackage(name),0).isNotEmpty() ||
-            pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(name),0).isNotEmpty()
-        if(!AutoStopPolicy.isAllowed(name,context.packageName,ordinary,!ordinary && launchable)) return@runCatching false
-        val keyboard=Settings.Secure.getString(context.contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
-            ?.substringBefore('/') ?: return@runCatching false
-        if(name==keyboard) return@runCatching false
-        val home=pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),0)
-            ?.activityInfo?.packageName
-        if(name==home) return@runCatching false
-        @Suppress("DEPRECATION")
-        val services=pm.getPackageInfo(name,PackageManager.GET_SERVICES).services.orEmpty()
-        if(services.any { it.permission=="android.permission.BIND_VPN_SERVICE" ||
-                it.permission=="android.permission.BIND_INPUT_METHOD" }) return@runCatching false
-        launchable || AutoStopPolicy.optionalSystemService(name)
-    }.getOrDefault(false)
+    internal fun blockedReason(context:Context,name:String):AutoStopPolicy.BlockReason? {
+        return try {
+            val pm=context.packageManager
+            val info=pm.getApplicationInfo(name,0)
+            val home=pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),0)
+                ?.activityInfo?.packageName
+            AutoStopPolicy.blockedReason(name,context.packageName,home,info.enabled,info.uid,
+                (info.flags and ApplicationInfo.FLAG_PERSISTENT)!=0)
+        } catch (_:Exception) { AutoStopPolicy.BlockReason.UNAVAILABLE }
+    }
+    internal fun eligible(context:Context,name:String)=blockedReason(context,name)==null
 
     internal fun isSelectedAndEligible(context:Context,name:String)=name in selected(context) && eligible(context,name)
 
@@ -99,33 +89,55 @@ object AutoStopApps {
     }
 }
 
-/** A TV-remote-friendly list with independent boot and exit switches. */
+/** A TV-remote-friendly menu with independent boot and exit checkboxes. */
 internal object AutoStopAppsEditor {
     fun show(activity:Activity,focusRow:Int=0) {
-        val boot=AutoStopApps.onBoot(activity)
-        val exit=AutoStopApps.onReturn(activity)
-        val entries=arrayOf(
+        val entries=listOf(
             "Choose apps to stop ("+AutoStopApps.selected(activity).size+")",
-            "Stop apps after restart: "+if(boot) "Yes" else "No",
-            "Stop app after returning Home: "+if(exit) "Yes" else "No",
+            "Stop selected apps after restart",
+            "Stop selected app when returning Home",
             "Local ADB: "+if(LocalShizukuLifecycle.autoStopAuthorized(activity)) "Authorized" else "Authorize"
         )
-        val dialog=LuncherAlertDialogBuilder(activity).setTitle("Auto-stop apps")
-            .setItems(entries) { _,which ->
-                when(which) {
-                    0 -> choose(activity)
-                    1 -> { AutoStopApps.configure(activity,AutoStopApps.selected(activity),!boot,exit); show(activity,1) }
-                    2 -> { AutoStopApps.configure(activity,AutoStopApps.selected(activity),boot,!exit); show(activity,2) }
-                    3 -> authorize(activity)
-                }
-            }.setNegativeButton(android.R.string.cancel,null).show()
-        dialog.listView?.apply {
-            requestFocus()
-            setSelection(focusRow.coerceIn(0,entries.lastIndex))
+        val list=ListView(activity).apply { isFocusable=true }
+        val adapter=object:ArrayAdapter<String>(activity,android.R.layout.simple_list_item_1,entries) {
+            override fun getViewTypeCount()=2
+            override fun getItemViewType(position:Int)=if(position==1 || position==2) 1 else 0
+            override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
+                val checkbox=getItemViewType(position)==1
+                val row=convertView ?: activity.layoutInflater.inflate(
+                    if(checkbox) android.R.layout.simple_list_item_multiple_choice else android.R.layout.simple_list_item_1,
+                    parent,false)
+                (row as android.widget.TextView).text=entries[position]
+                if(row is CheckedTextView) row.isChecked=if(position==1) AutoStopApps.onBoot(activity) else AutoStopApps.onReturn(activity)
+                return row
+            }
         }
+        list.adapter=adapter
+        val dialog=LuncherAlertDialogBuilder(activity).setTitle("Auto-stop apps").setView(list)
+            .setNegativeButton("Close",null).show()
+        list.setOnItemClickListener { _,_,position,_ ->
+            when(position) {
+                0 -> { dialog.dismiss(); choose(activity) }
+                1 -> {
+                    AutoStopApps.configure(activity,AutoStopApps.selected(activity),!AutoStopApps.onBoot(activity),AutoStopApps.onReturn(activity))
+                    adapter.notifyDataSetChanged()
+                    list.setSelection(position)
+                }
+                2 -> {
+                    AutoStopApps.configure(activity,AutoStopApps.selected(activity),AutoStopApps.onBoot(activity),!AutoStopApps.onReturn(activity))
+                    adapter.notifyDataSetChanged()
+                    list.setSelection(position)
+                }
+                3 -> { dialog.dismiss(); authorize(activity) }
+            }
+        }
+        list.requestFocus()
+        list.setSelection(focusRow.coerceIn(0,entries.lastIndex))
     }
 
-    private data class Choice(val name:String,val label:String,val system:Boolean,val allowed:Boolean)
+    private data class Choice(val name:String,val label:String,val system:Boolean,val reason:AutoStopPolicy.BlockReason?) {
+        val allowed get()=reason==null
+    }
     private fun choose(activity:Activity) {
         val pm=activity.packageManager
         val visible=pm.getInstalledApplications(0)
@@ -136,8 +148,8 @@ internal object AutoStopAppsEditor {
         val apps=infos.map { info ->
             val name=info.packageName
             val system=(info.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP))!=0
-            Choice(name,runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(name),system,AutoStopApps.eligible(activity,name))
-        }.sortedWith(compareBy<Choice> { it.label.lowercase() }.thenBy { it.name })
+            Choice(name,runCatching { pm.getApplicationLabel(info).toString() }.getOrDefault(name),system,AutoStopApps.blockedReason(activity,name))
+        }.sortedWith(compareByDescending<Choice> { it.allowed }.thenBy { it.label.lowercase() }.thenBy { it.name })
         val selected=AutoStopApps.selected(activity).toMutableSet()
         val panel=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL }
         val tabs=LinearLayout(activity).apply { orientation=LinearLayout.HORIZONTAL }
@@ -152,11 +164,16 @@ internal object AutoStopAppsEditor {
         }
         val density=activity.resources.displayMetrics.density
         panel.addView(list,LinearLayout.LayoutParams(-1,(320*density).toInt()))
+        var currentSystem:Boolean?=null
+        var returnRow=-1
         fun display(systemApps:Boolean) {
+            if(currentSystem==systemApps) return
+            currentSystem=systemApps
+            returnRow=-1
             user.text=if(systemApps) "User apps" else "✓ User apps"
             system.text=if(systemApps) "✓ System apps" else "System apps"
             val rows=apps.filter { it.system==systemApps }
-            val labels=rows.map { it.label+" ("+it.name+")"+if(it.allowed) "" else " · Protected" }
+            val labels=rows.map { it.label+" ("+it.name+")"+(it.reason?.let { reason -> " · "+reason.label } ?: "") }
             list.clearChoices()
             list.adapter=object:ArrayAdapter<String>(activity,android.R.layout.simple_list_item_multiple_choice,labels) {
                 override fun areAllItemsEnabled()=false
@@ -178,6 +195,8 @@ internal object AutoStopAppsEditor {
             }
             list.setSelection(0)
         }
+        user.setOnFocusChangeListener { _,focused -> if(focused) display(false) }
+        system.setOnFocusChangeListener { _,focused -> if(focused) display(true) }
         user.setOnClickListener { display(false) }
         system.setOnClickListener { display(true) }
         display(false)
@@ -189,11 +208,13 @@ internal object AutoStopAppsEditor {
             }
             .setNegativeButton(android.R.string.cancel) { _,_ -> show(activity) }.show()
         val save=dialog.getButton(DialogInterface.BUTTON_POSITIVE)
-        var returnRow=-1
         list.setOnKeyListener { _,key,event ->
-            if(key==KeyEvent.KEYCODE_DPAD_RIGHT && event.action==KeyEvent.ACTION_DOWN) {
+            if(event.action==KeyEvent.ACTION_DOWN && key==KeyEvent.KEYCODE_DPAD_RIGHT) {
                 returnRow=list.selectedItemPosition
                 save.requestFocus()
+                true
+            } else if(event.action==KeyEvent.ACTION_DOWN && key==KeyEvent.KEYCODE_DPAD_LEFT) {
+                list.setSelection(0)
                 true
             } else false
         }
