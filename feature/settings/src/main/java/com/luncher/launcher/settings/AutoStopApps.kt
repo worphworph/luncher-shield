@@ -14,6 +14,8 @@ import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ArrayAdapter
 import android.view.View
+import android.view.KeyEvent
+import android.content.DialogInterface
 import android.view.ViewGroup
 import android.widget.CheckedTextView
 import com.luncher.launcher.ui.LuncherAlertDialogBuilder
@@ -176,13 +178,29 @@ internal object AutoStopAppsEditor {
         user.setOnClickListener { display(false) }
         system.setOnClickListener { display(true) }
         display(false)
-        LuncherAlertDialogBuilder(activity).setTitle("Choose apps to stop")
+        val dialog=LuncherAlertDialogBuilder(activity).setTitle("Choose apps to stop")
             .setView(panel)
             .setPositiveButton("Save") { _,_ ->
                 AutoStopApps.configure(activity,selected,AutoStopApps.onBoot(activity),AutoStopApps.onReturn(activity))
                 show(activity)
             }
             .setNegativeButton(android.R.string.cancel) { _,_ -> show(activity) }.show()
+        val save=dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+        var returnRow=-1
+        list.setOnKeyListener { _,key,event ->
+            if(key==KeyEvent.KEYCODE_DPAD_RIGHT && event.action==KeyEvent.ACTION_DOWN) {
+                returnRow=list.selectedItemPosition
+                save.requestFocus()
+                true
+            } else false
+        }
+        save.setOnKeyListener { _,key,event ->
+            if(key==KeyEvent.KEYCODE_DPAD_LEFT && event.action==KeyEvent.ACTION_DOWN) {
+                list.requestFocus()
+                if(returnRow>=0) list.setSelection(returnRow)
+                true
+            } else false
+        }
     }
 
     private fun authorize(activity:Activity) {
