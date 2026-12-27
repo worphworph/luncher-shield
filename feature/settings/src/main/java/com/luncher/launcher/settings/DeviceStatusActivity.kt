@@ -682,7 +682,7 @@ class DeviceStatusActivity : Activity() {
             when(status) {
                 DeviceShizukuClient.Status.NEED_PERMISSION -> {
                     addView(label("Shizuku is running. Authorize to read per-app RAM and explicitly stop selected applications.",15f,cardText))
-                    addView(action("Authorize Shizuku",cardText,::authorizeShizuku))
+                    addView(panelAction("Authorize Shizuku",cardText,::authorizeShizuku))
                 }
                 DeviceShizukuClient.Status.UNSUPPORTED -> addView(label("Requires Shizuku 13+ started through ADB (not root). Direct diagnostics remain available.",15f,cardText))
                 else -> addView(label("Shizuku is not available. Start its server in Shizuku, then select Refresh. Direct diagnostics remain available.",15f,cardText))
@@ -1087,7 +1087,7 @@ class DeviceStatusActivity : Activity() {
         if(!result.usageAccess) {
             val access=card("Process RAM")
             access.addView(label("Usage access is additionally required for the system's RAM statistics.",18f,cardText))
-            access.addView(action("Grant usage access",cardText,::openUsageAccess))
+            access.addView(panelAction("Grant usage access",cardText,::openUsageAccess))
             pair(access,null)
             return
         }
@@ -1121,7 +1121,7 @@ class DeviceStatusActivity : Activity() {
         DeviceBreakdown.calculate(measured.map { DeviceBreakdown.Entry(it.name,it.bytes!!) })?.let { breakdown ->
             full(breakdownCard("Application storage","Share of measured package storage",breakdown,"Measured "+measured.size+" packages · Code + data, not entire disk"))
         }
-        if(!storageAccess) full(card("Storage access").apply { addView(action("Grant usage access",cardText,::openUsageAccess)) })
+        if(!storageAccess) full(card("Storage access").apply { addView(panelAction("Grant usage access",cardText,::openUsageAccess)) })
         drawInventory(storageRows,storageComplete,false)
     }
 
@@ -1150,15 +1150,15 @@ class DeviceStatusActivity : Activity() {
         val left=card(heading).apply {
             addView(label((if(complete) "Installed " else "Visible (partial) ")+rows.size+" · "+rows.count { it.bytes!=null }+" measured · "+ordered.size+" filtered",14f,cardText))
             val controls=LinearLayout(this@DeviceStatusActivity).apply { orientation=LinearLayout.HORIZONTAL }
-            controls.addView(action("Sort: "+appSort.name.lowercase(Locale.ROOT),cardText) {
+            controls.addView(panelAction("Sort: "+appSort.name.lowercase(Locale.ROOT),cardText) {
                 appSort=AppSort.entries[(appSort.ordinal+1)%AppSort.entries.size]; restoreFocusTag="app-sort"; render()
             }.apply { tag="app-sort" },LinearLayout.LayoutParams(0,-2,1f))
-            controls.addView(action("Filter: "+appFilter.name.lowercase(Locale.ROOT),cardText) {
+            controls.addView(panelAction("Filter: "+appFilter.name.lowercase(Locale.ROOT),cardText) {
                 appFilter=AppFilter.entries[(appFilter.ordinal+1)%AppFilter.entries.size]; restoreFocusTag="app-filter"; render()
             }.apply { tag="app-filter" },LinearLayout.LayoutParams(0,-2,1f))
             addView(controls)
             val volumes=listOf<String?>(null,"internal")+rows.mapNotNull { it.volumeId }.filter { it!="internal" }.distinct()
-            addView(action("Volume: "+when(appVolume) { null->"All"; "internal"->"Internal"; else->"USB / adopted" },cardText) {
+            addView(panelAction("Volume: "+when(appVolume) { null->"All"; "internal"->"Internal"; else->"USB / adopted" },cardText) {
                 appVolume=volumes[(volumes.indexOf(appVolume)+1)%volumes.size]; restoreFocusTag="app-volume"; render()
             }.apply { tag="app-volume" })
             fun columnText(text:String,weight:Float,header:Boolean=false)=label(text,if(header) 12f else 14f,cardText).apply {
@@ -1208,7 +1208,7 @@ class DeviceStatusActivity : Activity() {
         val right=if(DeviceBreakdown.calculate(entries)!=null) responsiveBreakdownCard("App storage","Measured package storage",entries,
             measured.size.toString()+" packages · Code + data")
             else card("App storage").apply { addView(label(if(busy) "Reading package sizes…" else "Package sizes unavailable",16f,cardText))
-                if(!hasUsageAccess()) addView(action("Grant usage access",cardText,::openUsageAccess)) }
+                if(!hasUsageAccess()) addView(panelAction("Grant usage access",cardText,::openUsageAccess)) }
         addViewportPane(left,right)
     }
 
@@ -1597,29 +1597,29 @@ class DeviceStatusActivity : Activity() {
     private fun drawProcesses(report:ProcessReport?) {
         val left=card("Running processes").apply {
             val controls=LinearLayout(this@DeviceStatusActivity).apply { orientation=LinearLayout.HORIZONTAL }
-            controls.addView(action("Sort: "+processSort.name,cardText) { processSort=ProcessSort.entries[(processSort.ordinal+1)%ProcessSort.entries.size]; restoreFocusTag="process-sort"; render() }.apply { tag="process-sort" },LinearLayout.LayoutParams(0,-2,1f))
-            controls.addView(action(if(playbackReview) "View: Cached processes" else "View: All processes",cardText) { playbackReview=!playbackReview; playbackSelected.clear(); restoreFocusTag="playback-toggle"; if(playbackReview) refreshProcesses() else render() }.apply { tag="playback-toggle" },LinearLayout.LayoutParams(0,-2,1.4f))
+            controls.addView(panelAction("Sort: "+processSort.name,cardText) { processSort=ProcessSort.entries[(processSort.ordinal+1)%ProcessSort.entries.size]; restoreFocusTag="process-sort"; render() }.apply { tag="process-sort" },LinearLayout.LayoutParams(0,-2,1f))
+            controls.addView(panelAction(if(playbackReview) "View: Cached processes" else "View: All processes",cardText) { playbackReview=!playbackReview; playbackSelected.clear(); restoreFocusTag="playback-toggle"; if(playbackReview) refreshProcesses() else render() }.apply { tag="playback-toggle" },LinearLayout.LayoutParams(0,-2,1.4f))
             addView(controls)
             addView(LinearLayout(this@DeviceStatusActivity).apply {
                 orientation=LinearLayout.HORIZONTAL
-                addView(action("Exit history",cardText) { ExitHistoryEditor.show(this@DeviceStatusActivity) }.apply { tag="exit-history" },LinearLayout.LayoutParams(0,-2,1f))
-                addView(action("Auto-stop apps",cardText) { AutoStopAppsEditor.show(this@DeviceStatusActivity) }.apply { tag="auto-stop-apps" },LinearLayout.LayoutParams(0,-2,1f))
+                addView(panelAction("Exit history",cardText) { ExitHistoryEditor.show(this@DeviceStatusActivity) }.apply { tag="exit-history" },LinearLayout.LayoutParams(0,-2,1f))
+                addView(panelAction("Auto-stop apps",cardText) { AutoStopAppsEditor.show(this@DeviceStatusActivity) }.apply { tag="auto-stop-apps" },LinearLayout.LayoutParams(0,-2,1f))
             })
             val eligibleNow=report?.apps.orEmpty().filter { it.cachedCandidate }
             val pss=eligibleNow.mapNotNull { it.pss }.sum()
-            addView(action("Free RAM ("+eligibleNow.size+" apps)"+(if(pss>0) " · "+bytes(pss)+" PSS" else ""),cardText) { confirmPlaybackStop(all=true) }.apply {
+            addView(panelAction("Free RAM ("+eligibleNow.size+" apps)"+(if(pss>0) " · "+bytes(pss)+" PSS" else ""),cardText) { confirmPlaybackStop(all=true) }.apply {
                 tag="free-ram"; isEnabled=eligibleNow.isNotEmpty() && !busy && shizuku?.status()==DeviceShizukuClient.Status.AUTHORIZED
             })
             if(playbackReview) addView(LinearLayout(this@DeviceStatusActivity).apply {
                 orientation=LinearLayout.HORIZONTAL
                 val eligible=report?.apps.orEmpty().filter { it.cachedCandidate }.map { it.packageName }.toSet()
-                addView(action(if(eligible.isNotEmpty() && playbackSelected.containsAll(eligible)) "Clear selection" else "Select all eligible",cardText) {
+                addView(panelAction(if(eligible.isNotEmpty() && playbackSelected.containsAll(eligible)) "Clear selection" else "Select all eligible",cardText) {
                     if(!busy) {
                         if(playbackSelected.containsAll(eligible)) playbackSelected.clear() else playbackSelected.addAll(eligible)
                         restoreFocusTag="playback-select-all"; render()
                     }
                 }.apply { tag="playback-select-all"; isEnabled=eligible.isNotEmpty() && !busy },LinearLayout.LayoutParams(0,-2,1f))
-                addView(action("Stop selected ("+playbackSelected.size+")",cardText) { confirmPlaybackStop() }.apply { tag="playback-stop"; isEnabled=playbackSelected.isNotEmpty() && !busy },LinearLayout.LayoutParams(0,-2,1f))
+                addView(panelAction("Stop selected ("+playbackSelected.size+")",cardText) { confirmPlaybackStop() }.apply { tag="playback-stop"; isEnabled=playbackSelected.isNotEmpty() && !busy },LinearLayout.LayoutParams(0,-2,1f))
             })
             val filtered=report?.groups.orEmpty().filter { !playbackReview || it.cacheState.visible }
             fun cpuValue(group:ProcessGroup)=group.samples.takeIf { it.isNotEmpty() && it.all { s -> s.cpu!=null } }?.sumOf { it.cpu!!.toDouble() }
@@ -1764,6 +1764,16 @@ class DeviceStatusActivity : Activity() {
     }
 
     private fun emptyCard(text:String) { pair(card("Status").apply { addView(label(text,18f,cardText)) },null) }
+
+    /** Panel controls are left-aligned but centered vertically inside the entire focusable row. */
+    internal fun panelAction(text:String,restColor:Int,click:()->Unit):ListEntry =
+        action(text,restColor,click).apply {
+            gravity=Gravity.START or Gravity.CENTER_VERTICAL
+            (getChildAt(0) as TextView).apply {
+                gravity=Gravity.START or Gravity.CENTER_VERTICAL
+                layoutParams=LinearLayout.LayoutParams(-1,-2)
+            }
+        }
 
     private fun action(text:String,restColor:Int=rootText,click:()->Unit):ListEntry = ListEntry(this).apply {
         isFocusable=true

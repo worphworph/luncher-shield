@@ -79,6 +79,19 @@ class DeviceStatusDashboardTest {
         assertEquals(264,DeviceChartViewport.diameter(264,700,92,180,88))
         assertEquals(218,DeviceChartViewport.diameter(264,490,92,180,88))
     }
+    @Test fun panelActionCentersTextVerticallyWithoutCenteringHorizontally() {
+        val controller=Robolectric.buildActivity(DeviceStatusActivity::class.java).create()
+        val activity=controller.get()
+        try {
+            val row=activity.panelAction("Sort: RAM",android.graphics.Color.WHITE) {}
+            val label=row.getChildAt(0) as TextView
+            val exact=android.view.View.MeasureSpec.EXACTLY
+            row.measure(android.view.View.MeasureSpec.makeMeasureSpec(360,exact),android.view.View.MeasureSpec.makeMeasureSpec(100,exact))
+            row.layout(0,0,360,100)
+            assertEquals(android.view.Gravity.START, label.gravity and android.view.Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+            assertEquals(row.height/2f,(label.top+label.bottom)/2f,1f)
+        } finally { controller.destroy() }
+    }
     @Test fun overviewGaugeHasNoSquareSurface() {
         val controller=Robolectric.buildActivity(DeviceStatusActivity::class.java).create()
         val activity=controller.get()
