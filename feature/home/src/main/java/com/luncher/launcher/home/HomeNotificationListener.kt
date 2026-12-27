@@ -70,6 +70,11 @@ class HomeNotificationListener : NotificationListenerService() {
                 BridgeFileNotification.filename(sbn.packageName, sbn.uid, sbn.tag, title,
                     extras.getCharSequence(Notification.EXTRA_TEXT)?.toString(), sbn.opPkg)
                 else null
+            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+            val progress = sbn.notification.category==Notification.CATEGORY_PROGRESS ||
+                extras.getInt(Notification.EXTRA_PROGRESS_MAX,0)>0 || extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE,false)
+            if(TransferNotificationVisibility.defer(BridgeTransferOverlay.displayedTransfer(),sbn.packageName,
+                    sbn.tag,title,text,bridgeFilename,progress)) return@mapNotNull null
             val kind = notificationKind(sbn.notification.category, system, trustedReceivedFile = bridgeFilename != null)
             if (!filters.allows(sbn.packageName, kind, ongoing, foreground)) return@mapNotNull null
             val app = info?.let { packageManager.getApplicationLabel(it).toString() } ?: sbn.packageName
@@ -112,6 +117,9 @@ internal object HomeNotifications {
         if (service === source) notifyListeners()
     }
 
+    /** Transfer begin/end changes the local envelope without synthesizing Android notifications. */
+    fun transferChanged() = notifyListeners()
+
     fun read(): List<HomeNotification> = service?.read().orEmpty()
     fun dismiss(key: String) = service?.dismiss(key)
     fun addListener(listener: () -> Unit) { listeners.add(listener); listener() }
@@ -123,3 +131,17 @@ internal object HomeNotifications {
  * example a low remote battery or a pending system update) remain visible until Android removes them. */
 internal fun showNotificationFlags(flags: Int): Boolean =
     flags and Notification.FLAG_FOREGROUND_SERVICE == 0 || flags and Notification.FLAG_ONGOING_EVENT == 0
+
+/** Match exact transfer identity; never hide unrelated ongoing, system or completed alerts. */
+internal object TransferNotificationVisibility {
+    private val producers=setOf("com.termux","org.tvbridge.browser.gecko.dev")
+    fun defer(active:BridgeTransferProgress.Event?,pkg:String,tag:String?,title:String,text:String?,
+        trustedFilename:String?,progress:Boolean):Boolean {
+        active ?: return false
+        val exactId=tag?.equals("termux_bridge_file_"+active.id,ignoreCase=true)==true ||
+            tag?.equals(active.id,ignoreCase=true)==true
+        if(pkg=="com.android.shell" && trustedFilename!=null && exactId && trustedFilename==active.name) return true
+        if(pkg !in producers || !progress) return false
+        return exactId || title==active.name || text==active.name
+    }
+}

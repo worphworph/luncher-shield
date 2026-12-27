@@ -108,6 +108,11 @@ internal object BridgeTransferOverlay {
     private var progress:ProgressBar?=null
     private var params:WindowManager.LayoutParams?=null
     private var lastRender=0L
+
+    /** A notification is deferred only while its matching transfer overlay is visible. */
+    fun displayedTransfer():BridgeTransferProgress.Event? = tracker.active?.takeIf {
+        panel!=null && !tracker.expired(SystemClock.elapsedRealtime())
+    }
     private val expire=Runnable { if(tracker.expired(SystemClock.elapsedRealtime())) hide() }
     private fun dp(context:Context,value:Int)=(context.resources.displayMetrics.density*value+.5f).toInt()
 
@@ -150,6 +155,7 @@ internal object BridgeTransferOverlay {
     fun accept(context:Context,event:BridgeTransferProgress.Event) {
         if(Build.VERSION.SDK_INT<26 || !Settings.canDrawOverlays(context)) { hide(); return }
         val now=SystemClock.elapsedRealtime()
+        val priorDisplayed=displayedTransfer()?.id
         if(!tracker.accept(event,now)) return
         main.removeCallbacks(expire)
         val current=tracker.active
@@ -159,6 +165,7 @@ internal object BridgeTransferOverlay {
         if(panel!=null && now-lastRender<200L && (current.total==0L || current.written!=current.total)) return
         lastRender=now
         if(panel==null && !show(context)) return
+        if(priorDisplayed!=current.id) HomeNotifications.transferChanged()
         updatePosition()
         title?.text=current.name
         val percent=current.percent
@@ -214,7 +221,9 @@ internal object BridgeTransferOverlay {
 
     private fun hide() {
         main.removeCallbacks(expire)
+        val wasVisible=panel!=null
         panel?.let { view -> runCatching { manager?.removeViewImmediate(view) } }
         manager=null; panel=null; title=null; detail=null; progress=null; params=null
+        if(wasVisible) HomeNotifications.transferChanged()
     }
 }

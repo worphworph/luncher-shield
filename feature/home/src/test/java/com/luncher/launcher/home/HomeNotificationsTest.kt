@@ -233,4 +233,29 @@ class HomeNotificationsTest {
         assertEquals(89,BridgeTransferOverlay.iconEdgeY(46,50,10,3,16))
         assertEquals(16,BridgeTransferOverlay.iconEdgeY(-40,40,8,3,16))
     }
+    @Test fun transferOverlayDefersOnlyMatchingProgressAndTrustedCompletion() {
+        val id="4c535b68-011b-4cb6-aa8d-6abeaa1f4c34"
+        val event=BridgeTransferProgress.Event.parse(id,"received.apk",10,100,"progress")!!
+        val tag="termux_bridge_file_"+id
+        fun defer(active:BridgeTransferProgress.Event?,pkg:String,notificationTag:String?,title:String,
+            text:String?,trusted:String?,progress:Boolean)=
+            TransferNotificationVisibility.defer(active,pkg,notificationTag,title,text,trusted,progress)
+        assertTrue(defer(event,"com.android.shell",tag,"Termux Bridge","received.apk","received.apk",false))
+        assertTrue(defer(event,"com.termux",null,"received.apk",null,null,true))
+        assertTrue(defer(event,"org.tvbridge.browser.gecko.dev",id,"Downloading",null,null,true))
+        assertFalse(defer(event,"com.termux",null,"Termux running",null,null,false))
+        assertFalse(defer(event,"com.termux",null,"another.apk",null,null,true))
+        assertFalse(defer(event,"android",null,"Battery","15%",null,true))
+        assertFalse(defer(event,"com.other",id,"received.apk",null,null,true))
+        assertFalse(defer(event,"com.android.shell",tag,"Termux Bridge","received.apk",null,false))
+        assertFalse(defer(null,"com.android.shell",tag,"Termux Bridge","received.apk","received.apk",false))
+        val received=com.luncher.domain.settings.NotificationKind.RECEIVED_FILES
+        val filters=com.luncher.domain.settings.NotificationFilters()
+        val disabled=filters.copy(kinds=filters.kinds-received)
+        assertTrue(filters.allows("com.android.shell",received,false,false))
+        assertFalse(disabled.allows("com.android.shell",received,false,false))
+        // Completion after the overlay is gone obeys identical filter logic.
+        assertFalse(disabled.allows("com.android.shell",received,true,true))
+        assertTrue(disabled.allows("android",com.luncher.domain.settings.NotificationKind.SYSTEM,true,false))
+    }
 }
