@@ -66,6 +66,13 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
     }
 
     fun read(includeCpu:Boolean=false):AdvancedDiagnostics.Result?=call { decode(it.readDiagnostics(includeCpu)) }
+    fun readPssOnly():List<AdvancedDiagnostics.Row>?=call {
+        val result=it.readPssOnly()
+        val names=result.getStringArrayList("groups") ?: return@call null
+        val pss=result.getLongArray("pss") ?: return@call null
+        if(names.size!=pss.size || pss.any { it<0L }) return@call null
+        names.zip(pss.asList()).map { (name,bytes) -> AdvancedDiagnostics.Row(name,bytes) }
+    }
     fun inventory():List<DeviceInventory.Package>?=call { decodeInventory(it.readInventory()) }
     fun forceStop(packageName:String):Boolean?=call { it.forceStopPackage(packageName) }
     fun movePackage(packageName:String,target:String):Bundle?=call { it.movePackage(packageName,target) }
@@ -97,7 +104,7 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
         val service=AtomicReference<IShieldDiagnosticsService?>()
         private var bound=false // main-thread only
         private val args=Shizuku.UserServiceArgs(ComponentName(appContext.packageName,ShieldDiagnosticsUserService::class.java.name))
-            .daemon(false).processNameSuffix("shield_diagnostics").tag("shield-diagnostics").version(4)
+            .daemon(false).processNameSuffix("shield_diagnostics").tag("shield-diagnostics").version(5)
 
         fun bind() { main.post {
             if(closed.get() || status()!=Status.AUTHORIZED) { ready.countDown(); return@post }

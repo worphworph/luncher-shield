@@ -472,6 +472,19 @@ class DeviceStatusActivity : Activity() {
         return Snapshot(System.currentTimeMillis(),memory?.totalMem ?: 0L,memory?.availMem ?: -1L,pss,disks.distinctBy { it.id },thermal,remote,SystemClock.elapsedRealtime(),visibleApps,vpn)
     }
 
+    internal fun autoStopRamSnapshot():Map<String,Long>? =
+        processReport?.details?.processes?.associate { it.process to it.bytes }
+
+    /** Reuses the screen's serial executor; no worker or polling when the chooser is closed. */
+    internal fun readAutoStopRam(result:(Map<String,Long>?)->Unit):Future<*>? = pool?.submit {
+        val rows=diagnosticOrNull("Auto-stop PSS snapshot") {
+            shizuku?.readPssOnly() ?: AdvancedDiagnostics.readPssOnly(this)
+        }
+        if(!Thread.currentThread().isInterrupted) runOnUiThread {
+            if(!isFinishing && !isDestroyed) result(rows?.associate { it.process to it.bytes })
+        }
+    }
+
     private fun readAdvanced(includeCpu:Boolean=false):AdvancedDiagnostics.Result {
         val via=shizuku?.read(includeCpu)
         if(Thread.currentThread().isInterrupted) return via ?: AdvancedDiagnostics.Result(false,false,null,null)

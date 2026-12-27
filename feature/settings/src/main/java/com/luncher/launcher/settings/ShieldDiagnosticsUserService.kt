@@ -54,6 +54,15 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
         }
     }
 
+    override fun readPssOnly():Bundle {
+        if(!isOwner()) return Bundle()
+        val rows=AdvancedDiagnostics.readPssOnlyViaShell() ?: return Bundle()
+        return Bundle().apply {
+            putStringArrayList("groups",ArrayList(rows.map { it.process }))
+            putLongArray("pss",rows.map { it.bytes }.toLongArray())
+        }
+    }
+
     override fun readInventory():Bundle {
         if(!isOwner()) return Bundle()
         val all=runFixed(listOf("/system/bin/pm","list","packages","-f","-U","--user","current")) ?: return Bundle()

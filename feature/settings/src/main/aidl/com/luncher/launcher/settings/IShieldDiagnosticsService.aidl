@@ -7,5 +7,6 @@ interface IShieldDiagnosticsService {
     Bundle readInventory() = 3;
     Bundle movePackage(String packageName, String target) = 4;
     boolean rebootShield() = 5;
+    Bundle readPssOnly() = 6;
     void destroy() = 16777114;
 }

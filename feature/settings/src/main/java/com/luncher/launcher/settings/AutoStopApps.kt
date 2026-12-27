@@ -149,7 +149,9 @@ internal object AutoStopAppsEditor {
     /** A fixed trailing checkbox column avoids first-layout/recycled checkmark placement shifts. */
     private class ChoiceRow(context:Context) : LinearLayout(context), Checkable {
         val title=TextView(context)
+        val ram=TextView(context)
         val box=CheckBox(context)
+        var packageName:String=""
         init {
             val density=resources.displayMetrics.density
             fun dp(value:Int)=(value*density).toInt()
@@ -161,6 +163,10 @@ internal object AutoStopAppsEditor {
             title.textSize=18f
             title.isDuplicateParentStateEnabled=true
             addView(title,LayoutParams(0,-2,1f))
+            ram.gravity=Gravity.END or Gravity.CENTER_VERTICAL
+            ram.textSize=14f
+            ram.isDuplicateParentStateEnabled=true
+            addView(ram,LayoutParams(dp(90),-2).apply { marginStart=dp(8) })
             box.isFocusable=false
             box.isClickable=false
             box.isLongClickable=false
@@ -222,7 +228,16 @@ internal object AutoStopAppsEditor {
         }
         user.nextFocusDownId=list.id
         system.nextFocusDownId=list.id
+        panel.addView(TextView(activity).apply {
+            text="RAM (PSS) · — not reported"
+            textSize=12f
+            gravity=Gravity.END
+            setPaddingRelative(0,0,dp(44),0)
+        })
         panel.addView(list,LinearLayout.LayoutParams(-1,(320*density).toInt()))
+        val device=activity as? DeviceStatusActivity
+        var memory:Map<String,Long>?=device?.autoStopRamSnapshot()
+        fun ramLabel(name:String):String=memory?.get(name)?.let { String.format(java.util.Locale.ROOT,"%.0f MiB",it/1048576.0) } ?: "—"
         var currentSystem:Boolean?=null
         var returnRow=-1
         fun display(systemApps:Boolean) {
@@ -245,11 +260,14 @@ internal object AutoStopAppsEditor {
                 override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
                     val row=convertView as? ChoiceRow ?: ChoiceRow(activity)
                     val choice=rows[position]
+                    row.packageName=choice.name
                     row.title.text=labels[position]
+                    row.ram.text=ramLabel(choice.name)
                     val colors=stateColors(roles.onSurface,roles.inverseOnSurface)
                     PopupAppearance.applyFonts(row,appearance, nativeMenuRow=true)
                     PopupAppearance.applyRowSpacing(row,appearance,nativeListRow=true)
                     row.title.setTextColor(colors)
+                    row.ram.setTextColor(colors)
                     row.box.buttonTintList=colors
                     row.isEnabled=choice.allowed
                     row.box.isEnabled=choice.allowed
@@ -279,11 +297,33 @@ internal object AutoStopAppsEditor {
                 show(activity)
             }
             .setNegativeButton(android.R.string.cancel) { _,_ -> show(activity) }.show()
+        val refreshHandler=Handler(Looper.getMainLooper())
+        var refreshWork:java.util.concurrent.Future<*>?=null
+        val refreshRam=object:Runnable {
+            override fun run() {
+                if(!dialog.isShowing || list.windowVisibility!=View.VISIBLE || activity.isFinishing || activity.isDestroyed || device==null) return
+                refreshWork=device.readAutoStopRam { current ->
+                    if(dialog.isShowing && list.windowVisibility==View.VISIBLE) {
+                        memory=current
+                        for(index in 0 until list.childCount) (list.getChildAt(index) as? ChoiceRow)?.let { it.ram.text=ramLabel(it.packageName) }
+                        refreshHandler.postDelayed(this,10_000)
+                    }
+                }
+            }
+        }
+        dialog.setOnDismissListener {
+            refreshHandler.removeCallbacks(refreshRam)
+            refreshWork?.cancel(true)
+        }
+        refreshHandler.post(refreshRam)
         val save=dialog.getButton(DialogInterface.BUTTON_POSITIVE)
         list.setOnKeyListener { _,key,event ->
             if(event.action==KeyEvent.ACTION_DOWN && key==KeyEvent.KEYCODE_DPAD_RIGHT) {
                 returnRow=list.selectedItemPosition
                 save.requestFocus()
+                true
+            } else if(event.action==KeyEvent.ACTION_DOWN && key==KeyEvent.KEYCODE_DPAD_UP && list.selectedItemPosition<=0) {
+                (if(currentSystem==true) system else user).requestFocus()
                 true
             } else if(event.action==KeyEvent.ACTION_DOWN && key==KeyEvent.KEYCODE_DPAD_LEFT) {
                 list.setSelection(0)

@@ -33,6 +33,13 @@ internal object AdvancedDiagnostics {
         return readPermitted(true,true,includeCpu)
     }
 
+    fun readPssOnly(context:Context):List<Row>? =
+        if(context.checkPermission(permission,android.os.Process.myPid(),android.os.Process.myUid())==PackageManager.PERMISSION_GRANTED)
+            dump(Service.MEMORY)?.let(::parsePss) else null
+
+    fun readPssOnlyViaShell():List<Row>? =
+        if(android.os.Process.myUid()==2000) dump(Service.MEMORY)?.let(::parsePss) else null
+
     private fun readPermitted(usageAccess:Boolean,viaShizuku:Boolean,includeCpu:Boolean):Result {
         val temperatures = diagnosticOrNull("thermal sensor read") { dump(Service.THERMAL)?.let(::parseTemperatures) }
         val memory = if (usageAccess && !Thread.currentThread().isInterrupted) diagnosticOrNull("process dump") { dump(Service.MEMORY) } else null
