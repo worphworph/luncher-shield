@@ -275,4 +275,17 @@ class HomeNotificationsTest {
         assertTrue(policy.reduce(home,policy.PACKAGE,1,201).browser)
         assertFalse(policy.reduce(unknown,policy.PACKAGE+".other",1,100).browser)
     }
+    @Test fun onlyExactOwnAndroidOverlayWarningIsExcludedFromEnvelope() {
+        val own="com.luncher.launcher.shield"
+        val tag="com.android.server.wm.AlertWindowNotification - "+own
+        val other="com.android.server.wm.AlertWindowNotification - com.other"
+        assertTrue(OwnOverlayNotice.matches(own,"android",1000,0,tag,tag,true))
+        assertFalse(OwnOverlayNotice.matches(own,"android",1000,0,other,other,true))
+        assertFalse(OwnOverlayNotice.matches(own,"android",1000,0,tag,other,true))
+        assertFalse(OwnOverlayNotice.matches(own,"android",1000,0,other,tag,true))
+        assertFalse(OwnOverlayNotice.matches(own,"android",1000,1,tag,tag,true))
+        assertFalse(OwnOverlayNotice.matches(own,"android",1000,0,tag,tag,false))
+        assertFalse(OwnOverlayNotice.matches(own,"android",2000,0,tag,tag,true))
+        assertFalse(OwnOverlayNotice.matches(own,"com.other",1000,0,tag,tag,true))
+    }
 }

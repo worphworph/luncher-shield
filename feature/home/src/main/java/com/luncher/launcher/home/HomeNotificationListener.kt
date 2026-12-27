@@ -59,6 +59,10 @@ class HomeNotificationListener : NotificationListenerService() {
             val flags = sbn.notification.flags
             val ongoing = flags and Notification.FLAG_ONGOING_EVENT != 0
             val foreground = flags and Notification.FLAG_FOREGROUND_SERVICE != 0
+            // Android itself retains this security notice. Do not duplicate Luncher's
+            // own transfer overlay warning in its envelope, including async cancellation.
+            if(android.os.Build.VERSION.SDK_INT>=29 && OwnOverlayNotice.matches(packageName,sbn.packageName,
+                    sbn.uid,sbn.id,sbn.tag,sbn.notification.channelId,ongoing)) return@mapNotNull null
             if (sbn.packageName in filters.blockedPackages) return@mapNotNull null
             val info = try { packageManager.getApplicationInfo(sbn.packageName, 0) }
                 catch (_: PackageManager.NameNotFoundException) { null }
@@ -143,5 +147,15 @@ internal object TransferNotificationVisibility {
         if(pkg=="com.android.shell" && trustedFilename!=null && exactId && trustedFilename==active.name) return true
         if(pkg !in producers || !progress) return false
         return exactId || title==active.name || text==active.name
+    }
+}
+
+/** AOSP AlertWindowNotification Android 11 uses a per-package tag AND channel, id 0.
+ * Never hide another app's overlay warning or any other Android System notification. */
+internal object OwnOverlayNotice {
+    private const val PREFIX="com.android.server.wm.AlertWindowNotification - "
+    fun matches(ownPackage:String,pkg:String,uid:Int,id:Int,tag:String?,channel:String?,ongoing:Boolean):Boolean {
+        val expected=PREFIX+ownPackage
+        return pkg=="android" && uid==1000 && id==0 && ongoing && tag==expected && channel==expected
     }
 }
