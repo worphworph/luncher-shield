@@ -3,6 +3,8 @@ package com.luncher.launcher.settings
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import com.luncher.launcher.ui.color
 import android.content.pm.ApplicationInfo
 import android.os.Handler
 import android.os.Looper
@@ -218,6 +220,15 @@ internal object AutoStopAppsEditor {
         } finally { bitmap.recycle() }
     }
 
+    /** Preserve the original native orange checked mark, independently of row text contrast. */
+    internal fun choiceCheckboxColors(context:Context,rest:Int,focused:Int):ColorStateList =
+        ColorStateList(arrayOf(
+            intArrayOf(android.R.attr.state_checked),
+            intArrayOf(android.R.attr.state_focused,android.R.attr.state_window_focused),
+            intArrayOf(android.R.attr.state_selected),
+            intArrayOf()
+        ),intArrayOf(context.color(com.luncher.launcher.ui.R.color.accent),focused,focused,rest))
+
     private fun choose(activity:Activity) {
         val pm=activity.packageManager
         val visible=pm.getInstalledApplications(0)
@@ -267,7 +278,9 @@ internal object AutoStopAppsEditor {
             choiceMode=ListView.CHOICE_MODE_MULTIPLE
             isFocusable=true
         }
-        val choiceColors=stateColors(roles.onSurface,focusedChoiceText(list.selector,activity,appearance.color))
+        val focusedText=focusedChoiceText(list.selector,activity,appearance.color)
+        val choiceColors=stateColors(roles.onSurface,focusedText)
+        val checkboxColors=choiceCheckboxColors(activity,roles.onSurface,focusedText)
         user.nextFocusDownId=list.id
         system.nextFocusDownId=list.id
         panel.addView(TextView(activity).apply {
@@ -309,7 +322,7 @@ internal object AutoStopAppsEditor {
                     PopupAppearance.applyRowSpacing(row,appearance,nativeListRow=true)
                     row.title.setTextColor(choiceColors)
                     row.ram.setTextColor(choiceColors)
-                    row.box.buttonTintList=choiceColors
+                    row.box.buttonTintList=checkboxColors
                     row.isEnabled=choice.allowed
                     row.box.isEnabled=choice.allowed
                     row.alpha=if(choice.allowed) 1f else .5f

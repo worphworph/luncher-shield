@@ -202,4 +202,15 @@ class DeviceStatusDashboardTest {
             android.graphics.drawable.ColorDrawable(light),context,dark))
         assertEquals(light,AutoStopAppsEditor.focusedChoiceText(null,context,dark))
     }
+    @Test fun autoStopCheckedMarkKeepsOriginalOrangeOnFocusedRows() {
+        val context=RuntimeEnvironment.getApplication()
+        val white=android.graphics.Color.WHITE
+        val black=android.graphics.Color.BLACK
+        val orange=0xffff7043.toInt()
+        val tint=AutoStopAppsEditor.choiceCheckboxColors(context,black,white)
+        assertEquals(orange,tint.getColorForState(intArrayOf(android.R.attr.state_checked),black))
+        assertEquals(orange,tint.getColorForState(intArrayOf(android.R.attr.state_checked,android.R.attr.state_selected),black))
+        assertEquals(white,tint.getColorForState(intArrayOf(android.R.attr.state_selected),black))
+        assertEquals(black,tint.defaultColor)
+    }
 }
