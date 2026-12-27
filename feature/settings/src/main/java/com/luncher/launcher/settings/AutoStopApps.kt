@@ -9,6 +9,10 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import android.view.Gravity
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import com.luncher.domain.appearance.adaptiveForeground
 import android.widget.TextView
 import com.luncher.launcher.ui.AdaptiveTheme
 import com.luncher.launcher.ui.ListEntry
@@ -147,7 +151,7 @@ internal object AutoStopAppsEditor {
         val allowed get()=reason==null
     }
     /** A fixed trailing checkbox column avoids first-layout/recycled checkmark placement shifts. */
-    private class ChoiceRow(context:Context) : LinearLayout(context), Checkable {
+    internal class ChoiceRow(context:Context) : LinearLayout(context), Checkable {
         val title=TextView(context)
         val ram=TextView(context)
         val box=CheckBox(context)
@@ -156,9 +160,11 @@ internal object AutoStopAppsEditor {
             val density=resources.displayMetrics.density
             fun dp(value:Int)=(value*density).toInt()
             orientation=HORIZONTAL
-            gravity=Gravity.CENTER_VERTICAL
+            // On the first adapter pass ListView can supply AT_MOST width. Keep the
+            // final column at the trailing edge even if the row is later laid out wider.
+            gravity=Gravity.END or Gravity.CENTER_VERTICAL
             layoutParams=AbsListView.LayoutParams(-1,-2)
-            setPaddingRelative(dp(10),dp(2),dp(10),dp(2))
+            setPaddingRelative(dp(ROW_SIDE_DP),dp(2),dp(ROW_SIDE_DP),dp(2))
             title.gravity=Gravity.CENTER_VERTICAL
             title.textSize=18f
             title.isDuplicateParentStateEnabled=true
@@ -171,12 +177,47 @@ internal object AutoStopAppsEditor {
             box.isClickable=false
             box.isLongClickable=false
             box.isDuplicateParentStateEnabled=true
-            addView(box,LayoutParams(-2,-2).apply { marginStart=dp(12) })
+            addView(box,LayoutParams(dp(CHECKBOX_WIDTH_DP),-2).apply { marginStart=dp(CHECKBOX_GAP_DP) })
+        }
+        override fun onMeasure(widthMeasureSpec:Int,heightMeasureSpec:Int) {
+            val mode=MeasureSpec.getMode(widthMeasureSpec)
+            val available=MeasureSpec.getSize(widthMeasureSpec)
+            // Claim the whole available row width before distributing label weight. The
+            // unbounded intrinsic sizing pass (if any) remains valid, and actual layout
+            // uses END gravity so the trailing checkbox never follows a short label.
+            val fullWidth=if(mode==MeasureSpec.AT_MOST && available>0)
+                MeasureSpec.makeMeasureSpec(available,MeasureSpec.EXACTLY) else widthMeasureSpec
+            super.onMeasure(fullWidth,heightMeasureSpec)
         }
         override fun isChecked()=box.isChecked
         override fun setChecked(checked:Boolean) { box.isChecked=checked }
         override fun toggle() { box.toggle() }
     }
+    private const val ROW_SIDE_DP=10
+    private const val CHECKBOX_WIDTH_DP=40
+    private const val CHECKBOX_GAP_DP=12
+
+    /** The custom ListView retains Android's native selector, not roles.inverseSurface.
+     * Inspect a fresh copy of that exact drawable over the actual menu color, once, so the
+     * text/checkbox use contrast with the painted focused row without changing its background. */
+    internal fun focusedChoiceText(selector:Drawable?,context:Context,surface:Int):Int {
+        val copy=runCatching { selector?.constantState?.newDrawable(context.resources,context.theme)?.mutate() }.getOrNull()
+            ?: return adaptiveForeground(surface)
+        val bitmap=Bitmap.createBitmap(32,32,Bitmap.Config.ARGB_8888)
+        return try {
+            bitmap.eraseColor(surface)
+            copy.setBounds(0,0,32,32)
+            copy.state=intArrayOf(android.R.attr.state_enabled,android.R.attr.state_window_focused,
+                android.R.attr.state_focused,android.R.attr.state_selected)
+            copy.setHotspot(16f,16f)
+            copy.jumpToCurrentState()
+            copy.draw(Canvas(bitmap))
+            adaptiveForeground(bitmap.getPixel(16,16))
+        } catch(_:RuntimeException) {
+            adaptiveForeground(surface)
+        } finally { bitmap.recycle() }
+    }
+
     private fun choose(activity:Activity) {
         val pm=activity.packageManager
         val visible=pm.getInstalledApplications(0)
@@ -226,13 +267,14 @@ internal object AutoStopAppsEditor {
             choiceMode=ListView.CHOICE_MODE_MULTIPLE
             isFocusable=true
         }
+        val choiceColors=stateColors(roles.onSurface,focusedChoiceText(list.selector,activity,appearance.color))
         user.nextFocusDownId=list.id
         system.nextFocusDownId=list.id
         panel.addView(TextView(activity).apply {
             text="RAM (PSS) · — not reported"
             textSize=12f
             gravity=Gravity.END
-            setPaddingRelative(0,0,dp(44),0)
+            setPaddingRelative(0,0,dp(ROW_SIDE_DP+CHECKBOX_WIDTH_DP+CHECKBOX_GAP_DP),0)
         })
         panel.addView(list,LinearLayout.LayoutParams(-1,(320*density).toInt()))
         val device=activity as? DeviceStatusActivity
@@ -263,12 +305,11 @@ internal object AutoStopAppsEditor {
                     row.packageName=choice.name
                     row.title.text=labels[position]
                     row.ram.text=ramLabel(choice.name)
-                    val colors=stateColors(roles.onSurface,roles.inverseOnSurface)
                     PopupAppearance.applyFonts(row,appearance, nativeMenuRow=true)
                     PopupAppearance.applyRowSpacing(row,appearance,nativeListRow=true)
-                    row.title.setTextColor(colors)
-                    row.ram.setTextColor(colors)
-                    row.box.buttonTintList=colors
+                    row.title.setTextColor(choiceColors)
+                    row.ram.setTextColor(choiceColors)
+                    row.box.buttonTintList=choiceColors
                     row.isEnabled=choice.allowed
                     row.box.isEnabled=choice.allowed
                     row.alpha=if(choice.allowed) 1f else .5f

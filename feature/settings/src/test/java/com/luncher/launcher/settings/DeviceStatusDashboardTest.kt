@@ -166,4 +166,40 @@ class DeviceStatusDashboardTest {
         assertEquals(setOf(123),LocalShizukuLifecycle.parseServerPids(output))
         org.junit.Assert.assertNull(LocalShizukuLifecycle.parseServerPids("unavailable"))
     }
+    @Test fun autoStopCheckboxColumnIsAlignedBeforeAnyFocusOrSecondMeasurement() {
+        val context=RuntimeEnvironment.getApplication()
+        val short=AutoStopAppsEditor.ChoiceRow(context).apply { title.text="App"; ram.text="—" }
+        val long=AutoStopAppsEditor.ChoiceRow(context).apply {
+            title.text="A very long application name (com.example.application.with.a.long.package.name)"
+            ram.text="1024 MiB"
+        }
+        val width=600
+        for(row in listOf(short,long)) {
+            row.measure(android.view.View.MeasureSpec.makeMeasureSpec(width,android.view.View.MeasureSpec.AT_MOST),android.view.View.MeasureSpec.makeMeasureSpec(0,android.view.View.MeasureSpec.UNSPECIFIED))
+            assertEquals(width,row.measuredWidth)
+            row.layout(0,0,width,row.measuredHeight)
+            assertEquals(width-row.paddingRight,row.box.right)
+        }
+        assertEquals(short.box.left,long.box.left)
+        assertEquals(short.ram.right,long.ram.right)
+        // A final width pass can widen a row after an intrinsic ListView measurement.
+        short.layout(0,0,width+40,short.measuredHeight)
+        assertEquals(width+40-short.paddingRight,short.box.right)
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun autoStopFocusedTextContrastsWithNativeSelectedBackground() {
+        val context=RuntimeEnvironment.getApplication()
+        val dark=android.graphics.Color.rgb(50,50,50)
+        val light=android.graphics.Color.WHITE
+        val selector=android.graphics.drawable.StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_selected),android.graphics.drawable.ColorDrawable(dark))
+            addState(intArrayOf(),android.graphics.drawable.ColorDrawable(light))
+        }
+        assertEquals(light,AutoStopAppsEditor.focusedChoiceText(selector,context,light))
+        assertEquals(android.graphics.Color.BLACK,AutoStopAppsEditor.focusedChoiceText(
+            android.graphics.drawable.ColorDrawable(light),context,dark))
+        assertEquals(light,AutoStopAppsEditor.focusedChoiceText(null,context,dark))
+    }
 }
