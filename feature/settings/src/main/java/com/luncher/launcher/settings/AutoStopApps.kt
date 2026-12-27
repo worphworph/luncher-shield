@@ -10,6 +10,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.widget.Toast
 import android.widget.Button
+import android.widget.Switch
 import android.widget.LinearLayout
 import android.widget.ListView
 import android.widget.ArrayAdapter
@@ -102,24 +103,43 @@ object AutoStopApps {
 /** A TV-remote-friendly list with independent boot and exit switches. */
 internal object AutoStopAppsEditor {
     fun show(activity:Activity) {
-        val boot=AutoStopApps.onBoot(activity)
-        val exit=AutoStopApps.onReturn(activity)
-        val authorized=LocalShizukuLifecycle.autoStopAuthorized(activity)
-        val entries=arrayOf(
-            "Choose apps ("+AutoStopApps.selected(activity).size+")",
-            "After restart: "+if(boot) "On" else "Off",
-            "After returning Home: "+if(exit) "On" else "Off",
-            "Local ADB: "+if(authorized) "Authorized" else "Authorize"
-        )
-        LuncherAlertDialogBuilder(activity).setTitle("Auto-stop apps")
-            .setItems(entries) { _,which ->
-                when(which) {
-                    0 -> choose(activity)
-                    1 -> { AutoStopApps.configure(activity,AutoStopApps.selected(activity),!boot,exit); show(activity) }
-                    2 -> { AutoStopApps.configure(activity,AutoStopApps.selected(activity),boot,!exit); show(activity) }
-                    3 -> authorize(activity)
-                }
-            }.setNegativeButton(android.R.string.cancel,null).show()
+        val panel=LinearLayout(activity).apply { orientation=LinearLayout.VERTICAL }
+        val chooseButton=Button(activity).apply {
+            text="Choose apps ("+AutoStopApps.selected(activity).size+")"
+            isAllCaps=false
+        }
+        val bootSwitch=Switch(activity).apply {
+            text="After restart"
+            textOn="On"; textOff="Off"; showText=true
+            isChecked=AutoStopApps.onBoot(activity)
+            isFocusable=true
+        }
+        val homeSwitch=Switch(activity).apply {
+            text="After returning Home"
+            textOn="On"; textOff="Off"; showText=true
+            isChecked=AutoStopApps.onReturn(activity)
+            isFocusable=true
+        }
+        val adbButton=Button(activity).apply {
+            text=if(LocalShizukuLifecycle.autoStopAuthorized(activity)) "Local ADB: Authorized" else "Local ADB: Authorize"
+            isAllCaps=false
+        }
+        val minHeight=(48*activity.resources.displayMetrics.density).toInt()
+        listOf(chooseButton,bootSwitch,homeSwitch,adbButton).forEach {
+            it.minimumHeight=minHeight
+            panel.addView(it,LinearLayout.LayoutParams(-1,-2))
+        }
+        val dialog=LuncherAlertDialogBuilder(activity).setTitle("Auto-stop apps").setView(panel)
+            .setNegativeButton(android.R.string.cancel,null).create()
+        chooseButton.setOnClickListener { dialog.dismiss(); choose(activity) }
+        adbButton.setOnClickListener { dialog.dismiss(); authorize(activity) }
+        bootSwitch.setOnCheckedChangeListener { _,checked ->
+            AutoStopApps.configure(activity,AutoStopApps.selected(activity),checked,AutoStopApps.onReturn(activity))
+        }
+        homeSwitch.setOnCheckedChangeListener { _,checked ->
+            AutoStopApps.configure(activity,AutoStopApps.selected(activity),AutoStopApps.onBoot(activity),checked)
+        }
+        dialog.show()
     }
 
     private data class Choice(val name:String,val label:String,val system:Boolean,val allowed:Boolean)
