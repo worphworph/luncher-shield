@@ -599,4 +599,5 @@
     <string name="settings_restart_shield">Restart Shield</string>
     <string name="settings_find_remote">Find my remote</string>
     <string name="settings_auto_stop_apps">Auto-stop apps</string>
+    <string name="settings_menu_row_height">Menu row height</string>
 </resources>

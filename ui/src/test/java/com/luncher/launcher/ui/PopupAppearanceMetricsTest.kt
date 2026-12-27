@@ -2,6 +2,7 @@ package com.luncher.launcher.ui
 
 import android.widget.TextView
 import android.widget.LinearLayout
+import kotlin.math.roundToInt
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -54,6 +55,23 @@ class PopupAppearanceMetricsTest {
             assertEquals(8,PopupAppearance.Values(menuTextSizeSp=1).displayedMenuTextSp)
             assertEquals(32,PopupAppearance.Values(menuTextSizeSp=40).displayedMenuTextSp)
         } finally { PopupAppearance.save(c,old) }
+    }
+    @Test fun `explicit row height supports compact menus and restores previous dimensions`() {
+        val c=RuntimeEnvironment.getApplication()
+        val previous=PopupAppearance.readStored(c)
+        val row=TextView(c).apply { minimumHeight=100; minHeight=100; setPadding(8,12,8,12) }
+        val style=PopupAppearance.Values(menuRowHeightDp=20,menuTextSizeSp=10)
+        try {
+            PopupAppearance.save(c,style)
+            assertEquals(style,PopupAppearance.read(c))
+            PopupAppearance.applyRowSpacing(row,style,nativeListRow=true)
+            val expected=(20*c.resources.displayMetrics.density).roundToInt()
+            assertEquals(expected,row.minHeight)
+            PopupAppearance.applyRowSpacing(row,style,nativeListRow=true)
+            assertEquals(expected,row.minimumHeight)
+            assertEquals(18,PopupAppearance.Values(menuRowHeightDp=1).displayedMenuRowHeightDp)
+            assertEquals(80,PopupAppearance.Values(menuRowHeightDp=100).displayedMenuRowHeightDp)
+        } finally { PopupAppearance.save(c,previous) }
     }
     @Test fun `raised menu surface follows selected hue and opacity`() {
         val color = android.graphics.Color.HSVToColor(floatArrayOf(210f, .65f, .35f))

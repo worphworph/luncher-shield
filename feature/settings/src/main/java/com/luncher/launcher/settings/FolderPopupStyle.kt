@@ -29,7 +29,8 @@ object FolderPopupStyle {
         var radius = value.radius
         var font = value.font
         var weight = value.weight
-        var spacing = value.rowSpacingDp
+        val spacing = value.rowSpacingDp
+        var rowHeight = value.displayedMenuRowHeightDp
         var textSize = value.displayedMenuTextSp
         val density = activity.resources.displayMetrics.density
         val panel = LinearLayout(activity).apply {
@@ -44,12 +45,12 @@ object FolderPopupStyle {
         }
         panel.addView(sample, LinearLayout.LayoutParams(-1, -2))
         fun redraw() {
-            val current = com.luncher.launcher.ui.PopupAppearance.Values(Color.HSVToColor(hsv), opacity, font, weight, radius, spacing, value.textScalePercent, textSize)
+            val current = com.luncher.launcher.ui.PopupAppearance.Values(Color.HSVToColor(hsv), opacity, font, weight, radius, spacing, value.textScalePercent, textSize, rowHeight)
             sample.background = com.luncher.launcher.ui.roundRect(current.background, radius * density)
             sample.setTextColor(current.foreground)
             sample.typeface = clockTypeface(font, weight)
             sample.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, textSize.toFloat())
-            sample.minimumHeight = ((48 + spacing) * density).roundToInt()
+            sample.minimumHeight = (rowHeight * density).roundToInt()
             sample.setShadowLayer(density, 0f, density, if (current.foreground == Color.WHITE) Color.BLACK else Color.WHITE)
         }
         val labels = intArrayOf(R.string.settings_accent_hue, R.string.settings_accent_saturation,
@@ -99,10 +100,10 @@ object FolderPopupStyle {
             })
             panel.addView(slider, LinearLayout.LayoutParams(-1, -2))
         }
-        val minSpacing = com.luncher.launcher.ui.PopupAppearance.MIN_ROW_SPACING_DP
-        val maxSpacing = com.luncher.launcher.ui.PopupAppearance.MAX_ROW_SPACING_DP
-        sliderOption(R.string.settings_menu_row_spacing, maxSpacing - minSpacing, spacing - minSpacing,
-            { n -> "${n + minSpacing} dp" }, { n -> spacing = n + minSpacing })
+        val minRow = com.luncher.launcher.ui.PopupAppearance.MIN_MENU_ROW_HEIGHT_DP
+        val maxRow = com.luncher.launcher.ui.PopupAppearance.MAX_MENU_ROW_HEIGHT_DP
+        sliderOption(R.string.settings_menu_row_height, maxRow - minRow, rowHeight - minRow,
+            { n -> "${n + minRow} dp" }, { n -> rowHeight = n + minRow })
         val minText = com.luncher.launcher.ui.PopupAppearance.MIN_MENU_TEXT_SP
         val maxText = com.luncher.launcher.ui.PopupAppearance.MAX_MENU_TEXT_SP
         sliderOption(R.string.settings_menu_text_size, maxText - minText, textSize - minText,
@@ -142,7 +143,7 @@ object FolderPopupStyle {
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 com.luncher.launcher.ui.PopupAppearance.save(activity, com.luncher.launcher.ui.PopupAppearance.Values(
-                    Color.HSVToColor(hsv), opacity, font, weight, radius, spacing, value.textScalePercent, textSize))
+                    Color.HSVToColor(hsv), opacity, font, weight, radius, spacing, value.textScalePercent, textSize, rowHeight))
                 changed()
             }.show()
         redraw()

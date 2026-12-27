@@ -21,6 +21,8 @@ object PopupAppearance {
     const val MIN_MENU_TEXT_SP = 8
     const val MAX_MENU_TEXT_SP = 32
     private const val DEFAULT_NATIVE_ROW_HEIGHT_DP = 56
+    const val MIN_MENU_ROW_HEIGHT_DP = 18
+    const val MAX_MENU_ROW_HEIGHT_DP = 80
     data class Values(
         val color: Int = 0xff202124.toInt(),
         val opacity: Int = 95,
@@ -31,7 +33,10 @@ object PopupAppearance {
         // Retain the old value until an explicit menu size is selected.
         val textScalePercent: Int = 100,
         val menuTextSizeSp: Int? = null,
+        val menuRowHeightDp: Int? = null,
     ) {
+        val displayedMenuRowHeightDp: Int get() = (menuRowHeightDp ?: (DEFAULT_NATIVE_ROW_HEIGHT_DP + rowSpacingDp))
+            .coerceIn(MIN_MENU_ROW_HEIGHT_DP,MAX_MENU_ROW_HEIGHT_DP)
         val displayedMenuTextSp: Int get() = (menuTextSizeSp ?: (DEFAULT_MENU_TEXT_SP * textScalePercent / 100f).roundToInt())
             .coerceIn(MIN_MENU_TEXT_SP, MAX_MENU_TEXT_SP)
         val effectiveTextScale: Float get() = menuTextSizeSp?.coerceIn(MIN_MENU_TEXT_SP,MAX_MENU_TEXT_SP)
@@ -75,7 +80,8 @@ object PopupAppearance {
             p.getInt("radius", 16).coerceIn(0, 56),
             p.getInt("rowSpacingDp", 0).coerceIn(MIN_ROW_SPACING_DP, MAX_ROW_SPACING_DP),
             p.getInt("textScalePercent", 100).coerceIn(80, 130),
-            if(p.contains("menuTextSizeSp")) p.getInt("menuTextSizeSp",DEFAULT_MENU_TEXT_SP).coerceIn(MIN_MENU_TEXT_SP,MAX_MENU_TEXT_SP) else null)
+            if(p.contains("menuTextSizeSp")) p.getInt("menuTextSizeSp",DEFAULT_MENU_TEXT_SP).coerceIn(MIN_MENU_TEXT_SP,MAX_MENU_TEXT_SP) else null,
+            if(p.contains("menuRowHeightDp")) p.getInt("menuRowHeightDp",DEFAULT_NATIVE_ROW_HEIGHT_DP).coerceIn(MIN_MENU_ROW_HEIGHT_DP,MAX_MENU_ROW_HEIGHT_DP) else null)
     }
     fun save(context: Context, values: Values) {
         val editor = prefs(context).edit().putInt("color", values.color).putInt("opacity", values.opacity)
@@ -85,6 +91,8 @@ object PopupAppearance {
             .putInt("textScalePercent", values.textScalePercent.coerceIn(80, 130))
         if(values.menuTextSizeSp==null) editor.remove("menuTextSizeSp")
         else editor.putInt("menuTextSizeSp",values.displayedMenuTextSp)
+        if(values.menuRowHeightDp==null) editor.remove("menuRowHeightDp")
+        else editor.putInt("menuRowHeightDp",values.displayedMenuRowHeightDp)
         editor.apply()
     }
 
@@ -94,29 +102,44 @@ object PopupAppearance {
     private val rowBases = java.util.WeakHashMap<View, RowBase>()
     private val rowStyles = java.util.WeakHashMap<View, Values>()
     private val textSizes = java.util.WeakHashMap<TextView, Float>()
+    private val iconSizes = java.util.WeakHashMap<ThemedIcon, Pair<Int,Int>>()
 
     fun applyRowSpacing(view: View, style: Values, nativeListRow: Boolean = false): Boolean {
         val text = view as? TextView
         val base = rowBases.getOrPut(view) { RowBase(view.minimumHeight, view.paddingStart, view.paddingTop, view.paddingEnd, view.paddingBottom, text?.minHeight?.takeIf { it >= 0 }) }
         val previous = rowStyles.put(view, style)
         val changed = previous != style
-        val extra = (style.rowSpacingDp * view.resources.displayMetrics.density).roundToInt()
         val density = view.resources.displayMetrics.density
+        val target = style.menuRowHeightDp?.let { (style.displayedMenuRowHeightDp*density).roundToInt() }
+        val reference = if(nativeListRow) maxOf(base.height,base.textHeight ?: 0,(DEFAULT_NATIVE_ROW_HEIGHT_DP*density).roundToInt()) else base.height
+        val extra = target?.minus(reference) ?: (style.rowSpacingDp * density).roundToInt()
         // Android AlertDialog uses TextView/CheckedTextView rows with an independent TextView
         // minimum height. A View-only minimum cannot shrink those native rows. Match Luncher's
         // usual menu pitch (56dp at zero, 40dp at -16, 32dp at -24), preserving a larger original minimum
         // if the native theme requires it, and never alter a line-based text minimum.
-        val nativeHeight = if (nativeListRow && text != null && base.textHeight != null) {
+        val nativeHeight = if (target!=null && nativeListRow && text!=null && base.textHeight!=null) target
+        else if (nativeListRow && text != null && base.textHeight != null) {
             (maxOf(base.height, base.textHeight, (DEFAULT_NATIVE_ROW_HEIGHT_DP * density).roundToInt()) + extra)
                 .coerceAtLeast((MIN_ROW_HEIGHT_DP * density).roundToInt())
         } else null
-        val height = nativeHeight ?: (base.height + extra).coerceAtLeast(minOf(base.height, (MIN_ROW_HEIGHT_DP * density).roundToInt()))
+        val height = target ?: nativeHeight ?: (base.height + extra).coerceAtLeast(minOf(base.height, (MIN_ROW_HEIGHT_DP * density).roundToInt()))
         if (nativeHeight != null && text != null && text.minHeight != nativeHeight) text.minHeight = nativeHeight
         val top = (base.top + extra / 2).coerceAtLeast(0)
         val bottom = (base.bottom + extra - extra / 2).coerceAtLeast(0)
         if (view.minimumHeight != height) view.minimumHeight = height
         if (view.paddingTop != top || view.paddingBottom != bottom) view.setPaddingRelative(base.start, top, base.end, bottom)
-        return changed && (previous != null || style.rowSpacingDp != 0 || style.effectiveTextScale != 1f ||
+        // Only menu glyphs (not artwork or previews) become smaller when the user chooses a compact height.
+        if(view is ListEntry) for(i in 0 until view.childCount) {
+            val icon=view.getChildAt(i) as? ThemedIcon ?: continue
+            val params=icon.layoutParams ?: continue
+            val original=iconSizes.getOrPut(icon) { params.width to params.height }
+            if(original.first<=0 || original.second<=0) continue
+            val cap=target?.let { (it-top-bottom).coerceAtLeast((12*density).roundToInt()) }
+            val w=cap?.let { minOf(original.first,it) } ?: original.first
+            val h=cap?.let { minOf(original.second,it) } ?: original.second
+            if(params.width!=w || params.height!=h) { params.width=w; params.height=h; icon.layoutParams=params }
+        }
+        return changed && (previous != null || style.rowSpacingDp != 0 || style.menuRowHeightDp != null || style.effectiveTextScale != 1f ||
             style.font != ClockFont.SANS || style.weight != ClockWeight.REGULAR)
     }
 
