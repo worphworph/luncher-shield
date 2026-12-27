@@ -22,6 +22,9 @@ import android.view.KeyEvent
 import android.content.DialogInterface
 import android.view.ViewGroup
 import android.widget.CheckedTextView
+import android.widget.CheckBox
+import android.widget.Checkable
+import android.widget.AbsListView
 import com.luncher.launcher.ui.LuncherAlertDialogBuilder
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -143,6 +146,31 @@ internal object AutoStopAppsEditor {
     private data class Choice(val name:String,val label:String,val system:Boolean,val reason:AutoStopPolicy.BlockReason?) {
         val allowed get()=reason==null
     }
+    /** A fixed trailing checkbox column avoids first-layout/recycled checkmark placement shifts. */
+    private class ChoiceRow(context:Context) : LinearLayout(context), Checkable {
+        val title=TextView(context)
+        val box=CheckBox(context)
+        init {
+            val density=resources.displayMetrics.density
+            fun dp(value:Int)=(value*density).toInt()
+            orientation=HORIZONTAL
+            gravity=Gravity.CENTER_VERTICAL
+            layoutParams=AbsListView.LayoutParams(-1,-2)
+            setPaddingRelative(dp(10),dp(2),dp(10),dp(2))
+            title.gravity=Gravity.CENTER_VERTICAL
+            title.textSize=18f
+            title.isDuplicateParentStateEnabled=true
+            addView(title,LayoutParams(0,-2,1f))
+            box.isFocusable=false
+            box.isClickable=false
+            box.isLongClickable=false
+            box.isDuplicateParentStateEnabled=true
+            addView(box,LayoutParams(-2,-2).apply { marginStart=dp(12) })
+        }
+        override fun isChecked()=box.isChecked
+        override fun setChecked(checked:Boolean) { box.isChecked=checked }
+        override fun toggle() { box.toggle() }
+    }
     private fun choose(activity:Activity) {
         val pm=activity.packageManager
         val visible=pm.getInstalledApplications(0)
@@ -215,10 +243,18 @@ internal object AutoStopAppsEditor {
                 override fun areAllItemsEnabled()=false
                 override fun isEnabled(position:Int)=rows[position].allowed
                 override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
-                    val row=super.getView(position,convertView,parent)
-                    row.isEnabled=rows[position].allowed
-                    row.alpha=if(rows[position].allowed) 1f else .5f
-                    (row as? CheckedTextView)?.isChecked=rows[position].name in selected && rows[position].allowed
+                    val row=convertView as? ChoiceRow ?: ChoiceRow(activity)
+                    val choice=rows[position]
+                    row.title.text=labels[position]
+                    val colors=stateColors(roles.onSurface,roles.inverseOnSurface)
+                    PopupAppearance.applyFonts(row,appearance, nativeMenuRow=true)
+                    PopupAppearance.applyRowSpacing(row,appearance,nativeListRow=true)
+                    row.title.setTextColor(colors)
+                    row.box.buttonTintList=colors
+                    row.isEnabled=choice.allowed
+                    row.box.isEnabled=choice.allowed
+                    row.alpha=if(choice.allowed) 1f else .5f
+                    row.setChecked(choice.allowed && choice.name in selected)
                     return row
                 }
             }
