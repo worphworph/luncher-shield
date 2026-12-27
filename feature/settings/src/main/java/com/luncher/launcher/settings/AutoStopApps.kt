@@ -81,7 +81,7 @@ object AutoStopApps {
         Thread {
             val active={ homeActive && generation.get()==token }
             val done=LocalShizukuLifecycle.autoStop(app,names,false,active)
-            if(done && active() && bootDue && boot!=null) prefs(app).edit().putInt(LAST_BOOT,boot).apply()
+            if(done && active() && bootDue) prefs(app).edit().putInt(LAST_BOOT,boot).apply()
             if(!done && active() && returned!=null) Handler(Looper.getMainLooper()).post {
                 if(active()) Toast.makeText(app,"Auto-stop unavailable; check ADB authorization.",Toast.LENGTH_SHORT).show()
             }
