@@ -93,6 +93,7 @@ class DeviceStatusActivity : Activity() {
     private enum class ProcessSort { RAM, CPU, NAME }
     private var processSort=ProcessSort.RAM
     private var restoreFocusTag:String?=null
+    private var processRenderRevision=0
     private sealed class PageRead {
         data class Overview(val snapshot:Snapshot,val advanced:AdvancedDiagnostics.Result?):PageRead()
         data class Advanced(val result:AdvancedDiagnostics.Result):PageRead()
@@ -760,6 +761,7 @@ class DeviceStatusActivity : Activity() {
 
     private fun render(reuseExisting:Boolean=false) {
         if(!::root.isInitialized) return
+        val processRevision=++processRenderRevision
         val previousScroll=scroll.scrollY
         val previousFocus=restoreFocusTag ?: (currentFocus?.tag as? String)
         restoreFocusTag=null
@@ -770,7 +772,7 @@ class DeviceStatusActivity : Activity() {
         subheading.setTextColor(rootText)
         subheading.text=if(failure) "Could not refresh" else "Refreshing…"
         scroll.nextFocusUpId=tabs[when(page){Page.ADVANCED->1;Page.USB->2;else->0}].id
-        if(!reuseExisting) {
+        if(!reuseExisting || page==Page.PROCESSES) {
             activeViewportPane=null
             dashboard.removeAllViews()
             if(shizukuPreference.enabled && shizuku?.status()==DeviceShizukuClient.Status.NEED_PERMISSION) drawShizukuConnection()
@@ -790,7 +792,22 @@ class DeviceStatusActivity : Activity() {
         // Keep position through an asynchronous read or theme change; changing tabs resets it.
         val renderedGeneration=generation
         val renderedPage=page
-        scroll.post { if(generation==renderedGeneration && page==renderedPage) {
+        if(renderedPage==Page.PROCESSES) {
+            // Restore synchronously, before another D-pad event can land on the rebuilt panel.
+            val target=previousFocus?.let { root.findViewWithTag<View>(it) }
+                ?.takeIf { it.visibility==View.VISIBLE && it.isFocusable && it.isEnabled }
+            val restored=target?.requestFocus()==true
+            val focusAfterRender=currentFocus
+            scroll.post {
+                // A queued refresh must not restore an obsolete focus or override a later key.
+                if(generation==renderedGeneration && page==renderedPage && processRevision==processRenderRevision && currentFocus===focusAfterRender) {
+                    scroll.scrollTo(0,previousScroll)
+                    if(!restored && target!=null) target.requestFocus()
+                    else if(target==null && (currentFocus==null || currentFocus==scroll || currentFocus==tabs.first()))
+                        dashboard.getFocusables(View.FOCUS_DOWN).firstOrNull { it!==scroll }?.requestFocus()
+                }
+            }
+        } else scroll.post { if(generation==renderedGeneration && page==renderedPage) {
             scroll.scrollTo(0,previousScroll)
             val target=previousFocus?.let { root.findViewWithTag<View>(it) }?.takeIf { it.visibility==View.VISIBLE }
             if(target!=null) target.requestFocus() else if(currentFocus==null || currentFocus==scroll || currentFocus==tabs.first()) dashboard.getFocusables(View.FOCUS_DOWN).firstOrNull { it!==scroll }?.requestFocus()
@@ -1671,30 +1688,44 @@ class DeviceStatusActivity : Activity() {
             controls.addView(panelAction("Sort: "+processSort.name,cardText) { processSort=ProcessSort.entries[(processSort.ordinal+1)%ProcessSort.entries.size]; restoreFocusTag="process-sort"; render() }.apply { tag="process-sort" },LinearLayout.LayoutParams(0,-2,1f))
             controls.addView(panelAction(if(playbackReview) "View: Cached processes" else "View: All processes",cardText) { playbackReview=!playbackReview; playbackSelected.clear(); restoreFocusTag="playback-toggle"; if(playbackReview) refreshProcesses() else render() }.apply { tag="playback-toggle" },LinearLayout.LayoutParams(0,-2,1.4f))
             addView(controls)
+            val exitHistory=panelAction("Exit history",cardText) { ExitHistoryEditor.show(this@DeviceStatusActivity) }.apply { tag="exit-history" }
+            val autoStop=panelAction("Auto-stop apps",cardText) { AutoStopAppsEditor.show(this@DeviceStatusActivity) }.apply { tag="auto-stop-apps" }
             addView(LinearLayout(this@DeviceStatusActivity).apply {
                 orientation=LinearLayout.HORIZONTAL
-                addView(panelAction("Exit history",cardText) { ExitHistoryEditor.show(this@DeviceStatusActivity) }.apply { tag="exit-history" },LinearLayout.LayoutParams(0,-2,1f))
-                addView(panelAction("Auto-stop apps",cardText) { AutoStopAppsEditor.show(this@DeviceStatusActivity) }.apply { tag="auto-stop-apps" },LinearLayout.LayoutParams(0,-2,1f))
+                addView(exitHistory,LinearLayout.LayoutParams(0,-2,1f))
+                addView(autoStop,LinearLayout.LayoutParams(0,-2,1f))
             })
             val protected=UninstallProtection.selected(this@DeviceStatusActivity)
-            addView(panelAction("Uninstall protection ("+(protected.size+1)+")",cardText) {
+            val protection=panelAction("Uninstall protection ("+(protected.size+1)+")",cardText) {
                 showUninstallProtection("process-uninstall-protection")
-            }.apply { tag="process-uninstall-protection" })
+            }.apply { tag="process-uninstall-protection" }
+            addView(protection)
             val eligibleNow=report?.apps.orEmpty().filter { it.cachedCandidate }
             val pss=eligibleNow.mapNotNull { it.pss }.sum()
-            addView(panelAction("Free RAM ("+eligibleNow.size+" apps)"+(if(pss>0) " · "+bytes(pss)+" PSS" else ""),cardText) { confirmPlaybackStop(all=true) }.apply {
-                tag="free-ram"; isEnabled=eligibleNow.isNotEmpty() && !busy && shizuku?.status()==DeviceShizukuClient.Status.AUTHORIZED
-            })
+            val availability=freeRamAvailability()
+            val freeRam=panelAction("Free RAM ("+eligibleNow.size+" apps)"+(if(pss>0) " · "+bytes(pss)+" PSS" else "")+
+                (availability.reason?.let { " · "+it } ?: ""),cardText) {
+                // A focusable unavailable row can explain its state without ever stopping an app.
+                val current=ProcessPanelFocus.request(busy,shizuku?.status()==DeviceShizukuClient.Status.AUTHORIZED,
+                    processReport?.apps.orEmpty().count { it.cachedCandidate }) { confirmPlaybackStop(all=true) }
+                current.reason?.let { Toast.makeText(this@DeviceStatusActivity,it,Toast.LENGTH_SHORT).show() }
+            }.apply { tag="free-ram" }
+            addView(freeRam)
+            var selectAll:View?=null
+            var stopSelected:View?=null
             if(playbackReview) addView(LinearLayout(this@DeviceStatusActivity).apply {
                 orientation=LinearLayout.HORIZONTAL
                 val eligible=report?.apps.orEmpty().filter { it.cachedCandidate }.map { it.packageName }.toSet()
-                addView(panelAction(if(eligible.isNotEmpty() && playbackSelected.containsAll(eligible)) "Clear selection" else "Select all eligible",cardText) {
+                selectAll=panelAction(if(eligible.isNotEmpty() && playbackSelected.containsAll(eligible)) "Clear selection" else "Select all eligible",cardText) {
                     if(!busy) {
                         if(playbackSelected.containsAll(eligible)) playbackSelected.clear() else playbackSelected.addAll(eligible)
                         restoreFocusTag="playback-select-all"; render()
                     }
-                }.apply { tag="playback-select-all"; isEnabled=eligible.isNotEmpty() && !busy },LinearLayout.LayoutParams(0,-2,1f))
-                addView(panelAction("Stop selected ("+playbackSelected.size+")",cardText) { confirmPlaybackStop() }.apply { tag="playback-stop"; isEnabled=playbackSelected.isNotEmpty() && !busy },LinearLayout.LayoutParams(0,-2,1f))
+                }.apply { tag="playback-select-all"; isEnabled=eligible.isNotEmpty() && !busy }
+                stopSelected=panelAction("Stop selected ("+playbackSelected.size+")",cardText) { confirmPlaybackStop() }
+                    .apply { tag="playback-stop"; isEnabled=playbackSelected.isNotEmpty() && !busy }
+                addView(checkNotNull(selectAll),LinearLayout.LayoutParams(0,-2,1f))
+                addView(checkNotNull(stopSelected),LinearLayout.LayoutParams(0,-2,1f))
             })
             val filtered=report?.groups.orEmpty().filter { !playbackReview || it.cacheState.visible }
             fun cpuValue(group:ProcessGroup)=group.samples.takeIf { it.isNotEmpty() && it.all { s -> s.cpu!=null } }?.sumOf { it.cpu!!.toDouble() }
@@ -1756,6 +1787,8 @@ class DeviceStatusActivity : Activity() {
                 }
                 list.addView(row)
             }
+            ProcessPanelFocus.link(exitHistory,autoStop,protection,freeRam,selectAll,stopSelected,
+                list.getChildAt(0)?.takeIf { it.isFocusable })
             addView(ScrollView(this@DeviceStatusActivity).apply { addView(list); isFillViewport=false },LinearLayout.LayoutParams(-1,0,1f))
         }
         val result=report?.details
@@ -1766,6 +1799,11 @@ class DeviceStatusActivity : Activity() {
             else card("Memory").apply { addView(label(if(busy) "Reading memory…" else "Measured PSS unavailable",16f,cardText)) }
         addViewportPane(left,right)
     }
+
+    private fun freeRamAvailability()=ProcessPanelFocus.availability(
+        busy,shizuku?.status()==DeviceShizukuClient.Status.AUTHORIZED,
+        processReport?.apps.orEmpty().count { it.cachedCandidate }
+    )
 
     private fun confirmPlaybackStop(all:Boolean=false) {
         if(busy || shizuku?.status()!=DeviceShizukuClient.Status.AUTHORIZED) return
