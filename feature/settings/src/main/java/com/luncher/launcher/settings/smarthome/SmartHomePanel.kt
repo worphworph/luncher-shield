@@ -120,17 +120,30 @@ internal class SmartHomePanel(
                 setPadding(dp(1),dp(5),dp(1),dp(4));id=View.generateViewId();isFocusable=true
                 decorate(this,category.icon,true)
                 setOnClickListener { if(!busy) select(category) }
-                setOnFocusChangeListener { _,hasFocus ->
-                    if(hasFocus && !disposed && category!=active) {
-                        if(busy) pendingCategory=category else select(category)
-                    } else if(hasFocus && category==active) pendingCategory=null
-                }
             }
             tabs.add(tab);strip.addView(tab,LayoutParams(0,dp(48),1f).apply { marginEnd=dp(3);bottomMargin=dp(2) })
         }
         for(i in tabs.indices) {
             if(i>0) tabs[i].nextFocusLeftId=tabs[i-1].id
             if(i<tabs.lastIndex) tabs[i].nextFocusRightId=tabs[i+1].id
+            // Explicit left/right focus navigation selects the category immediately. Do not
+            // infer category changes from transient framework focus while rebuilding a page:
+            // removing a focused content row can otherwise select the first tab unintentionally.
+            tabs[i].setOnKeyListener { _,key,event ->
+                if(key!=KeyEvent.KEYCODE_DPAD_LEFT && key!=KeyEvent.KEYCODE_DPAD_RIGHT) false
+                else {
+                    if(event.action==KeyEvent.ACTION_DOWN) {
+                        val next=i+(if(key==KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1)
+                        if(next in tabs.indices) {
+                            val category=Category.entries[next]
+                            tabs[next].requestFocus()
+                            if(busy) pendingCategory=category.takeUnless { it==active }
+                            else if(category!=active) select(category)
+                        }
+                    }
+                    true
+                }
+            }
         }
         addView(strip)
         addView(sectionTitle)
