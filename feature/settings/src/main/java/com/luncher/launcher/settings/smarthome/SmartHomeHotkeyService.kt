@@ -13,6 +13,15 @@ import android.view.accessibility.AccessibilityEvent
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 
+/** A quarter of a TV screen where possible, with room for four remote-focusable icons. */
+internal fun smartHomePanelWidthPx(screenWidth:Int,density:Float):Int {
+    val available=screenWidth.coerceAtLeast(1)
+    val scale=density.coerceAtLeast(.1f)
+    val min=(256*scale).toInt().coerceAtLeast(1)
+    val max=(420*scale).toInt().coerceAtLeast(min)
+    return (available*.25f).toInt().coerceIn(min,max).coerceAtMost(available)
+}
+
 /** No window-content access, accessibility event capture, text capture, polling or background commands. */
 class SmartHomeHotkeyService:AccessibilityService() {
     private lateinit var store:SmartHomeStore
@@ -75,7 +84,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private fun openPanel() {
         if(panel!=null || !config.enabled) return
         val metrics=resources.displayMetrics
-        val width=minOf((metrics.density*460).toInt(),(metrics.widthPixels*.48).toInt()).coerceAtLeast(1)
+        val width=smartHomePanelWidthPx(metrics.widthPixels,metrics.density)
         var view:SmartHomePanel?=null
         try {
             val created=SmartHomePanel(this,store,::closePanel) { off ->
