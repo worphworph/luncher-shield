@@ -3,9 +3,19 @@ package com.luncher.launcher.settings.smarthome
 import org.json.JSONArray
 import org.json.JSONObject
 
-internal data class HueTarget(val id:String,val name:String,val kind:String,val on:Boolean,val brightness:Int?,val scenes:List<HueScene>)
+internal data class HueTarget(val id:String,val name:String,val kind:String,val on:Boolean,val brightness:Int?,val scenes:List<HueScene>,
+    val memberIds:List<String> = emptyList())
 internal data class HueScene(val id:String,val name:String)
-internal data class HueInventory(val targets:List<HueTarget>)
+internal data class HueInventory(val targets:List<HueTarget>) {
+    val rooms get()=targets.filter { it.kind=="Room" }.distinctBy { it.id }
+    val zonesAndGroups get()=targets.filter { it.kind in listOf("Zone","LightGroup","Entertainment") }.distinctBy { it.id }
+    fun members(group:HueTarget):List<HueTarget> =
+        targets.filter { it.kind=="Light" && it.id in group.memberIds }.distinctBy { it.id }
+    val otherLights get():List<HueTarget> {
+        val grouped=(rooms+zonesAndGroups).flatMap { it.memberIds }.toSet()
+        return targets.filter { it.kind=="Light" && it.id !in grouped }.distinctBy { it.id }
+    }
+}
 internal class HueClient(private val transport:LanTransport=DirectLanTransport()) {
     fun identify(ip:String,pin:String):JSONObject = json(transport.request(LocalEndpoint(ip,443,pin),"GET","/api/config"))
     /** POST occurs only after the user has selected a pinned bridge and pressed its physical link button. */
@@ -37,8 +47,11 @@ internal class HueClient(private val transport:LanTransport=DirectLanTransport()
                 val sc=scenes.optJSONObject(sceneId)
                 if(validId(sceneId) && sc?.optString("group")==id) HueScene(sceneId,sc.optString("name",sceneId)) else null
             }
+            val memberIds=item.optJSONArray("lights")?.let { list ->
+                (0 until list.length()).map { list.optString(it) }.filter(::validId).map { "lights/$it" }.distinct()
+            } ?: emptyList()
             targets.add(HueTarget("groups/$id",item.optString("name",id),type,item.optJSONObject("state")?.optBoolean("any_on") ?: action.optBoolean("on"),
-                action.optInt("bri",-1).takeIf { it in 1..254 },available))
+                action.optInt("bri",-1).takeIf { it in 1..254 },available,memberIds))
         }
         for(id in lights.keysList()) {
             if(!validId(id)) continue
