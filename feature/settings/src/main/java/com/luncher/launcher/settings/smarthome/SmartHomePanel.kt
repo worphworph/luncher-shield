@@ -77,15 +77,22 @@ internal class SmartHomePanel(
     private fun rounded(color:Int,radius:Int=12,stroke:Int?=null,top:Int=color)=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(top,color)).apply {
         cornerRadius=dp(radius).toFloat();if(stroke!=null) setStroke(dp(1),stroke)
     }
-    private fun decorate(button:Button,icon:Int,tab:Boolean=false,tile:Boolean=false) {
+    private fun decorate(button:Button,icon:Int,tab:Boolean=false,tile:Boolean=false,moving:Boolean=false) {
         val colors=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused),intArrayOf()),
-            intArrayOf(focusText,palette.onSurface))
+            if(moving) intArrayOf(palette.inverseOnSurface,palette.inverseOnSurface) else intArrayOf(focusText,palette.onSurface))
         button.setTextColor(colors)
         button.backgroundTintList=null
         button.background=StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused),rounded(accent,12,palette.onSurface))
-            addState(intArrayOf(android.R.attr.state_activated),rounded(rowColor,12,accent,palette.surfaceHighest))
-            addState(intArrayOf(),rounded(rowColor,12,palette.outlineVariant,palette.surfaceHighest))
+            if(moving) {
+                // A deliberately distinct light moving tile with orange outline; normal focus
+                // remains orange. This is a static, accessible default-palette signal.
+                addState(intArrayOf(android.R.attr.state_focused),rounded(palette.inverseSurface,12,accent))
+                addState(intArrayOf(),rounded(palette.inverseSurface,12,accent))
+            } else {
+                addState(intArrayOf(android.R.attr.state_focused),rounded(accent,12,palette.onSurface))
+                addState(intArrayOf(android.R.attr.state_activated),rounded(rowColor,12,accent,palette.surfaceHighest))
+                addState(intArrayOf(),rounded(rowColor,12,palette.outlineVariant,palette.surfaceHighest))
+            }
         }
         button.stateListAnimator=null;button.elevation=dp(2).toFloat()
         val graphic=context.getDrawable(icon)?.mutate()?.apply {
@@ -206,7 +213,7 @@ internal class SmartHomePanel(
                     text=profile.name;contentDescription=profile.name;isAllCaps=false;isFocusable=true
                     id=View.generateViewId();minWidth=0;minimumWidth=0;setPadding(dp(4),dp(6),dp(4),dp(6))
                     maxLines=2;ellipsize=TextUtils.TruncateAt.END
-                    decorate(this,profile.icon.drawable,tile=true)
+                    decorate(this,profile.icon.drawable,tile=true,moving=movingIndex==index)
                     isActivated=movingIndex==index
                     setOnClickListener {
                         if(!busy && moveDraft==null) runNow(profile.actions,{ shortcuts(index) })
