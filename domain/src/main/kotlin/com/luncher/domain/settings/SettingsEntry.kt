@@ -30,6 +30,9 @@ sealed interface SettingsEntry {
     /** On-demand device memory and storage information. */
     data object DeviceStatus : SettingsEntry
 
+    /** Optional local smart home side panel. */
+    data object SmartHome : SettingsEntry
+
     /** User-selected applications stopped on boot or after returning Home. */
 
     /** User-confirmed device restart via optional privileged service. */

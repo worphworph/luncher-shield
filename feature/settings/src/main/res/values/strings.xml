@@ -614,4 +614,6 @@
     <string name="settings_tile_light_depth">Shadow depth</string>
     <string name="settings_tile_light_degrees">%1$d° (0° top, 90° right)</string>
     <string name="settings_tile_light_percent">%1$d%%</string>
+    <string name="settings_smart_home">Smart Home</string>
+    <string name="settings_smart_home_accessibility_description">Optional Smart Home remote shortcut. Only the assigned non-text key is filtered; no screen content or typed text is read. Local control only, when explicitly requested.</string>
 </resources>

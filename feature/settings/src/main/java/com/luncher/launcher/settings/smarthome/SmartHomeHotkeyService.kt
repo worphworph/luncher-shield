@@ -1,0 +1,134 @@
+package com.luncher.launcher.settings.smarthome
+
+import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.graphics.PixelFormat
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.KeyEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import java.lang.ref.WeakReference
+import java.util.concurrent.Executors
+
+/** No window-content access, accessibility event capture, text capture, polling or background commands. */
+class SmartHomeHotkeyService:AccessibilityService() {
+    private lateinit var store:SmartHomeStore
+    private var config=SmartHomeConfig()
+    private var panel:SmartHomePanel?=null
+    private var keys=HotkeySequence()
+    private var ownScreenOff=false
+    private var waking=false
+    private val windowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
+    private val main=Handler(Looper.getMainLooper())
+
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        store=SmartHomeStore(this); active=WeakReference(this); reload()
+    }
+    internal fun reload() {
+        if(!::store.isInitialized) return
+        config=store.read()
+        val info=serviceInfo ?: return
+        info.eventTypes=0
+        val enabled=config.enabled && SafeRemoteKeys.allowed(config.key)
+        info.flags=if(enabled) info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+            else info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
+        serviceInfo=info
+        if(!enabled) { closePanel(); ownScreenOff=false }
+    }
+    override fun onAccessibilityEvent(event:AccessibilityEvent?) = Unit
+    override fun onInterrupt() { closePanel() }
+
+    override fun onKeyEvent(event:KeyEvent):Boolean {
+        if(configuring) return false
+        val result=keys.accept(event.keyCode,event.deviceId,event.action,event.repeatCount,
+            config.enabled && SafeRemoteKeys.allowed(config.key),config.key,ownScreenOff)
+        when(result) {
+            HotkeySequence.Result.PASS -> return false
+            HotkeySequence.Result.CONSUME -> return true
+            HotkeySequence.Result.TOGGLE -> { if(panel==null) openPanel() else closePanel(); return true }
+            HotkeySequence.Result.WAKE -> { wakeScreen(); return true }
+        }
+    }
+    private fun wakeScreen() {
+        if(!ownScreenOff || waking) return
+        waking=true
+        val snapshot=config
+        val worker=Executors.newSingleThreadExecutor()
+        worker.execute {
+            val result=runCatching { PhilipsClient().apply(snapshot,HomeAction(ActionKind.TV_SCREEN_ON)) }.getOrNull()
+            main.post {
+                waking=false
+                if(result=="Verified") ownScreenOff=false
+            }
+            worker.shutdown()
+        }
+    }
+    private fun openPanel() {
+        if(panel!=null || !config.enabled) return
+        val metrics=resources.displayMetrics
+        val width=minOf((metrics.density*460).toInt(),(metrics.widthPixels*.48).toInt()).coerceAtLeast(1)
+        val view=SmartHomePanel(this,store,::closePanel) { off ->
+            if(off) { ownScreenOff=true; closePanel() }
+            else ownScreenOff=false
+        }
+        val lp=WindowManager.LayoutParams(width,WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT).apply { gravity=Gravity.END or Gravity.TOP; title="Luncher Smart Home" }
+        try {
+            windowManager.addView(view,lp)
+            panel=view
+            view.translationX=width.toFloat()
+            view.animate().translationX(0f).setDuration(160).start()
+            view.requestFirstFocus()
+        } catch(_:Exception) { view.dispose() }
+    }
+    private fun closePanel() {
+        val current=panel ?: return
+        panel=null
+        current.animate().cancel()
+        current.dispose()
+        runCatching { windowManager.removeViewImmediate(current) }
+    }
+    override fun onDestroy() {
+        closePanel(); if(active?.get()===this) active=null
+        super.onDestroy()
+    }
+    companion object {
+        private var active:WeakReference<SmartHomeHotkeyService>?=null
+        internal var configuring=false
+        internal fun configurationChanged() { active?.get()?.reload() }
+    }
+}
+internal object SafeRemoteKeys {
+    fun allowed(key:Int):Boolean = key==KeyEvent.KEYCODE_MENU ||
+        key in KeyEvent.KEYCODE_PROG_RED..KeyEvent.KEYCODE_PROG_BLUE ||
+        key in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 ||
+        key in KeyEvent.KEYCODE_BUTTON_1..KeyEvent.KEYCODE_BUTTON_16 ||
+        key==KeyEvent.KEYCODE_TV_INPUT || key==KeyEvent.KEYCODE_GUIDE
+    fun wake(key:Int,selected:Int)=key==selected || key in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER
+}
+internal class HotkeySequence {
+    enum class Result { PASS, CONSUME, TOGGLE, WAKE }
+    private data class Key(val code:Int,val device:Int,val wake:Boolean)
+    private var pressed:Key?=null
+    fun accept(code:Int,device:Int,action:Int,repeat:Int,enabled:Boolean,selected:Int,ownScreenOff:Boolean):Result {
+        val old=pressed
+        if(old!=null && old.code==code && old.device==device) {
+            if(action==KeyEvent.ACTION_UP) {
+                pressed=null
+                return if(!enabled) Result.CONSUME else if(old.wake) Result.WAKE else Result.TOGGLE
+            }
+            return Result.CONSUME
+        }
+        if(!enabled || old!=null || action!=KeyEvent.ACTION_DOWN || repeat!=0) return Result.PASS
+        val wake=ownScreenOff && SafeRemoteKeys.wake(code,selected)
+        if(code!=selected && !wake) return Result.PASS
+        pressed=Key(code,device,wake)
+        return Result.CONSUME
+    }
+}

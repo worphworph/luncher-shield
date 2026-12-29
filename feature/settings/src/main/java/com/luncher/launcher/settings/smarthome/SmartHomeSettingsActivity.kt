@@ -1,0 +1,275 @@
+package com.luncher.launcher.settings.smarthome
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.accessibilityservice.AccessibilityServiceInfo
+import android.content.Intent
+import android.os.Bundle
+import android.provider.Settings
+import android.view.KeyEvent
+import android.view.View
+import android.view.accessibility.AccessibilityManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.TextView
+import android.widget.Toast
+import java.util.concurrent.Executors
+
+/** Explicit configuration; no device I/O merely because the module is enabled. */
+class SmartHomeSettingsActivity:Activity() {
+    private lateinit var store:SmartHomeStore
+    private lateinit var discovery:LanDiscovery
+    private lateinit var column:LinearLayout
+    private lateinit var status:TextView
+    private val executor=Executors.newSingleThreadExecutor()
+    private var working=false
+    private var capture=false
+    private var keyDown=0
+    private var editing=false
+    private var draftIndex:Int?=null
+    private var draftName=""
+    private val draftActions=mutableListOf<HomeAction>()
+    override fun onCreate(state:Bundle?) {
+        super.onCreate(state)
+        store=SmartHomeStore(this); discovery=LanDiscovery(this)
+        showMain()
+    }
+    override fun onResume() { super.onResume(); if(::store.isInitialized && !editing && !working) showMain() }
+    override fun onPause() { stopCapture();super.onPause() }
+    override fun onDestroy() { stopCapture();discovery.cancel();executor.shutdownNow();super.onDestroy() }
+    private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
+    private fun screen(title:String) {
+        column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(16),dp(24),dp(16)) }
+        setContentView(ScrollView(this).apply { isFillViewport=true;addView(column) })
+        column.addView(TextView(this).apply { text=title;textSize=25f })
+        status=TextView(this);column.addView(status)
+    }
+    private fun label(text:String) { column.addView(TextView(this).apply { this.text=text;textSize=16f;setPadding(0,dp(5),0,dp(5)) }) }
+    private fun button(text:String,action:()->Unit):Button=Button(this).apply {
+        this.text=text;isAllCaps=false;isFocusable=true;setOnClickListener { if(!working) action() };column.addView(this)
+    }
+    private fun save(transform:(SmartHomeConfig)->SmartHomeConfig) {
+        store.edit(transform);SmartHomeHotkeyService.configurationChanged()
+    }
+    private fun accessibilityEnabled():Boolean {
+        val m=getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
+        return m.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).any {
+            it.resolveInfo.serviceInfo.packageName==packageName &&
+                it.resolveInfo.serviceInfo.name==SmartHomeHotkeyService::class.java.name
+        }
+    }
+    private fun showMain() {
+        editing=false; screen("Smart Home")
+        val cfg=store.read()
+        button(if(cfg.enabled) "Smart Home: On" else "Smart Home: Off") {
+            save { it.copy(enabled=!it.enabled) };showMain()
+        }.requestFocus()
+        label("Optional local control. No background polling. The global hotkey needs Android Accessibility permission; it observes only the assigned non-text remote key and does not read screen content. Other hotkey accessibility services may take precedence.")
+        button("Accessibility permission: "+if(accessibilityEnabled()) "Granted" else "Not granted") {
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+        button("Remote key: "+if(cfg.key==0) "Not assigned" else KeyEvent.keyCodeToString(cfg.key)) {
+            capture=true;keyDown=0;SmartHomeHotkeyService.configuring=true
+            status.text="Press a non-system remote key (Menu, colour, function or spare button). Back cancels."
+        }
+        if(cfg.key!=0) button("Clear remote key") { save { it.copy(key=0) };showMain() }
+        label("Lighting · Hue: "+if(cfg.hueEndpoint()!=null) "Paired" else "Not connected")
+        button("Discover Hue bridge") { discover("_hue._tcp.",::chooseHue) }
+        button("Hue bridge IP") { address("Hue bridge IP",cfg.hueIp,::chooseHue) }
+        if(cfg.hueEndpoint()!=null) button("Forget Hue connection") {
+            AlertDialog.Builder(this).setMessage("Remove the locally stored Hue connection? This does not change Hue lights or other Hue apps.")
+                .setPositiveButton("Forget") { _,_->save { it.copy(hueIp="",huePin="",hueToken="") };showMain() }
+                .setNegativeButton("Cancel",null).show()
+        }
+        label("TV: "+if(cfg.tvEndpoint()!=null) cfg.tvIp else "Not connected")
+        button("Discover Philips TV") { discover("_philipstv_rpc._tcp.",::chooseTv) }
+        button("Philips TV IP") { address("Philips TV IP",cfg.tvIp,::chooseTv) }
+        if(cfg.tvEndpoint()!=null) button("Forget TV connection") { save { it.copy(tvIp="") };showMain() }
+        label("Soundbar · local IP Control")
+        button("Soundbar IP") { address("Soundbar IP",cfg.soundbarIp) { ip -> save { it.copy(soundbarIp=ip) };showMain() } }
+        label("Soundbar commands require a verified local IP Control endpoint. No cloud credentials are used.")
+        label("Custom shortcuts and profiles")
+        for((index,p) in cfg.profiles.withIndex()) button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) }
+        button("New shortcut / profile") { editProfile(null,HomeProfile("",emptyList())) }
+    }
+    private fun stopCapture() { capture=false;keyDown=0;SmartHomeHotkeyService.configuring=false }
+    override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        if(capture) {
+            if(event.keyCode==KeyEvent.KEYCODE_BACK) {
+                if(event.action==KeyEvent.ACTION_UP) { stopCapture();status.text="Key assignment cancelled." }
+                return true
+            }
+            if(SafeRemoteKeys.allowed(event.keyCode)) {
+                if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) keyDown=event.keyCode
+                if(event.action==KeyEvent.ACTION_UP && keyDown==event.keyCode) {
+                    val key=event.keyCode;stopCapture();save { it.copy(key=key) };showMain()
+                }
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+    private fun address(title:String,initial:String,chosen:(String)->Unit) {
+        val edit=EditText(this).apply { setSingleLine(true);setText(initial);hint="192.168.x.x" }
+        val dialog=AlertDialog.Builder(this).setTitle(title).setView(edit).setPositiveButton("Continue",null).setNegativeButton("Cancel",null).create()
+        dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val ip=edit.text.toString().trim()
+            if(!LocalEndpoint.isPrivateAddress(ip)) edit.error="Enter a private LAN IPv4 address."
+            else { dialog.dismiss();chosen(ip) }
+        } };dialog.show()
+    }
+    private fun discover(type:String,chosen:(String)->Unit) {
+        working=true;status.text="Discovering local devices…"
+        discovery.discover(type) { list ->
+            if(isFinishing || isDestroyed) return@discover
+            working=false;status.text=""
+            if(list.isEmpty()) { toast("No device found. Enter its LAN IP manually.");return@discover }
+            AlertDialog.Builder(this).setTitle("Choose your device").setItems(list.map { "${it.name} · ${it.ip}" }.toTypedArray()) { _,i->chosen(list[i].ip) }
+                .setNegativeButton("Cancel",null).show()
+        }
+    }
+    private fun <T>task(work:()->T,done:(T)->Unit,error:String="Local device unavailable; check its address and connection.") {
+        if(working) return
+        working=true;status.text="Working…"
+        executor.execute {
+            val r=runCatching(work)
+            runOnUiThread {
+                if(isFinishing || isDestroyed) return@runOnUiThread
+                working=false;status.text=""
+                r.onSuccess(done).onFailure { toast(error) }
+            }
+        }
+    }
+    private fun chooseHue(ip:String) {
+        task({
+            val pin=DirectLanTransport.certificate(ip)
+            val info=HueClient().identify(ip,pin)
+            Triple(pin,info.optString("name","Hue bridge"),info.optString("bridgeid"))
+        },{ (pin,name,id)->
+            AlertDialog.Builder(this).setTitle("Verify Hue bridge identity")
+                .setMessage("$name\nIP: $ip\nBridge ID: $id\nTLS SHA-256:\n$pin\nConfirm this is your selected local bridge. The identity will be pinned before sending any Hue credential.")
+                .setPositiveButton("Trust this bridge") { _,_->pushlink(ip,pin) }
+                .setNegativeButton("Cancel",null).show()
+        },"Cannot verify Hue bridge over HTTPS.")
+    }
+    private fun pushlink(ip:String,pin:String) {
+        AlertDialog.Builder(this).setTitle("Pair Hue bridge")
+            .setMessage("Press the physical link button on your Hue bridge, then select Pair. This creates a new credential for Luncher only.")
+            .setPositiveButton("Pair") { _,_->
+                task({ HueClient().pair(ip,pin) },{ token ->
+                    save { it.copy(hueIp=ip,huePin=pin,hueToken=token) };showMain();toast("Hue bridge paired.")
+                },"Pairing failed. Press the bridge link button and reconnect to try again.")
+            }.setNegativeButton("Cancel",null).show()
+    }
+    private fun chooseTv(ip:String) {
+        val candidate=store.read().copy(tvIp=ip)
+        task({ PhilipsClient().snapshot(candidate).also { require(it.screen!=null || it.volume!=null || it.ambilightPower!=null) } },{ t ->
+            AlertDialog.Builder(this).setTitle("Connect Philips TV")
+                .setMessage("Device at $ip responded to the local API. Screen: ${t.screen ?: "unavailable"}; Volume: ${t.volume ?: "unavailable"}; Ambilight: ${t.ambilightPower ?: "unavailable"}.")
+                .setPositiveButton("Connect") { _,_->save { it.copy(tvIp=ip) };showMain() }
+                .setNegativeButton("Cancel",null).show()
+        })
+    }
+    private fun toast(text:String)=Toast.makeText(this,text,Toast.LENGTH_LONG).show()
+    private fun editProfile(index:Int?,profile:HomeProfile) {
+        draftIndex=index;draftName=profile.name;draftActions.clear();draftActions.addAll(profile.actions);editing=true;profileScreen()
+    }
+    private fun profileScreen() {
+        screen("Custom shortcut / profile")
+        button("Name: "+draftName.ifBlank { "Unnamed" }) {
+            val edit=EditText(this).apply { setSingleLine(true);setText(draftName) }
+            AlertDialog.Builder(this).setTitle("Profile name").setView(edit).setPositiveButton("OK") { _,_-> draftName=edit.text.toString().trim().take(80);profileScreen() }
+                .setNegativeButton("Cancel",null).show()
+        }
+        for((i,a) in draftActions.withIndex()) button("${i+1}. ${a.pretty()}") {
+            choices("Action",listOf("Remove","Move up","Move down")) { choice ->
+                when(choice) {
+                    0->draftActions.removeAt(i)
+                    1->if(i>0) draftActions.add(i-1,draftActions.removeAt(i))
+                    2->if(i<draftActions.lastIndex) draftActions.add(i+1,draftActions.removeAt(i))
+                };profileScreen()
+            }
+        }
+        if(draftActions.size<20) button("Add action") {
+            choices("Device",listOf("Lighting · Hue","TV","Soundbar")) { when(it) { 0->pickHueAction();1->pickTvAction();else->toast("Soundbar local controls not verified.") } }
+        }
+        label("Screen Off is always executed last and skipped if an earlier command fails. A single-action profile is a shortcut.")
+        button("Save profile") {
+            if(draftName.isBlank() || draftActions.isEmpty()) { toast("Enter a name and at least one action.");return@button }
+            val p=HomeProfile(draftName,draftActions.toList())
+            save { c -> val all=c.profiles.toMutableList();val i=draftIndex;if(i!=null && i in all.indices) all[i]=p else if(all.size<100) all.add(p);c.copy(profiles=all) }
+            showMain()
+        }
+        if(draftIndex!=null) button("Delete profile") {
+            AlertDialog.Builder(this).setMessage("Delete this profile?").setPositiveButton("Delete") { _,_->
+                save { c->c.copy(profiles=c.profiles.filterIndexed { i,_->i!=draftIndex }) };showMain()
+            }.setNegativeButton("Cancel",null).show()
+        }
+        button("Cancel") { showMain() }
+    }
+    private fun choices(title:String,labels:List<String>,choose:(Int)->Unit) {
+        if(labels.isEmpty()) { toast("No supported options reported.");return }
+        AlertDialog.Builder(this).setTitle(title).setItems(labels.toTypedArray()) { _,i->choose(i) }.setNegativeButton("Cancel",null).show()
+    }
+    private fun number(title:String,min:Int,max:Int,current:Int,result:(Int)->Unit) {
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(8)) }
+        val label=TextView(this).apply { text=current.toString() }
+        val slider=SeekBar(this).apply {
+            this.max=max-min;progress=(current-min).coerceIn(0,max-min);keyProgressIncrement=if(max-min>100) 10 else 1;isFocusable=true
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar:SeekBar,p:Int,fromUser:Boolean) { label.text=(p+min).toString() }
+                override fun onStartTrackingTouch(bar:SeekBar)=Unit
+                override fun onStopTrackingTouch(bar:SeekBar)=Unit
+            })
+        }
+        panel.addView(label);panel.addView(slider)
+        AlertDialog.Builder(this).setTitle(title).setView(panel).setPositiveButton("OK") { _,_->result(slider.progress+min) }.setNegativeButton("Cancel",null).show()
+    }
+    private fun add(a:HomeAction) { draftActions.add(a);profileScreen() }
+    private fun pickHueAction() {
+        val c=store.read();if(c.hueEndpoint()==null) { toast("Pair Hue first.");return }
+        task({ HueClient().inventory(c) },{ inv ->
+            choices("Hue room, zone or light",inv.targets.map { "${it.name} · ${it.kind}" }) { i ->
+                val t=inv.targets[i]
+                val kinds=mutableListOf(ActionKind.HUE_ON,ActionKind.HUE_OFF,ActionKind.HUE_TOGGLE)
+                if(t.brightness!=null) kinds.add(ActionKind.HUE_BRIGHTNESS)
+                if(t.scenes.isNotEmpty()) kinds.add(ActionKind.HUE_SCENE)
+                choices(t.name,kinds.map { it.title }) { n ->
+                    val k=kinds[n]
+                    fun fade(v:Int=0) { number("Fade (0.1 seconds)",0,100,0) { f -> add(HomeAction(k,t.id,v,f,name=t.name)) } }
+                    when(k) {
+                        ActionKind.HUE_SCENE -> choices("Scene",t.scenes.map { it.name }) { scene ->
+                            val item=t.scenes[scene];add(HomeAction(k,t.id,detail=item.id,name=item.name))
+                        }
+                        ActionKind.HUE_BRIGHTNESS -> number("Brightness",1,254,t.brightness ?: 127,::fade)
+                        else -> fade()
+                    }
+                }
+            }
+        })
+    }
+    private fun pickTvAction() {
+        val c=store.read();if(c.tvEndpoint()==null) {toast("Connect the TV first.");return}
+        task({ PhilipsClient().snapshot(c) },{ t ->
+            val kinds=mutableListOf<ActionKind>()
+            if(t.screen!=null) kinds.addAll(listOf(ActionKind.TV_SCREEN_ON,ActionKind.TV_SCREEN_OFF))
+            if(t.min!=null && t.max!=null && t.volume!=null && t.max>=t.min) kinds.add(ActionKind.TV_VOLUME)
+            if(t.muted!=null) kinds.addAll(listOf(ActionKind.TV_MUTE,ActionKind.TV_UNMUTE))
+            if(t.ambilightPower=="On" || t.ambilightPower=="Off") kinds.addAll(listOf(ActionKind.TV_AMBILIGHT_ON,ActionKind.TV_AMBILIGHT_OFF))
+            if(t.styles.isNotEmpty()) kinds.add(ActionKind.TV_AMBILIGHT_STYLE)
+            choices("TV action",kinds.map { it.title }) { i->
+                val k=kinds[i]
+                when(k) {
+                    ActionKind.TV_VOLUME -> number("Volume",t.min!!,t.max!!,t.volume!!) { add(HomeAction(k,value=it)) }
+                    ActionKind.TV_AMBILIGHT_STYLE -> choices("Ambilight style",t.styles) { add(HomeAction(k,detail=t.styles[it],name=t.styles[it])) }
+                    else -> add(HomeAction(k))
+                }
+            }
+        })
+    }
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() { if(editing) showMain() else super.onBackPressed() }
+}
