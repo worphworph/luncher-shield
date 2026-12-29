@@ -57,6 +57,10 @@ class SettingsActivity : Activity() {
         setContentView(R.layout.settings_activity)
         panel = findViewById(R.id.settings_panel)
         placeAsSheet(panel, graph.appearanceSettings.read().topBar, wrapContent = true)
+        // Only this menu loses the right 24dp icon + 16dp gap; preserve its label width.
+        panel.layoutParams = panel.layoutParams.apply {
+            width = minOf(width, resources.getDimensionPixelSize(R.dimen.settings_menu_sheet_width))
+        }
         entries = findViewById(R.id.settings_entries)
         show(settingsMenu())
         rdFooter = graph.realDebrid?.let { RealDebridFooter(this, it) }
