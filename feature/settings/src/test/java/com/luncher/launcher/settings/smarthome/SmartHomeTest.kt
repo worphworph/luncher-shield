@@ -32,6 +32,17 @@ class SmartHomeTest {
         assertEquals("testtoken123",roundtrip.hueToken)
         assertEquals(77,roundtrip.profiles.single().actions.single().value)
     }
+    @Test fun unnamedShortcutGetsNativeFirstActionNameAndNeverOverwritesUserText() {
+        val scene=HomeAction(ActionKind.HUE_SCENE,"groups/1",detail="bright",name="Bright")
+        val screen=HomeAction(ActionKind.TV_SCREEN_OFF)
+        assertEquals("Bright",defaultNameOnFirstAction("",true,true,scene))
+        assertEquals("Screen off",defaultNameOnFirstAction("",true,true,screen))
+        assertEquals("Scene",defaultNameOnFirstAction("",true,true,scene.copy(name="")))
+        assertEquals("My own name",defaultNameOnFirstAction("My own name",true,true,scene))
+        assertEquals("Bright",defaultNameOnFirstAction("Bright",true,false,screen))
+        assertEquals("",defaultNameOnFirstAction("",true,false,screen))
+        assertEquals("",defaultNameOnFirstAction("",false,true,screen))
+    }
     @Test fun profileIconsRoundTripWithoutChangingExistingActionsOrOldProfiles() {
         val action=HomeAction(ActionKind.TV_SCREEN_OFF)
         for(icon in ProfileIcon.entries) {
