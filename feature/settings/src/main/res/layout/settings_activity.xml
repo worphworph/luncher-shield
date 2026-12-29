@@ -58,7 +58,10 @@
                     android:focusable="true"
                     android:focusableInTouchMode="true"
                     android:orientation="vertical"
-                    android:padding="12dp"
+                    android:paddingStart="12dp"
+                    android:paddingTop="18dp"
+                    android:paddingEnd="12dp"
+                    android:paddingBottom="18dp"
                     android:visibility="gone"
                     app:fill="high">
                     <com.luncher.launcher.ui.ThemedText
