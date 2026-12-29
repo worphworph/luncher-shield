@@ -95,4 +95,38 @@ class SmartHomeTest {
         assertEquals(HotkeySequence.Result.CONSUME,event(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.ACTION_DOWN,off=true))
         assertEquals(HotkeySequence.Result.WAKE,event(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.ACTION_UP,off=true))
     }
+    @Test fun soundbarLocalSessionPinnedReadbackAndNoReplayOnDenial() {
+        val cfg=config.copy(soundbarIp="192.168.10.13",soundbarPin=pin)
+        var volume=8
+        val fake=Fake { call ->
+            assertEquals(pin,call.endpoint.pin);assertEquals(1516,call.endpoint.port);assertEquals("/",call.path)
+            val body=JSONObject(call.body!!)
+            val method=body.getString("method")
+            if(method=="createAccessToken") { assertFalse(body.has("params"));"{\"result\":{\"AccessToken\":\"session-test\"}}" }
+            else {
+                assertEquals("session-test",body.getJSONObject("params").getString("AccessToken"))
+                when(method) {
+                    "getIdentifier" -> "{\"result\":{\"identifier\":\"22_AV_HW-Q930F\"}}"
+                    "powerControl" -> "{\"result\":{\"power\":\"powerOn\"}}"
+                    "getVolume" -> "{\"result\":{\"volume\":\"$volume\"}}"
+                    "getMute" -> "{\"result\":{\"mute\":false}}"
+                    "inputSelectControl" -> "{\"result\":{\"inputSource\":\"HDMI_IN1\"}}"
+                    "soundModeControl" -> "{\"result\":{\"soundMode\":\"STANDARD\"}}"
+                    "getCodec" -> "{\"result\":{\"codec\":\"PCM\"}}"
+                    "volumeControl" -> { volume=body.getJSONObject("params").getInt("volume");"{\"result\":{\"success\":true}}" }
+                    "muteControl" -> "{\"code\":-32700,\"message\":\"Parse error\"}"
+                    else -> error("Unexpected protocol method $method")
+                }
+            }
+        }
+        val client=SoundbarClient(fake)
+        assertEquals("22_AV_HW-Q930F",client.identify(cfg))
+        val before=client.snapshot(cfg)
+        assertEquals(8,before.volume);assertEquals("STANDARD",before.mode);assertEquals("PCM",before.codec)
+        assertEquals("Verified",client.apply(cfg,HomeAction(ActionKind.SOUNDBAR_VOLUME,value=9)))
+        assertTrue(runCatching { client.apply(cfg,HomeAction(ActionKind.SOUNDBAR_MUTE)) }.isFailure)
+        assertEquals(1,fake.calls.count { JSONObject(it.body!!).optString("method")=="muteControl" })
+        assertEquals(1,fake.calls.count { JSONObject(it.body!!).optString("method")=="createAccessToken" })
+        assertFalse(cfg.encode().has("AccessToken"))
+    }
 }

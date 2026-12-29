@@ -14,10 +14,13 @@ internal enum class ActionKind(val area:DeviceArea,val title:String) {
     TV_VOLUME(DeviceArea.TV,"Volume"), TV_MUTE(DeviceArea.TV,"Mute"), TV_UNMUTE(DeviceArea.TV,"Unmute"),
     TV_AMBILIGHT_ON(DeviceArea.TV,"Ambilight on"), TV_AMBILIGHT_OFF(DeviceArea.TV,"Ambilight off"),
     TV_AMBILIGHT_STYLE(DeviceArea.TV,"Ambilight style"),
+    SOUNDBAR_POWER_ON(DeviceArea.SOUNDBAR,"Power on"), SOUNDBAR_POWER_OFF(DeviceArea.SOUNDBAR,"Power off"),
+    SOUNDBAR_VOLUME(DeviceArea.SOUNDBAR,"Volume"), SOUNDBAR_MUTE(DeviceArea.SOUNDBAR,"Mute"),
+    SOUNDBAR_UNMUTE(DeviceArea.SOUNDBAR,"Unmute"), SOUNDBAR_INPUT(DeviceArea.SOUNDBAR,"Input"), SOUNDBAR_MODE(DeviceArea.SOUNDBAR,"Sound mode"),
 }
 internal data class HomeAction(val kind:ActionKind,val target:String="",val value:Int=0,val fade:Int=0,val detail:String="",val name:String="") {
     fun pretty()=kind.title+(if(name.isNotBlank()) " · "+name else "")+(when(kind) {
-        ActionKind.HUE_BRIGHTNESS,ActionKind.TV_VOLUME -> " · $value"
+        ActionKind.HUE_BRIGHTNESS,ActionKind.TV_VOLUME,ActionKind.SOUNDBAR_VOLUME -> " · $value"
         else -> ""
     })
     fun encode()=obj("kind" to kind.name,"target" to target,"value" to value,"fade" to fade,"detail" to detail,"name" to name)
@@ -36,15 +39,16 @@ internal data class HomeProfile(val name:String,val actions:List<HomeAction>) {
 }
 internal data class SmartHomeConfig(
     val enabled:Boolean=false,val key:Int=0,val hueIp:String="",val huePin:String="",val hueToken:String="",
-    val tvIp:String="",val soundbarIp:String="",val profiles:List<HomeProfile> = emptyList()
+    val tvIp:String="",val soundbarIp:String="",val soundbarPin:String="",val profiles:List<HomeProfile> = emptyList()
 ) {
     fun hueEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(hueIp) && huePin.matches(Regex("[0-9a-f]{64}")) && hueToken.matches(Regex("[A-Za-z0-9_-]{8,80}"))) LocalEndpoint(hueIp,443,huePin) else null
     fun tvEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(tvIp)) LocalEndpoint(tvIp,1925) else null
+    fun soundbarEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(soundbarIp) && soundbarPin.matches(Regex("[0-9a-f]{64}"))) LocalEndpoint(soundbarIp,1516,soundbarPin) else null
     fun encode()=obj("enabled" to enabled,"key" to key,"hueIp" to hueIp,"huePin" to huePin,"hueToken" to hueToken,
-        "tvIp" to tvIp,"soundbarIp" to soundbarIp,"profiles" to JSONArray(profiles.map { it.encode() }))
+        "tvIp" to tvIp,"soundbarIp" to soundbarIp,"soundbarPin" to soundbarPin,"profiles" to JSONArray(profiles.map { it.encode() }))
     companion object {
         fun decode(j:JSONObject)=SmartHomeConfig(j.optBoolean("enabled"),j.optInt("key"),j.optString("hueIp"),j.optString("huePin"),
-            j.optString("hueToken"),j.optString("tvIp"),j.optString("soundbarIp"),j.optJSONArray("profiles")?.let { a ->
+            j.optString("hueToken"),j.optString("tvIp"),j.optString("soundbarIp"),j.optString("soundbarPin"),j.optJSONArray("profiles")?.let { a ->
                 (0 until minOf(a.length(),100)).mapNotNull { runCatching { HomeProfile.decode(a.getJSONObject(it)) }.getOrNull() }
             } ?: emptyList())
     }

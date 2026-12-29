@@ -73,7 +73,7 @@ class SmartHomeOverlayTest {
             }
             val existing=priorServices.takeUnless { it=="null" || it.isBlank() }
             val enabled=listOfNotNull(existing,component).joinToString(":")
-            command("settings put secure enabled_accessibility_services '$enabled'")
+            command("settings put secure enabled_accessibility_services $enabled")
             command("settings put secure accessibility_enabled 1")
             val manager=context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
             val end=SystemClock.uptimeMillis()+10000
@@ -101,9 +101,9 @@ class SmartHomeOverlayTest {
             assertEquals(previous,device.currentPackageName)
         } finally {
             if(priorServices=="null" || priorServices.isBlank()) command("settings delete secure enabled_accessibility_services")
-            else command("settings put secure enabled_accessibility_services '$priorServices'")
+            else command("settings put secure enabled_accessibility_services $priorServices")
             if(priorEnabled=="null" || priorEnabled.isBlank()) command("settings delete secure accessibility_enabled")
-            else command("settings put secure accessibility_enabled '$priorEnabled'")
+            else command("settings put secure accessibility_enabled $priorEnabled")
             // Config belongs to this isolated test installation; clear only its private test file.
             java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
             configurator.setUiAutomationFlags(previousFlags)

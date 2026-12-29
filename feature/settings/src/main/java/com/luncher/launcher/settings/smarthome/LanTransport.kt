@@ -40,7 +40,7 @@ internal class DirectLanTransport : LanTransport {
         val raw=Socket()
         return raw.use {
             raw.connect(InetSocketAddress(endpoint.ip,endpoint.port),2500)
-            raw.soTimeout=4000
+            raw.soTimeout=if(endpoint.port==1516) 10000 else 4000
             val socket=endpoint.pin?.let { tls(raw,endpoint.ip,endpoint.port,it,false) } ?: raw
             socket.use {
                 val body=json?.toString()?.toByteArray(Charsets.UTF_8) ?: byteArrayOf()
@@ -72,7 +72,7 @@ internal class DirectLanTransport : LanTransport {
             }
             val context=SSLContext.getInstance("TLS").apply { init(null,arrayOf(manager),SecureRandom()) }
             return (context.socketFactory.createSocket(raw,ip,port,true) as SSLSocket).apply {
-                soTimeout=4000
+                soTimeout=if(port==1516) 10000 else 4000
                 enabledProtocols=enabledProtocols.filter { it=="TLSv1.2" || it=="TLSv1.3" }.toTypedArray()
                 startHandshake()
             }

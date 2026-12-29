@@ -128,7 +128,7 @@ internal class PhilipsClient(private val transport:LanTransport=DirectLanTranspo
     }
 }
 internal data class ActionResult(val action:HomeAction,val message:String,val success:Boolean)
-internal class ProfileRunner(private val hue:HueClient=HueClient(),private val tv:PhilipsClient=PhilipsClient()) {
+internal class ProfileRunner(private val hue:HueClient=HueClient(),private val tv:PhilipsClient=PhilipsClient(),private val soundbar:SoundbarClient=SoundbarClient()) {
     fun run(config:SmartHomeConfig,actions:List<HomeAction>):List<ActionResult> {
         // TV screen off must be last; never turn it off if a preceding command failed.
         val ordered=actions.filter { it.kind!=ActionKind.TV_SCREEN_OFF }+actions.filter { it.kind==ActionKind.TV_SCREEN_OFF }.takeLast(1)
@@ -148,7 +148,7 @@ internal class ProfileRunner(private val hue:HueClient=HueClient(),private val t
                 when(a.kind.area) {
                     DeviceArea.LIGHTING -> hue.apply(config,a)
                     DeviceArea.TV -> tv.apply(config,a)
-                    DeviceArea.SOUNDBAR -> throw IllegalStateException("Soundbar not configured")
+                    DeviceArea.SOUNDBAR -> soundbar.apply(config,a)
                 }
             }
             // Do not expose raw paths, credentials, or exception strings in UI/logs.
