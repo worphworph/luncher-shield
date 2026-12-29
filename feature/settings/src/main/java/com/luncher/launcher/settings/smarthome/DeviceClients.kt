@@ -20,7 +20,12 @@ internal class HueClient(private val transport:LanTransport=DirectLanTransport()
     private fun get(config:SmartHomeConfig,path:String)=json(transport.request(checkNotNull(config.hueEndpoint()),"GET",base(config)+path))
     private fun validId(s:String)=s.matches(Regex("[A-Za-z0-9_-]{1,80}"))
     fun inventory(config:SmartHomeConfig):HueInventory {
-        val groups=get(config,"/groups"); val lights=get(config,"/lights"); val scenes=get(config,"/scenes")
+        val groupResult=runCatching { get(config,"/groups") }
+        val lightResult=runCatching { get(config,"/lights") }
+        if(groupResult.isFailure && lightResult.isFailure) throw IllegalStateException("Hue devices unavailable.")
+        val groups=groupResult.getOrDefault(JSONObject())
+        val lights=lightResult.getOrDefault(JSONObject())
+        val scenes=runCatching { get(config,"/scenes") }.getOrDefault(JSONObject())
         val targets=mutableListOf<HueTarget>()
         for(id in groups.keysList()) {
             if(!validId(id)) continue

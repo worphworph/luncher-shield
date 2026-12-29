@@ -36,6 +36,10 @@ class SmartHomeSettingsActivity:Activity() {
         super.onCreate(state)
         store=SmartHomeStore(this); discovery=LanDiscovery(this)
         showMain()
+        if(android.os.Build.VERSION.SDK_INT>=33) onBackInvokedDispatcher.registerOnBackInvokedCallback(
+            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+            if(editing) showMain() else finish()
+        }
     }
     override fun onResume() { super.onResume(); if(::store.isInitialized && !editing && !working) showMain() }
     override fun onPause() { stopCapture();super.onPause() }
@@ -270,6 +274,6 @@ class SmartHomeSettingsActivity:Activity() {
             }
         })
     }
-    @Suppress("DEPRECATION")
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() { if(editing) showMain() else super.onBackPressed() }
 }
