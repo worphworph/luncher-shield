@@ -105,6 +105,13 @@ class SmartHomeHotkeyService:AccessibilityService() {
     }
 }
 internal object SafeRemoteKeys {
+    const val SHIELD_NETFLIX=199
+    // The Shield remote's vendor Netflix key corresponds to KEYCODE_BUTTON_12. Only select this
+    // default on a recognized NVIDIA Shield; the module and Android permission remain OFF.
+    fun defaultForDevice(manufacturer:String,model:String)=
+        if(manufacturer.equals("NVIDIA",true) && model.contains("SHIELD",true)) SHIELD_NETFLIX else 0
+    fun title(key:Int):String=if(key==SHIELD_NETFLIX && defaultForDevice(android.os.Build.MANUFACTURER,android.os.Build.MODEL)==SHIELD_NETFLIX)
+        "Netflix" else KeyEvent.keyCodeToString(key)
     fun allowed(key:Int):Boolean = key==KeyEvent.KEYCODE_MENU ||
         key in KeyEvent.KEYCODE_PROG_RED..KeyEvent.KEYCODE_PROG_BLUE ||
         key in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 ||

@@ -125,7 +125,7 @@ class SettingsActivity : Activity() {
         SettingsEntry.Vpn -> UiR.drawable.icon_tv
         SettingsEntry.Notifications -> UiR.drawable.icon_notification_envelope
         SettingsEntry.DeviceStatus -> UiR.drawable.icon_tv
-        SettingsEntry.SmartHome -> UiR.drawable.icon_tv
+        SettingsEntry.SmartHome -> R.drawable.smart_home_lightbulb
         SettingsEntry.RestartShield -> R.drawable.settings_restart
         SettingsEntry.FindRemote -> R.drawable.settings_remote
         SettingsEntry.Layouts -> UiR.drawable.icon_folder

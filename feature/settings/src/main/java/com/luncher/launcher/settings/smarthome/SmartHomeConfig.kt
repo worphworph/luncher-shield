@@ -58,7 +58,7 @@ internal data class SmartHomeConfig(
 internal class SmartHomeStore(context:Context) {
     private val file=AtomicFile(File(context.noBackupFilesDir,"smart-home.json"))
     fun read():SmartHomeConfig=synchronized(lock) {
-        runCatching { SmartHomeConfig.decode(JSONObject(file.readFully().toString(Charsets.UTF_8))) }.getOrDefault(SmartHomeConfig())
+        runCatching { SmartHomeConfig.decode(JSONObject(file.readFully().toString(Charsets.UTF_8))) }.getOrDefault(SmartHomeConfig(key=SafeRemoteKeys.defaultForDevice(android.os.Build.MANUFACTURER,android.os.Build.MODEL)))
     }
     fun edit(transform:(SmartHomeConfig)->SmartHomeConfig):SmartHomeConfig=synchronized(lock) {
         val next=transform(read())

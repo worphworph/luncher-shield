@@ -19,6 +19,9 @@ class SmartHomeTest {
     }
     @Test fun localOnlyAndDefaultOff() {
         assertFalse(SmartHomeConfig().enabled)
+        assertEquals(199,SafeRemoteKeys.defaultForDevice("NVIDIA","SHIELD Android TV"))
+        assertEquals(0,SafeRemoteKeys.defaultForDevice("Google","Android TV"))
+        assertTrue(SafeRemoteKeys.allowed(199))
         assertNull(SmartHomeConfig().hueEndpoint())
         assertNull(SmartHomeConfig().tvEndpoint())
         for(ip in listOf("8.8.8.8","127.0.0.1","localhost","192.168.1.1/hi","192.168.01.1","169.254.1.2","172.32.0.1"))
