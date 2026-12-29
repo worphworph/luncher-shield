@@ -772,7 +772,7 @@ class DeviceStatusActivity : Activity() {
         subheading.setTextColor(rootText)
         subheading.text=if(failure) "Could not refresh" else "Refreshing…"
         scroll.nextFocusUpId=tabs[when(page){Page.ADVANCED->1;Page.USB->2;else->0}].id
-        if(!reuseExisting || page==Page.PROCESSES) {
+        if(!reuseExisting || page==Page.ADVANCED) {
             activeViewportPane=null
             dashboard.removeAllViews()
             if(shizukuPreference.enabled && shizuku?.status()==DeviceShizukuClient.Status.NEED_PERMISSION) drawShizukuConnection()
@@ -792,7 +792,7 @@ class DeviceStatusActivity : Activity() {
         // Keep position through an asynchronous read or theme change; changing tabs resets it.
         val renderedGeneration=generation
         val renderedPage=page
-        if(renderedPage==Page.PROCESSES) {
+        if(renderedPage==Page.ADVANCED) {
             // Restore synchronously, before another D-pad event can land on the rebuilt panel.
             val target=previousFocus?.let { root.findViewWithTag<View>(it) }
                 ?.takeIf { it.visibility==View.VISIBLE && it.isFocusable && it.isEnabled }

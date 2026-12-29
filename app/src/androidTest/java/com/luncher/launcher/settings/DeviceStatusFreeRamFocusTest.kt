@@ -11,6 +11,7 @@ import androidx.test.espresso.action.ViewActions.pressKey
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.ViewMatchers.hasFocus
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
+import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withTagValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.luncher.launcher.testing.waitForFocus
@@ -40,6 +41,9 @@ class DeviceStatusFreeRamFocusTest {
             fun focus(tag: String) {
                 screen.onActivity { check(it.window.decorView.findViewWithTag<View>(tag).requestFocus()) }
             }
+            focus("toolbar-1")
+            key(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntilMatches(tagged("free-ram"),isDisplayed(),5_000L)
             fun traverse() {
                 focus("process-uninstall-protection")
                 key(KeyEvent.KEYCODE_DPAD_DOWN)
