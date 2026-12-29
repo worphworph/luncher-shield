@@ -26,12 +26,22 @@ internal data class HomeAction(val kind:ActionKind,val target:String="",val valu
         ActionKind.TV_AMBILIGHT_MENU -> if(target in listOf("ambilight_brightness","ambilight_saturation")) " · $value" else ""
         else -> ""
     })
+    fun defaultProfileName():String=when(kind) {
+        ActionKind.HUE_SCENE,ActionKind.TV_AMBILIGHT_MENU,ActionKind.TV_AMBILIGHT_STYLE,
+        ActionKind.SOUNDBAR_MODE,ActionKind.SOUNDBAR_INPUT -> name.trim().ifBlank { kind.title }
+        ActionKind.HUE_ON,ActionKind.HUE_OFF,ActionKind.HUE_TOGGLE,ActionKind.HUE_BRIGHTNESS ->
+            if(name.isBlank()) kind.title else name.trim()+" · "+kind.title
+        else -> kind.title
+    }.take(80)
     fun encode()=obj("kind" to kind.name,"target" to target,"value" to value,"fade" to fade,"detail" to detail,"name" to name)
     companion object {
         fun decode(j:JSONObject):HomeAction?=runCatching { HomeAction(ActionKind.valueOf(j.getString("kind")),
             j.optString("target"),j.optInt("value"),j.optInt("fade"),j.optString("detail"),j.optString("name")) }.getOrNull()
     }
 }
+internal fun defaultNameOnFirstAction(current:String,isNew:Boolean,firstSelection:Boolean,action:HomeAction):String =
+    if(isNew && firstSelection && current.isBlank()) action.defaultProfileName() else current
+
 internal enum class ProfileIcon(val key:String,val title:String,val drawable:Int) {
     STAR("star","Star",com.luncher.launcher.settings.R.drawable.smart_home_star),
     LIGHT("light","Light bulb",com.luncher.launcher.settings.R.drawable.smart_home_lightbulb),
