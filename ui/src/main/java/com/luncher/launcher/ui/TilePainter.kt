@@ -423,7 +423,7 @@ class TileParts internal constructor(
     internal val iconScale: Int = 80,
     iconBackgroundCorner: Int = 16,
     bareIconScale: Int = 100,
-    private val lighting: TileLighting = TileLighting(),
+    private var lighting: TileLighting = TileLighting(),
     lightingRadius: Float = 0f,
 ) {
     internal val dimFilter = graphicDim(dim)
@@ -490,6 +490,16 @@ class TileParts internal constructor(
     val castsStaticShadow: Boolean get() = lightingDecoration?.castsShadow == true
 
     init { updateLightingRadius(lightingRadius) }
+
+    /** Preview adjustments do not decode or scan the artwork again. */
+    fun updateLighting(style: TileLighting, radius: Float) {
+        if (lighting != style) {
+            lighting = style
+            lightingCorner = -1f
+            lightingDecoration = null
+        }
+        updateLightingRadius(radius)
+    }
 
     fun updateLightingRadius(radius: Float) {
         if (!lighting.enabled || displayWidth <= 0 || displayHeight <= 0) return

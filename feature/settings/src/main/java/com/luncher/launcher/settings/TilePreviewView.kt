@@ -349,8 +349,11 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
         val background = choice.iconBackgroundColor.takeIf { iconCorner != null }
         val backgroundCorner = choice.iconBackgroundCorner
         val renderedScale = if (background == null) choice.bareIconScale else choice.iconScale
-        if (parts != null && look == partsLook && partsDim == choice.dim && partsIconCorner == iconCorner && partsIconBackground == background && partsIconScale == renderedScale && partsBackgroundCorner == backgroundCorner && partsLighting == choice.lighting) {
-            parts?.updateLightingRadius(radius)
+        if (parts != null && look == partsLook && partsDim == choice.dim && partsIconCorner == iconCorner && partsIconBackground == background && partsIconScale == renderedScale && partsBackgroundCorner == backgroundCorner) {
+            val lightingChanged = partsLighting != choice.lighting
+            parts?.updateLighting(choice.lighting, radius)
+            partsLighting = choice.lighting
+            if (lightingChanged) restyleTiles()
             return
         }
         parts = painter.parts(tile.image, tile.seeThrough, tile.shape, look, tileSize.width, tileSize.height, choice.dim, iconCorner, background, choice.iconScale, backgroundCorner, choice.bareIconScale, choice.lighting, radius)
