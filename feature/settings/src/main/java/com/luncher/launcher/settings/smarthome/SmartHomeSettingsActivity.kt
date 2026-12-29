@@ -343,27 +343,40 @@ class SmartHomeSettingsActivity:Activity() {
     private fun quickActions() {
         configuringCenter=true;screen("Control Center quick actions")
         val actions=store.read().quickActions
-        fun available()=QuickAction.entries.filter { it !in actions && it.availableOn(android.os.Build.MANUFACTURER) }
-        fun edit(next:List<QuickAction>) {
-            save { c -> if(c.quickActions==actions) c.copy(quickActions=next.distinct()) else c }
+        val manufacturer=android.os.Build.MANUFACTURER
+        fun available():List<QuickAction> {
+            val latest=store.read().quickActions
+            return QuickAction.entries.filter { it !in latest && it.availableOn(manufacturer) }
+        }
+        fun edit(transform:(List<QuickAction>)->List<QuickAction>) {
+            save { c -> c.copy(quickActions=transform(c.quickActions)) }
             quickActions()
         }
-        for((i,a) in actions.withIndex()) button(a.title) {
+        for(a in actions) button(a.title) {
+            val latest=store.read().quickActions
+            val i=latest.indexOf(a)
+            if(i<0) { quickActions();return@button }
             val options=mutableListOf<String>()
             if(i>0) options.add("Move up")
-            if(i<actions.lastIndex) options.add("Move down")
+            if(i<latest.lastIndex) options.add("Move down")
             if(available().isNotEmpty()) options.add("Replace")
             options.add("Hide")
             choices(a.title,options) { n -> when(options[n]) {
-                "Move up"->edit(actions.toMutableList().apply { add(i-1,removeAt(i)) })
-                "Move down"->edit(actions.toMutableList().apply { add(i+1,removeAt(i)) })
-                "Hide"->edit(actions.filterNot { it==a })
-                "Replace"->{ val candidates=available();choices("Replace with",candidates.map { it.title }) { j -> edit(actions.toMutableList().apply { this[i]=candidates[j] }) } }
+                "Move up"->edit { QuickActionEdit.move(it,a,-1) }
+                "Move down"->edit { QuickActionEdit.move(it,a,1) }
+                "Hide"->edit { QuickActionEdit.hide(it,a) }
+                "Replace"->{ val candidates=available();choices("Replace with",candidates.map { it.title }) { j ->
+                    val replacement=candidates[j];edit { QuickActionEdit.replace(it,a,replacement,manufacturer) }
+                } }
                 else->Unit
             } }
         }
-        val available=available()
-        if(available.isNotEmpty()) button("Add quick action") { choices("Add quick action",available.map { it.title }) { edit(actions+available[it]) } }
+        if(available().isNotEmpty()) button("Add quick action") {
+            val candidates=available()
+            choices("Add quick action",candidates.map { it.title }) { i ->
+                val addition=candidates[i];edit { QuickActionEdit.add(it,addition,manufacturer) }
+            }
+        }
         button("Reset quick actions") { save { c -> c.copy(quickActions=QuickAction.defaults) };quickActions() }
         button("Back") { showMain() }
     }

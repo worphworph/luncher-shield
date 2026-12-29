@@ -97,6 +97,25 @@ internal enum class QuickAction(val title:String) {
         }.distinct()
     }
 }
+/** Stable identity operations are always applied inside SmartHomeStore.edit to the latest list. */
+internal object QuickActionEdit {
+    fun move(current:List<QuickAction>,id:QuickAction,delta:Int):List<QuickAction> {
+        if(delta!=1 && delta!=-1) return current
+        val list=current.distinct().toMutableList();val i=list.indexOf(id);val to=i+delta
+        if(i<0 || to !in list.indices) return current
+        list.add(to,list.removeAt(i));return list
+    }
+    fun hide(current:List<QuickAction>,id:QuickAction):List<QuickAction> = current.filterNot { it==id }.distinct()
+    fun replace(current:List<QuickAction>,id:QuickAction,new:QuickAction,manufacturer:String):List<QuickAction> {
+        val list=current.distinct().toMutableList();val i=list.indexOf(id)
+        if(i<0 || new in list || !new.availableOn(manufacturer)) return current
+        list[i]=new;return list
+    }
+    fun add(current:List<QuickAction>,new:QuickAction,manufacturer:String):List<QuickAction> {
+        if(new in current || !new.availableOn(manufacturer)) return current
+        return (current+new).distinct()
+    }
+}
 internal data class ControlCenterAppearance(
     val radius:Int=6,val opacity:Int=87,
     val panel:Int=0xff18212b.toInt(),val surface:Int=0xff242b36.toInt(),

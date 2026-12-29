@@ -82,6 +82,22 @@ class SmartHomeTest {
         assertFalse(QuickAction.RESTART_SHIELD.availableOn("Google"))
         assertTrue(QuickAction.RESTART_SHIELD.availableOn("NVIDIA"))
     }
+    @Test fun quickActionEditsApplyStableIdentityToNewestList() {
+        val latest=QuickAction.defaults.toMutableList().apply { add(0,removeAt(lastIndex)) }
+        val moved=QuickActionEdit.move(latest,QuickAction.DEVICE_STATUS,1)
+        assertEquals(latest.indexOf(QuickAction.DEVICE_STATUS)+1,moved.indexOf(QuickAction.DEVICE_STATUS))
+        val changed=QuickActionEdit.replace(moved,QuickAction.DEVICE_STATUS,QuickAction.LAYOUTS,"NVIDIA")
+        assertEquals(moved.indexOf(QuickAction.DEVICE_STATUS),changed.indexOf(QuickAction.LAYOUTS))
+        assertFalse(changed.contains(QuickAction.DEVICE_STATUS))
+        assertEquals(changed,QuickActionEdit.replace(changed,QuickAction.LAYOUTS,QuickAction.APPEARANCE,"NVIDIA"))
+        assertEquals(changed,QuickActionEdit.replace(changed,QuickAction.DEVICE_STATUS,QuickAction.FOLDERS,"NVIDIA"))
+        val hidden=QuickActionEdit.hide(changed,QuickAction.RESTART_SHIELD)
+        assertFalse(hidden.contains(QuickAction.RESTART_SHIELD))
+        assertEquals(hidden,QuickActionEdit.add(hidden,QuickAction.RESTART_SHIELD,"Google"))
+        val added=QuickActionEdit.add(hidden,QuickAction.DEVICE_STATUS,"NVIDIA")
+        assertEquals(QuickAction.DEVICE_STATUS,added.last())
+        assertEquals(added,QuickActionEdit.add(added,QuickAction.DEVICE_STATUS,"NVIDIA"))
+    }
     @Test fun unnamedShortcutGetsNativeFirstActionNameAndNeverOverwritesUserText() {
         val scene=HomeAction(ActionKind.HUE_SCENE,"groups/1",detail="bright",name="Bright")
         val screen=HomeAction(ActionKind.TV_SCREEN_OFF)
