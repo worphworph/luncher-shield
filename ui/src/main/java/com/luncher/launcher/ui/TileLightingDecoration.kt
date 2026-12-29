@@ -21,7 +21,7 @@ import kotlin.math.sin
 /**
  * Immutable drawing resources for a static light. Created only when the tile's size, source,
  * corners or lighting changes. The low-resolution alpha-only cast shadow is prepared once;
- * each redraw is a single bitmap draw and a single clipped gradient draw, without allocations.
+ * each redraw uses the prepared bitmap and clipped cached gradients, without allocations.
  */
 internal class TileLightingDecoration(
     style: TileLighting,
@@ -61,6 +61,35 @@ internal class TileLightingDecoration(
             // DST_IN keeps the gradient only where the actual transparent artwork exists.
             shader = artworkAlpha?.let { ComposeShader(gradient, it, PorterDuff.Mode.DST_IN) } ?: gradient
         }
+
+    // A thin, opposing inner bevel gives the existing broad light gradient a hint of depth.
+    // The two axes are independent, so diagonal light softly catches both illuminated edges.
+    // No new texture or mask: transparent icon artwork uses the existing alpha shader.
+    private val horizontalEdgePaint = edgePaint(style, horizontal = true, component = lightX)
+    private val verticalEdgePaint = edgePaint(style, horizontal = false, component = lightY)
+
+    private fun edgePaint(style: TileLighting, horizontal: Boolean, component: Float): Paint? {
+        val weight = abs(component)
+        val span = if (horizontal) rect.width() else rect.height()
+        if (weight < .02f || span <= 0f || (style.highlight == 0 && style.shadow == 0)) return null
+        val width = (shortSide * .055f / span).coerceIn(.015f, .12f)
+        val highlight = (style.highlight * 255f * .16f / 100f * weight).toInt()
+        val shade = (style.shadow * 255f * .14f / 100f * weight).toInt()
+        if (highlight == 0 && shade == 0) return null
+        val toward = if (component > 0f) span / 2f else -span / 2f
+        val cx = rect.centerX()
+        val cy = rect.centerY()
+        val gradient = LinearGradient(
+            if (horizontal) cx + toward else cx, if (horizontal) cy else cy + toward,
+            if (horizontal) cx - toward else cx, if (horizontal) cy else cy - toward,
+            intArrayOf(Color.argb(highlight, 255, 255, 255), 0x00ffffff,
+                Color.TRANSPARENT, Color.argb(shade, 0, 0, 0)),
+            floatArrayOf(0f, width, 1f - width, 1f), Shader.TileMode.CLAMP
+        )
+        return Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = artworkAlpha?.let { ComposeShader(gradient, it, PorterDuff.Mode.DST_IN) } ?: gradient
+        }
+    }
 
     private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
         color = Color.BLACK
@@ -103,6 +132,8 @@ internal class TileLightingDecoration(
 
     fun drawSurface(canvas: Canvas) {
         surfacePaint?.let { canvas.drawRoundRect(rect, radius, radius, it) }
+        horizontalEdgePaint?.let { canvas.drawRoundRect(rect, radius, radius, it) }
+        verticalEdgePaint?.let { canvas.drawRoundRect(rect, radius, radius, it) }
     }
 
     companion object {

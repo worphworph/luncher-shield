@@ -273,7 +273,8 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
         scale = if (zoomedWidth <= 0f || panelWidth <= 0 || panelHeight <= 0) {
             1f
         } else {
-            minOf(1f, (panelWidth - 2 * stageRoom) / zoomedWidth, (panelHeight - 2 * stageRoom) / zoomedHeight).coerceAtLeast(MIN_SCALE)
+            minOf(if (lightingStage) 1.15f else 1f, (panelWidth - 2 * stageRoom) / zoomedWidth,
+                (panelHeight - 2 * stageRoom) / zoomedHeight).coerceAtLeast(MIN_SCALE)
         }
         val cropWidth = (panelWidth / scale).roundToInt()
         val cropHeight = (panelHeight / scale).roundToInt()

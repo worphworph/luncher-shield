@@ -75,6 +75,42 @@ class TilePainterTest {
     }
 
     @Test
+    fun `subtle inner light follows all axes without changing zero or outside pixels`() {
+        val artwork = Bitmap.createBitmap(120, 80, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff808080.toInt()) }
+        fun render(lighting: TileLighting): Bitmap {
+            val parts = painter.parts(artwork, lighting = lighting, lightingRadius = 8f)
+            return Bitmap.createBitmap(160, 120, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(0xff808080.toInt())
+                val canvas=Canvas(this);canvas.translate(20f,20f)
+                painter.drawStaticShadow(canvas,parts)
+                painter.draw(canvas,parts,8f,0f,false,true,false)
+            }
+        }
+        val off=render(TileLighting(false,0,100,100,0,0))
+        val zero=render(TileLighting(true,0,0,0,0,0))
+        assertTrue(off.sameAs(zero))
+        val top=render(TileLighting(true,0,100,100,0,0))
+        val bottom=render(TileLighting(true,180,100,100,0,0))
+        val right=render(TileLighting(true,90,100,100,0,0))
+        val left=render(TileLighting(true,270,100,100,0,0))
+        fun red(b:Bitmap,x:Int,y:Int)=Color.red(b.getPixel(x,y))
+        // A narrow rim adds a steeper edge roll-off than the existing broad gradient.
+        assertTrue(red(top,80,21)-red(top,80,25)>red(top,80,25)-red(top,80,29)+2)
+        assertTrue(red(top,80,95)-red(top,80,98)>red(top,80,91)-red(top,80,95))
+        assertTrue(red(bottom,80,98)>red(bottom,80,21))
+        assertTrue(red(right,138,60)>red(right,21,60))
+        assertTrue(red(left,21,60)>red(left,138,60))
+        // No second cast shadow from the rim; exact rounded-corner/outside pixels are stable.
+        for (lit in listOf(top,bottom,right,left)) {
+            for ((x,y) in listOf(15 to 60,145 to 60,80 to 15,80 to 105,20 to 20,139 to 20))
+                assertEquals(off.getPixel(x,y),lit.getPixel(x,y))
+        }
+        val defaultLight=render(TileLighting(true,0,24,40,0,0))
+        assertTrue(red(defaultLight,80,21) in 129..180)
+        assertTrue(red(defaultLight,80,98) in 80..127)
+    }
+
+    @Test
     fun `lighting does not fill transparent parts of a bare icon or its rounded edge`() {
         val ring = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply {
             for (x in 20 until 80) for (y in 20 until 80) {

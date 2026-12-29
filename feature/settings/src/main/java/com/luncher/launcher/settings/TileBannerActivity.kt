@@ -439,8 +439,8 @@ class TileBannerActivity : Activity() {
         val panel = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
         val sample = TilePreviewView(this, null)
         sample.tag = "tile_lighting_preview"
-        val previewHeight = minOf((150 * resources.displayMetrics.density).toInt(),
-            (resources.displayMetrics.heightPixels * .25f).toInt()).coerceAtLeast(1)
+        val previewHeight = minOf((190 * resources.displayMetrics.density).toInt(),
+            (resources.displayMetrics.heightPixels * .31f).toInt()).coerceAtLeast(1)
         panel.addView(sample, android.widget.LinearLayout.LayoutParams(-1, previewHeight))
         sample.useLightingStage()
         sample.drawWith(graph.appBanners, graph.preparedTiles, graph.wallpaper, graph.jobs, intent.place())
@@ -473,6 +473,27 @@ class TileBannerActivity : Activity() {
             .create().also { dialog ->
                 dialog.setOnDismissListener { sample.stop() }
                 dialog.show()
+                // Only the lighting editor grows; ordinary popups retain their existing size.
+                val metrics = resources.displayMetrics
+                if (metrics.widthPixels > metrics.heightPixels) {
+                    val desiredWidth = minOf((metrics.widthPixels * .65f).toInt(),
+                        (720 * metrics.density).toInt())
+                    dialog.window?.let { win ->
+                        fun enlargeIfNeeded() {
+                            if (dialog.isShowing && win.decorView.width in 1 until desiredWidth) {
+                                win.setLayout(desiredWidth, android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+                            }
+                        }
+                        if (win.decorView.width > 0) enlargeIfNeeded()
+                        else win.decorView.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+                            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int,
+                                oldL: Int, oldT: Int, oldR: Int, oldB: Int) {
+                                v.removeOnLayoutChangeListener(this)
+                                enlargeIfNeeded()
+                            }
+                        })
+                    }
+                }
             }
     }
 

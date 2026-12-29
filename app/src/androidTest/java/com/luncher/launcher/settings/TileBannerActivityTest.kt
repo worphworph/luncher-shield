@@ -306,6 +306,22 @@ class TileBannerActivityTest {
         ActivityScenario.launch<TileBannerActivity>(TileBannerActivity.intent(application, movies.launchable)).use { screen ->
             openLighting(screen)
             waitUntil(tagged("tile_lighting_toggle"), isDisplayed(), inDialog = true)
+            onView(tagged("tile_lighting_preview")).inRoot(isDialog()).check { view,_ ->
+                val metrics=view.resources.displayMetrics
+                val previous=minOf((150*metrics.density).toInt(),(metrics.heightPixels*.25f).toInt())
+                val enlarged=minOf((190*metrics.density).toInt(),(metrics.heightPixels*.31f).toInt())
+                assertEquals(enlarged,view.height)
+                check(view.height>previous) {"Lighting stage did not enlarge"}
+                val resting=(view as android.view.ViewGroup).getChildAt(0) as android.view.ViewGroup
+                val focused=view.getChildAt(1) as android.view.ViewGroup
+                val tile=resting.getChildAt(0);val focusTile=focused.getChildAt(0)
+                val zoom=focusTile.scaleX/tile.scaleX
+                val oldRoom=minOf((28*metrics.density+.5f).toInt(),minOf(resting.width,previous)/4)
+                val previousCap=minOf(1f,(resting.width-2*oldRoom)/(tile.width*zoom),
+                    (previous-2*oldRoom)/(tile.height*zoom))
+                check(tile.scaleX+.001f>=previousCap) {"Actual tile preview shrank"}
+                println("LIGHTING_PREVIEW_GEOMETRY icon=$icon, stage=${view.width}x${view.height}, oldHeight=$previous, actualTile=${tile.width*tile.scaleX}x${tile.height*tile.scaleY}, scale=${tile.scaleX}, oldCap=$previousCap")
+            }
             val before=preview()
             val gray=0xff63676c.toInt()
             val grayCount=(0 until before.height step 2).sumOf { y -> (0 until before.width step 2).count { x -> before.getPixel(x,y)==gray } }
@@ -314,6 +330,15 @@ class TileBannerActivityTest {
             waitUntil(tagged("tile_lighting_slider_0"), isDisplayed(), inDialog = true)
             val after=preview()
             check(!before.sameAs(after)) { "Static lighting did not change the actual preview" }
+            val screenImage=InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
+            if(screenImage!=null) {
+                val image=if(screenImage.width>1280) Bitmap.createScaledBitmap(screenImage,1280,
+                    (screenImage.height*1280f/screenImage.width).toInt(),true) else screenImage
+                java.io.File(application.filesDir,if(icon) "lighting-icon-preview.jpg" else "lighting-banner-preview.jpg")
+                    .outputStream().use { image.compress(Bitmap.CompressFormat.JPEG,84,it) }
+                if(image!==screenImage) image.recycle()
+                screenImage.recycle()
+            }
             before.recycle();after.recycle()
             // No parameter popup: one Down reaches each next slider in the same dialog.
             for(index in 0..4) {
