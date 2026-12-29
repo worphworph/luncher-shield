@@ -4,13 +4,14 @@ import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
-import android.graphics.Color
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.Gravity
 import android.view.View
+import android.view.ViewConfiguration
+import android.text.TextUtils
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -18,10 +19,21 @@ import android.widget.SeekBar
 import android.widget.TextView
 import java.util.concurrent.Executors
 import com.luncher.launcher.settings.R
-import com.luncher.launcher.settings.SettingsGraph
-import com.luncher.launcher.ui.AdaptiveTheme
+import com.luncher.domain.appearance.ThemeAppearance
+import com.luncher.domain.appearance.colorRoles
 import com.luncher.domain.appearance.adaptiveForeground
 
+/** Stable row-major two-column neighbors, including an odd final row. No horizontal wrap. */
+internal fun shortcutGridNeighbor(index:Int,count:Int,key:Int):Int? {
+    if(index !in 0 until count) return null
+    return when(key) {
+        KeyEvent.KEYCODE_DPAD_LEFT -> if(index%2==1) index-1 else null
+        KeyEvent.KEYCODE_DPAD_RIGHT -> if(index%2==0 && index+1<count) index+1 else null
+        KeyEvent.KEYCODE_DPAD_UP -> if(index>=2) index-2 else null
+        KeyEvent.KEYCODE_DPAD_DOWN -> if(index+2<count) index+2 else if(index%2==1 && index+1<count) index+1 else null
+        else -> null
+    }
+}
 /** Fixed tab strip and short nested pages in a focusable side window; no activity is started. */
 internal class SmartHomePanel(
     context:Context,private val store:SmartHomeStore,private val close:()->Unit,
@@ -33,8 +45,10 @@ internal class SmartHomePanel(
     }
     private val worker=Executors.newSingleThreadExecutor()
     private val main=Handler(Looper.getMainLooper())
-    private val contents=LinearLayout(context).apply { orientation=VERTICAL }
-    private val status=TextView(context).apply { textSize=14f;setTextColor(0xffc4c4c4.toInt()) }
+    private val palette=colorRoles(ThemeAppearance())
+    private val contents=LinearLayout(context).apply { orientation=VERTICAL;clipChildren=false;clipToPadding=false }
+    private val sectionTitle=TextView(context).apply { textSize=22f;setTypeface(null,Typeface.BOLD);setTextColor(palette.onSurface);setPadding(0,dp(8),0,dp(2)) }
+    private val status=TextView(context).apply { textSize=14f;setTextColor(palette.onSurfaceVariant) }
     private val tabs=mutableListOf<Button>()
     private var active=Category.SHORTCUTS
     private var disposed=false
@@ -47,34 +61,40 @@ internal class SmartHomePanel(
     private var hueCache:HueInventory?=null
     private var tvCache:TvSnapshot?=null
     private var soundbarCache:SoundbarSnapshot?=null
+    private var moveOriginal:List<HomeProfile>?=null
+    private var moveDraft:MutableList<HomeProfile>?=null
+    private var movingIndex:Int?=null
+    private var moveOriginalIndex:Int?=null
+    private var centerHeld=false
+    private var moveStartedByHold=false
+    private var holdAction:Runnable?=null
     private val cfg get()=store.read()
-    private val accent=runCatching {
-        val graph=(context.applicationContext as SettingsGraph.Owner).settingsGraph
-        AdaptiveTheme.roles(graph.appearanceSettings.read().theme).homeAccent
-    }.getOrDefault(0xffff7043.toInt())
-    private val panelColor=0xff101418.toInt()
-    private val rowColor=0xff20262c.toInt()
+    // Smart Home has a stable default Luncher palette, independent of adaptive wallpaper/tile colors.
+    private val accent=palette.homeAccent
+    private val panelColor=palette.screen
+    private val rowColor=palette.surfaceHigh
     private val focusText=adaptiveForeground(accent)
-    private fun rounded(color:Int,radius:Int=12,stroke:Int?=null)=GradientDrawable().apply {
-        setColor(color);cornerRadius=dp(radius).toFloat();if(stroke!=null) setStroke(dp(2),stroke)
+    private fun rounded(color:Int,radius:Int=12,stroke:Int?=null,top:Int=color)=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(top,color)).apply {
+        cornerRadius=dp(radius).toFloat();if(stroke!=null) setStroke(dp(1),stroke)
     }
-    private fun decorate(button:Button,icon:Int,tab:Boolean) {
+    private fun decorate(button:Button,icon:Int,tab:Boolean=false,tile:Boolean=false) {
         val colors=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused),intArrayOf()),
-            intArrayOf(focusText,0xffeef1f5.toInt()))
+            intArrayOf(focusText,palette.onSurface))
         button.setTextColor(colors)
         button.backgroundTintList=null
         button.background=StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused),rounded(accent,12,0xffedf1f5.toInt()))
-            addState(intArrayOf(android.R.attr.state_activated),rounded(rowColor,12,accent))
-            addState(intArrayOf(),rounded(rowColor))
+            addState(intArrayOf(android.R.attr.state_focused),rounded(accent,12,palette.onSurface))
+            addState(intArrayOf(android.R.attr.state_activated),rounded(rowColor,12,accent,palette.surfaceHighest))
+            addState(intArrayOf(),rounded(rowColor,12,palette.outlineVariant,palette.surfaceHighest))
         }
-        button.stateListAnimator=null
+        button.stateListAnimator=null;button.elevation=dp(2).toFloat()
         val graphic=context.getDrawable(icon)?.mutate()?.apply {
-            setBounds(0,0,dp(if(tab)22 else 24),dp(if(tab)22 else 24));setTintList(colors)
+            val size=dp(if(tile)34 else if(tab)26 else 24)
+            setBounds(0,0,size,size);setTintList(colors)
         }
-        if(tab) {
-            button.setCompoundDrawables(null,graphic,null,null);button.compoundDrawablePadding=dp(3)
-            button.gravity=Gravity.CENTER;button.textSize=12f
+        if(tab || tile) {
+            button.setCompoundDrawables(null,graphic,null,null);button.compoundDrawablePadding=dp(if(tile)6 else 0)
+            button.gravity=Gravity.CENTER;button.textSize=13f
         } else {
             button.setCompoundDrawablesRelative(graphic,null,null,null);button.compoundDrawablePadding=dp(12)
             button.gravity=Gravity.START or Gravity.CENTER_VERTICAL;button.textSize=17f
@@ -86,11 +106,10 @@ internal class SmartHomePanel(
         background=rounded(panelColor,18)
         clipToOutline=true
         isFocusable=false
-        addView(TextView(context).apply { text="Smart Home";textSize=24f;setTextColor(Color.WHITE) })
-        val strip=LinearLayout(context).apply { orientation=HORIZONTAL }
+        val strip=LinearLayout(context).apply { orientation=HORIZONTAL;clipChildren=false;clipToPadding=false }
         for(category in Category.entries) {
             val tab=Button(context).apply {
-                text=category.title;isAllCaps=false;textSize=13f;minWidth=0;minimumWidth=0
+                text="";contentDescription=category.title;isAllCaps=false;minWidth=0;minimumWidth=0
                 setPadding(dp(1),dp(5),dp(1),dp(4));id=View.generateViewId();isFocusable=true
                 decorate(this,category.icon,true)
                 setOnClickListener { if(!busy) select(category) }
@@ -100,19 +119,20 @@ internal class SmartHomePanel(
                     } else if(hasFocus && category==active) pendingCategory=null
                 }
             }
-            tabs.add(tab);strip.addView(tab,LayoutParams(0,dp(62),1f).apply { marginEnd=dp(3) })
+            tabs.add(tab);strip.addView(tab,LayoutParams(0,dp(48),1f).apply { marginEnd=dp(3);bottomMargin=dp(2) })
         }
         for(i in tabs.indices) {
             if(i>0) tabs[i].nextFocusLeftId=tabs[i-1].id
             if(i<tabs.lastIndex) tabs[i].nextFocusRightId=tabs[i+1].id
         }
         addView(strip)
+        addView(sectionTitle)
         addView(status)
         addView(ScrollView(context).apply { isFillViewport=true;addView(contents) },LayoutParams(-1,0,1f))
         select(Category.SHORTCUTS)
     }
     private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
-    private fun label(text:String) { contents.addView(TextView(context).apply { this.text=text;textSize=16f;setTextColor(Color.WHITE);setPadding(0,dp(5),0,dp(5)) }) }
+    private fun label(text:String) { contents.addView(TextView(context).apply { this.text=text;textSize=16f;setTextColor(palette.onSurface);setPadding(0,dp(5),0,dp(5)) }) }
     private fun button(text:String, icon:Int=R.drawable.smart_home_tune, action:()->Unit):Button=Button(context).apply {
         this.text=text;isAllCaps=false;isFocusable=true;id=View.generateViewId();setOnClickListener { if(!busy) action() }
         decorate(this,icon,false)
@@ -136,7 +156,9 @@ internal class SmartHomePanel(
     }
     private fun select(category:Category) {
         pendingCategory=null
-        active=category
+        if(moveDraft!=null) clearMove()
+        cancelHold();centerHeld=false;moveStartedByHold=false
+        active=category;sectionTitle.text=category.title
         tabs.forEachIndexed { i,tab ->
             val selected=i==active.ordinal
             tab.isActivated=selected;tab.setTypeface(null,if(selected) Typeface.BOLD else Typeface.NORMAL)
@@ -170,14 +192,118 @@ internal class SmartHomePanel(
     private fun focusOn(view:View?) {
         if(view==null) requestFirstFocus() else post { if(!disposed && view.isAttachedToWindow) view.requestFocus() }
     }
-    private fun shortcuts() {
-        page("Your shortcuts and profiles",null)
-        val profiles=cfg.profiles
+    private fun shortcuts(focusIndex:Int?=null) {
+        page(if(moveDraft!=null) "Moving · OK save · Back cancel" else "Your shortcuts and profiles",null)
+        val profiles=moveDraft ?: cfg.profiles
         if(profiles.isEmpty()) label("Create your own shortcuts or profiles in Luncher settings.")
-        // Saved shortcuts/profiles are already an explicit user-selected action. Short OK runs them directly.
-        for(profile in profiles) button(profile.name,profile.icon.drawable) { runNow(profile.actions) }
-        button("Close",R.drawable.smart_home_close,close)
-        requestFirstFocus()
+        val tiles=mutableListOf<Button>()
+        for((rowIndex,rowProfiles) in profiles.chunked(2).withIndex()) {
+            val row=LinearLayout(context).apply { orientation=HORIZONTAL;clipChildren=false;clipToPadding=false }
+            contents.addView(row,LayoutParams(-1,-2).apply { topMargin=dp(5) })
+            for((column,profile) in rowProfiles.withIndex()) {
+                val index=rowIndex*2+column
+                val tile=Button(context).apply {
+                    text=profile.name;contentDescription=profile.name;isAllCaps=false;isFocusable=true
+                    id=View.generateViewId();minWidth=0;minimumWidth=0;setPadding(dp(4),dp(6),dp(4),dp(6))
+                    maxLines=2;ellipsize=TextUtils.TruncateAt.END
+                    decorate(this,profile.icon.drawable,tile=true)
+                    isActivated=movingIndex==index
+                    setOnClickListener {
+                        if(!busy && moveDraft==null) runNow(profile.actions,{ shortcuts(index) })
+                        else if(!busy && movingIndex==index) commitMove()
+                    }
+                    setOnLongClickListener { if(!busy && moveDraft==null) { beginMove(index);true } else false }
+                }
+                tiles.add(tile)
+                row.addView(tile,LayoutParams(0,dp(96),1f).apply { marginStart=dp(2);marginEnd=dp(2);bottomMargin=dp(2) })
+            }
+            if(rowProfiles.size==1) row.addView(View(context),LayoutParams(0,dp(96),1f).apply { marginStart=dp(2);marginEnd=dp(2) })
+        }
+        if(tiles.isNotEmpty()) {
+            first=tiles.first()
+            tabs.forEach { it.nextFocusDownId=tiles.first().id }
+        }
+        val closeButton=button("Close",R.drawable.smart_home_close,close)
+        for((index,tile) in tiles.withIndex()) {
+            fun targetFor(key:Int):View? {
+                val target=shortcutGridNeighbor(index,tiles.size,key)?.let { tiles[it] }
+                return target ?: when(key) {
+                    KeyEvent.KEYCODE_DPAD_UP -> if(index<2) tabs[active.ordinal] else null
+                    KeyEvent.KEYCODE_DPAD_DOWN -> closeButton
+                    else -> null
+                }
+            }
+            tile.nextFocusUpId=targetFor(KeyEvent.KEYCODE_DPAD_UP)?.id ?: tile.id
+            tile.nextFocusDownId=targetFor(KeyEvent.KEYCODE_DPAD_DOWN)?.id ?: tile.id
+            tile.nextFocusLeftId=targetFor(KeyEvent.KEYCODE_DPAD_LEFT)?.id ?: tile.id
+            tile.nextFocusRightId=targetFor(KeyEvent.KEYCODE_DPAD_RIGHT)?.id ?: tile.id
+            tile.setOnKeyListener { _,key,event ->
+                when(key) {
+                    KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN,KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        if(event.action==KeyEvent.ACTION_DOWN) {
+                            if(moveDraft!=null) moveShortcut(key) else targetFor(key)?.requestFocus()
+                        };true
+                    }
+                    KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                        if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) {
+                            centerHeld=true;moveStartedByHold=false;cancelHold()
+                            if(moveDraft==null && !busy) {
+                                val pending=Runnable {
+                                    if(centerHeld && tile.hasFocus() && !disposed && !busy && moveDraft==null) {
+                                        moveStartedByHold=true;beginMove(index)
+                                    }
+                                }
+                                holdAction=pending;main.postDelayed(pending,ViewConfiguration.getLongPressTimeout().toLong())
+                            }
+                        } else if(event.action==KeyEvent.ACTION_UP) {
+                            val held=centerHeld;centerHeld=false;cancelHold()
+                            if(moveStartedByHold) moveStartedByHold=false
+                            else if(held && !event.isCanceled && !busy) {
+                                if(moveDraft!=null) commitMove() else tile.performClick()
+                            }
+                        };true
+                    }
+                    else -> false
+                }
+            }
+        }
+        if(tiles.isNotEmpty()) {
+            closeButton.nextFocusUpId=tiles.last().id
+            closeButton.setOnKeyListener { _,key,event ->
+                if(key!=KeyEvent.KEYCODE_DPAD_UP) false
+                else { if(event.action==KeyEvent.ACTION_DOWN) tiles.last().requestFocus();true }
+            }
+        }
+        focusOn(focusIndex?.let { tiles.getOrNull(it) })
+    }
+    private fun cancelHold() { holdAction?.let(main::removeCallbacks);holdAction=null }
+    private fun beginMove(index:Int) {
+        val original=cfg.profiles
+        if(index !in original.indices || moveDraft!=null) return
+        moveOriginal=original;moveDraft=original.toMutableList();movingIndex=index;moveOriginalIndex=index
+        shortcuts(index)
+    }
+    private fun moveShortcut(key:Int) {
+        val draft=moveDraft ?: return
+        val current=movingIndex ?: return
+        val next=shortcutGridNeighbor(current,draft.size,key) ?: return
+        java.util.Collections.swap(draft,current,next);movingIndex=next;shortcuts(next)
+    }
+    private fun clearMove() { moveOriginal=null;moveDraft=null;movingIndex=null;moveOriginalIndex=null }
+    private fun cancelMove() {
+        val initial=moveOriginalIndex;clearMove();cancelHold();centerHeld=false;moveStartedByHold=false
+        shortcuts(initial)
+    }
+    private fun commitMove() {
+        val draft=moveDraft?.toList() ?: return
+        val original=moveOriginal ?: return
+        val index=movingIndex
+        val result=runCatching {
+            store.edit { c -> require(c.profiles==original) {"Profiles changed"};c.copy(profiles=draft) }
+        }
+        clearMove();cancelHold();centerHeld=false;moveStartedByHold=false
+        shortcuts(index)
+        if(result.isFailure) status.text="Profiles changed or could not be saved. Try again."
     }
     private fun lighting(refresh:Boolean=false) {
         page("Rooms · zones · lights",null)
@@ -257,7 +383,7 @@ internal class SmartHomePanel(
         focusOn(restore)
     }
     private fun slider(title:String,min:Int,max:Int,current:Int,step:Int=1,apply:(Int)->Unit) {
-        val value=TextView(context).apply { text="$title: $current";setTextColor(Color.WHITE) }
+        val value=TextView(context).apply { text="$title: $current";setTextColor(palette.onSurface) }
         contents.addView(value)
         val seek=SeekBar(context).apply {
             this.max=(max-min)/step;progress=((current-min)/step).coerceIn(0,this.max);keyProgressIncrement=if(this.max>100) 10 else 1
@@ -376,7 +502,7 @@ internal class SmartHomePanel(
     private fun run(actions:List<HomeAction>) {
         if(actions.any { it.kind==ActionKind.TV_SCREEN_OFF }) confirmScreenOff(actions) else runNow(actions)
     }
-    private fun runNow(actions:List<HomeAction>) {
+    private fun runNow(actions:List<HomeAction>,returnPage:()->Unit=::showSelected) {
         val config=cfg
         task({
             ProfileRunner().run(config,actions).also { results ->
@@ -388,17 +514,17 @@ internal class SmartHomePanel(
             if(actions.any { it.kind.area==DeviceArea.LIGHTING }) hueCache=null
             if(actions.any { it.kind.area==DeviceArea.TV }) tvCache=null
             if(actions.any { it.kind.area==DeviceArea.SOUNDBAR }) soundbarCache=null
-            page("Result",::showSelected)
+            page("Result",returnPage)
             for(r in results) label(r.action.pretty()+" · "+r.message)
             requestFirstFocus()
         }
     }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
         if(event.keyCode==KeyEvent.KEYCODE_BACK) {
-            if(event.action==KeyEvent.ACTION_UP) { if(busy) close() else backPage?.invoke() ?: close() }
+            if(event.action==KeyEvent.ACTION_UP) { if(moveDraft!=null) cancelMove() else if(busy) close() else backPage?.invoke() ?: close() }
             return true
         }
         return super.dispatchKeyEvent(event)
     }
-    fun dispose() { disposed=true;request++;worker.shutdown() }
+    fun dispose() { disposed=true;cancelHold();clearMove();request++;worker.shutdown() }
 }
