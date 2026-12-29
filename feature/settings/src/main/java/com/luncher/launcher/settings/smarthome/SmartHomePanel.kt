@@ -215,6 +215,7 @@ internal class SmartHomePanel(
     private fun shortcuts(focusIndex:Int?=null) {
         page(if(moveDraft!=null) "Moving · OK save · Back cancel" else "Your shortcuts and profiles",null)
         val profiles=moveDraft ?: cfg.profiles
+        tabs.forEach { it.nextFocusDownId=View.NO_ID }
         if(profiles.isEmpty()) label("Create your own shortcuts or profiles in Luncher settings.")
         val tiles=mutableListOf<Button>()
         for((rowIndex,rowProfiles) in profiles.chunked(2).withIndex()) {
@@ -243,14 +244,12 @@ internal class SmartHomePanel(
             first=tiles.first()
             tabs.forEach { it.nextFocusDownId=tiles.first().id }
         }
-        val closeButton=button("Close",R.drawable.smart_home_close,close)
         for((index,tile) in tiles.withIndex()) {
             val expected=profiles[index]
             fun targetFor(key:Int):View? {
                 val target=shortcutGridNeighbor(index,tiles.size,key)?.let { tiles[it] }
                 return target ?: when(key) {
                     KeyEvent.KEYCODE_DPAD_UP -> if(index<2) tabs[active.ordinal] else null
-                    KeyEvent.KEYCODE_DPAD_DOWN -> closeButton
                     else -> null
                 }
             }
@@ -289,13 +288,6 @@ internal class SmartHomePanel(
                     }
                     else -> false
                 }
-            }
-        }
-        if(tiles.isNotEmpty()) {
-            closeButton.nextFocusUpId=tiles.last().id
-            closeButton.setOnKeyListener { _,key,event ->
-                if(key!=KeyEvent.KEYCODE_DPAD_UP) false
-                else { if(event.action==KeyEvent.ACTION_DOWN) tiles.last().requestFocus();true }
             }
         }
         focusOn(focusIndex?.let { tiles.getOrNull(it) })
