@@ -352,6 +352,7 @@ class SmartHomeSettingsActivity:Activity() {
             if(t.muted!=null) kinds.addAll(listOf(ActionKind.SOUNDBAR_MUTE,ActionKind.SOUNDBAR_UNMUTE))
             if(t.input!=null) kinds.add(ActionKind.SOUNDBAR_INPUT)
             if(t.mode!=null) kinds.add(ActionKind.SOUNDBAR_MODE)
+            if(t.mode?.let { it in SoundbarClient.modes }==true) kinds.add(ActionKind.SOUNDBAR_NEXT_MODE)
             choices("Soundbar local action",kinds.map { it.title }) { i ->
                 val k=kinds[i]
                 when(k) {
