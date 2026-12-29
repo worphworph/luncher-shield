@@ -183,6 +183,49 @@ class SmartHomeTest {
         assertEquals(1,fake.calls.count { JSONObject(it.body!!).optString("method")=="createAccessToken" })
         assertFalse(cfg.encode().has("AccessToken"))
     }
+    @Test fun nextSoundModeReadsActualModeEachTimeAndNeverWritesUnknownMode() {
+        val cfg=config.copy(soundbarIp="192.168.10.13",soundbarPin=pin)
+        var actual="STANDARD"
+        var allowChange=true
+        val commands=mutableListOf<String>()
+        val fake=Fake { request ->
+            val body=JSONObject(request.body!!)
+            when(body.getString("method")) {
+                "createAccessToken" -> """{"result":{"AccessToken":"session-test"}}"""
+                "soundModeControl" -> {
+                    val args=body.getJSONObject("params")
+                    assertEquals("session-test",args.getString("AccessToken"))
+                    if(args.has("soundMode")) {
+                        val mode=args.getString("soundMode");commands.add("write:$mode")
+                        if(allowChange) actual=mode
+                        """{"result":{"success":true}}"""
+                    } else {
+                        commands.add("read:$actual")
+                        obj("result" to obj("soundMode" to actual)).toString()
+                    }
+                }
+                else -> error("Unexpected soundbar RPC")
+            }
+        }
+        val client=SoundbarClient(fake)
+        val action=HomeAction(ActionKind.SOUNDBAR_NEXT_MODE)
+        for(next in listOf("SURROUND","ADAPTIVE","GAME","STANDARD")) assertEquals("Verified · $next",client.apply(cfg,action))
+        assertEquals(listOf(
+            "read:STANDARD","write:SURROUND","read:SURROUND",
+            "read:SURROUND","write:ADAPTIVE","read:ADAPTIVE",
+            "read:ADAPTIVE","write:GAME","read:GAME",
+            "read:GAME","write:STANDARD","read:STANDARD"),commands)
+        // A remote outside Luncher changes the mode; next activation must start from that.
+        actual="ADAPTIVE";assertEquals("Verified · GAME",client.apply(cfg,action))
+        actual="UNKNOWN";val before=commands.size
+        assertThrows(IllegalArgumentException::class.java) { client.apply(cfg,action) }
+        assertEquals(listOf("read:UNKNOWN"),commands.drop(before))
+        actual="STANDARD";allowChange=false
+        assertEquals("Accepted · readback not matched",client.apply(cfg,action))
+        assertEquals("STANDARD",actual)
+        assertEquals(action,HomeAction.decode(action.encode()))
+        assertEquals("Next sound mode",action.defaultProfileName())
+    }
     @Test fun philipsAmbilightMenuUsesDynamicContextsAndAvailableValuesOnly() {
         var brightness=5
         var selected=601
