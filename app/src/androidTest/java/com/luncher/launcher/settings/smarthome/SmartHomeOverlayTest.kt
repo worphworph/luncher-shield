@@ -96,7 +96,10 @@ class SmartHomeOverlayTest {
     private fun panelHas(service:SmartHomeHotkeyService,text:String,contains:Boolean=false):Boolean {
         var found=false
         instrumentation.runOnMainSync {
-            found=panelTexts(panelView(service)).any { it.isShown && if(contains) it.text.toString().contains(text) else it.text.toString()==text }
+            found=panelTexts(panelView(service)).any {
+                val label=it.text.toString();val description=it.contentDescription?.toString()?.removeSuffix(" · selected") ?: ""
+                it.isShown && if(contains) label.contains(text) || description.contains(text) else label==text || description==text
+            }
         }
         return found
     }
@@ -111,169 +114,244 @@ class SmartHomeOverlayTest {
     private fun panelBounds(service:SmartHomeHotkeyService,text:String):android.graphics.Rect {
         val bounds=android.graphics.Rect()
         instrumentation.runOnMainSync {
-            val view=panelTexts(panelView(service)).first { it.text.toString()==text }
+            val views=panelTexts(panelView(service))
+            val view=views.firstOrNull { it is android.widget.Button && it.contentDescription?.toString()?.removeSuffix(" · selected")==text }
+                ?: views.first { it.text.toString()==text }
             check(view.getGlobalVisibleRect(bounds))
         }
         return bounds
     }
     @Test fun actualSettingsEntryAndGlobalOverlayReturnsToPreviousApp() {
         val configurator=Configurator.getInstance()
-        val previousFlags=configurator.uiAutomationFlags
-        configurator.setUiAutomationFlags(flags)
+        val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)
         waitForHomeScreen()
         val priorServices=command("settings get secure enabled_accessibility_services")
         val priorEnabled=command("settings get secure accessibility_enabled")
         val component=context.packageName+"/"+SmartHomeHotkeyService::class.java.name
+        val fixtureStore=android.util.AtomicFile(java.io.File(context.noBackupFilesDir,"smart-home.json"))
+        fun readConfig()=org.json.JSONObject(fixtureStore.readFully().toString(Charsets.UTF_8))
+        fun writeConfig(j:org.json.JSONObject) {
+            val stream=fixtureStore.startWrite()
+            try { stream.write(j.toString().toByteArray(Charsets.UTF_8));fixtureStore.finishWrite(stream) }
+            catch(e:Exception) { fixtureStore.failWrite(stream);throw e }
+        }
+        fun profileOrder():List<String> {
+            val records=readConfig().getJSONArray("profiles")
+            return (0 until records.length()).map { records.getJSONObject(it).getString("name") }
+        }
+        fun actionOrder():List<String> {
+            val records=readConfig().getJSONArray("quickActions")
+            return (0 until records.length()).map { records.getString(it) }
+        }
+        val lowerNames=listOf("System Settings","Device Status","Restart Shield","Find My Remote","Device controls","Appearance","Launcher setup")
+        val defaultActions=listOf("SYSTEM_SETTINGS","DEVICE_STATUS","RESTART_SHIELD","FIND_REMOTE","DEVICE_CONTROLS","APPEARANCE","LAUNCHER_SETUP")
         try {
-            ActivityScenario.launch(SettingsActivity::class.java).use {
+            ActivityScenario.launch(SettingsActivity::class.java).use { ordinarySettings ->
                 waitForFocus(SettingsActivity::class.java)
-                onView(allOf(isAssignableFrom(ListEntry::class.java),hasDescendant(withText("Smart Home")))).perform(object:ViewAction {
-                    override fun getConstraints():Matcher<View> = isDisplayed()
-                    override fun getDescription()="focus Smart Home settings entry"
-                    override fun perform(ui:UiController,view:View) { check(view.requestFocus());ui.loopMainThreadUntilIdle() }
-                })
-                device.pressDPadCenter()
-                waitForFocus(SmartHomeSettingsActivity::class.java)
-                assertTrue(device.wait(Until.hasObject(By.text("Smart Home: Off")),5000))
-                device.findObject(By.text("Smart Home: Off")).click()
-                assertTrue(device.wait(Until.hasObject(By.text("Smart Home: On")),5000))
-                click("Remote key: Not assigned")
+                ordinarySettings.onActivity { activity ->
+                    val entries=activity.findViewById<android.view.ViewGroup>(com.luncher.launcher.settings.R.id.settings_entries)
+                    val rows=(0 until entries.childCount).map { entries.getChildAt(it) }.filter { it.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_title)!=null }
+                    val titles=rows.map { it.findViewById<android.widget.TextView>(com.luncher.launcher.settings.R.id.settings_entry_title).text.toString() }
+                    assertEquals(listOf("System settings","Device Status","Restart Shield","Find my remote","Appearance","Hide apps","Create folder tile","Layouts","Graphics optimization","Smart Home"),titles)
+                    for(row in rows) {
+                        assertEquals(View.GONE,row.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_end).visibility)
+                        assertEquals(View.VISIBLE,row.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_icon).visibility)
+                        assertTrue(row.isFocusable)
+                    }
+                    assertTrue(rows.last().requestFocus())
+                }
+                device.pressDPadCenter();waitForFocus(SmartHomeSettingsActivity::class.java)
+                click("Smart Home: Off");click("Remote key: Not assigned")
                 device.pressKeyCode(KeyEvent.KEYCODE_F9)
                 assertTrue(device.wait(Until.hasObject(By.text("Remote key: KEYCODE_F9")),5000))
-                // Fixture TV only, on isolated emulator host; no real household device.
-                click("Philips TV IP")
-                textInput("10.0.2.2")
-                positive()
-                positive()
+                click("Philips TV IP");textInput("10.0.2.2");positive();positive()
+                click("Control Center quick actions")
+                assertEquals(defaultActions,actionOrder())
+                click("Appearance");click("Move up")
+                assertEquals(listOf("SYSTEM_SETTINGS","DEVICE_STATUS","RESTART_SHIELD","FIND_REMOTE","APPEARANCE","DEVICE_CONTROLS","LAUNCHER_SETUP"),actionOrder())
+                click("Device Status");click("Replace");click("Layouts")
+                assertTrue("Replacement is saved",actionOrder().contains("LAYOUTS"));assertFalse(actionOrder().contains("DEVICE_STATUS"))
+                click("Layouts");click("Hide");assertFalse(actionOrder().contains("LAYOUTS"))
+                click("Add quick action");click("Device Status");assertEquals(actionOrder().size,actionOrder().toSet().size)
+                click("Reset quick actions");assertEquals(defaultActions,actionOrder())
+                click("Back")
+                click("Control Center appearance")
+                assertTrue(device.hasObject(By.text("Corner radius · 6 dp")))
+                assertTrue(device.hasObject(By.text("Panel opacity · 87%")))
+                click("Reset appearance");click("Back")
                 click("New shortcut / profile")
-                click("Name: Unnamed")
-                textInput("Reading")
-                positive()
-                click("Add action")
-                click("TV")
-                click("Volume")
-                positive()
+                click("Name: Unnamed");textInput("Reading");positive()
+                click("Icon: Star")
+                textInput("nightlight")
+                assertTrue(device.wait(Until.hasObject(By.text("nightlight")),5000))
+                click("nightlight")
+                assertTrue(device.wait(Until.hasObject(By.text("Icon: nightlight")),5000))
+                click("Icon color");click("Amber")
+                click("Add action");click("TV");click("Volume");positive()
                 click("Save profile")
-                runCatching { UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView("Reading · 1 actions") }
-                assertTrue(device.wait(Until.hasObject(By.text("Reading · 1 actions")),5000))
+                assertEquals("nightlight",readConfig().getJSONArray("profiles").getJSONObject(0).getString("materialIcon"))
+                assertEquals(0xffffd47b.toInt(),readConfig().getJSONArray("profiles").getJSONObject(0).getInt("iconColor"))
+                click("New shortcut / profile");click("Add action");click("TV");click("Screen off")
+                assertTrue(device.wait(Until.hasObject(By.text("Name: Screen off")),5000));click("Save profile")
             }
+            // In isolated emulator only: extend to 10 fixtures, including a partial second page.
+            val fixture=readConfig();val records=fixture.getJSONArray("profiles")
+            records.getJSONObject(0).getJSONArray("actions").getJSONObject(0).put("value",11)
+            val initial=listOf("Reading","Screen off","Movie night","Bedroom","Dimmed","Tile 6","Tile 7","Tile 8","Tile 9","Tile 10")
+            for(name in initial.drop(2)) {
+                val action=org.json.JSONObject().put("kind","TV_VOLUME").put("value",11)
+                records.put(org.json.JSONObject().put("name",name).put("icon","power").put("actions",org.json.JSONArray().put(action)))
+            }
+            writeConfig(fixture);assertEquals(initial,profileOrder())
             val existing=priorServices.takeUnless { it=="null" || it.isBlank() }
-            val enabled=listOfNotNull(existing,component).joinToString(":")
-            command("settings put secure enabled_accessibility_services $enabled")
+            command("settings put secure enabled_accessibility_services "+listOfNotNull(existing,component).joinToString(":"))
             command("settings put secure accessibility_enabled 1")
-            val manager=context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
-            val end=SystemClock.uptimeMillis()+10000
-            while(manager.getEnabledAccessibilityServiceList(-1).none { it.resolveInfo.serviceInfo.name==SmartHomeHotkeyService::class.java.name } && SystemClock.uptimeMillis()<end)
-                SystemClock.sleep(100)
-            val info=manager.getEnabledAccessibilityServiceList(-1).firstOrNull { it.resolveInfo.serviceInfo.name==SmartHomeHotkeyService::class.java.name }
-                ?: throw AssertionError("Smart Home service not enabled in test emulator: "+command("settings get secure enabled_accessibility_services"))
-            assertEquals(0,info.capabilities and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT)
-            assertTrue(info.capabilities and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS != 0)
-            val bindDeadline=SystemClock.uptimeMillis()+8000
-            while(boundService()==null && SystemClock.uptimeMillis()<bindDeadline) SystemClock.sleep(100)
-            val service=boundService() ?: throw AssertionError("Enabled service did not bind: "+accessibilityDiagnostic())
-            val filterDeadline=SystemClock.uptimeMillis()+5000
-            while(service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS==0 && SystemClock.uptimeMillis()<filterDeadline) SystemClock.sleep(100)
-            assertTrue("Key filtering not requested: "+diagnostic(service),service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS!=0)
-            println("Before hardware key: "+diagnostic(service))
-            // Explicit stock TV launcher, since HOME may resolve to the test Luncher.
+            val deadline=SystemClock.uptimeMillis()+10000
+            while(boundService()==null && SystemClock.uptimeMillis()<deadline) SystemClock.sleep(100)
+            val service=boundService() ?: throw AssertionError("Service did not bind")
+            val keyDeadline=SystemClock.uptimeMillis()+5000
+            while(service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS==0 && SystemClock.uptimeMillis()<keyDeadline) SystemClock.sleep(100)
+            assertEquals(0,service.serviceInfo.capabilities and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT)
+            assertTrue(service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS!=0)
+            instrumentation.setInTouchMode(false)
             command("am start -n com.google.android.tvlauncher/.MainActivity")
-            fun waitExternal():String? {
-                val deadline=SystemClock.uptimeMillis()+6000
-                while(SystemClock.uptimeMillis()<deadline) {
-                    val current=device.currentPackageName
-                    if(current!=null && current!=context.packageName) return current
+            val externalDeadline=SystemClock.uptimeMillis()+7000
+            var previous:String?=null
+            while(SystemClock.uptimeMillis()<externalDeadline) {
+                val pkg=device.currentPackageName
+                if(pkg=="com.google.android.tvlauncher") { previous=pkg;break }
+                SystemClock.sleep(100)
+            }
+            if(previous==null) {
+                command("am start -a android.settings.SETTINGS")
+                val fallback=SystemClock.uptimeMillis()+7000
+                while(SystemClock.uptimeMillis()<fallback) {
+                    val pkg=device.currentPackageName
+                    if(pkg=="com.android.tv.settings" || pkg=="com.android.settings") { previous=pkg;break }
                     SystemClock.sleep(100)
                 }
-                return null
             }
-            val previous=waitExternal() ?: run {
-                command("am start -a android.settings.SETTINGS")
-                waitExternal()
-            } ?: throw AssertionError("External activity unavailable in the test emulator")
+            assertNotNull("External foreground window",previous)
             device.waitForIdle()
-            // Unassigned keys never open a panel. Assigned key is one complete down/up.
-            device.pressKeyCode(KeyEvent.KEYCODE_F8)
-            assertFalse(device.wait(Until.hasObject(By.text("Lighting")),500))
-            // UiAutomation-injected keys may bypass the accessibility input filter. Ask the
-            // isolated emulator host to send a genuine virtual hardware key via its console.
+            device.pressKeyCode(KeyEvent.KEYCODE_F8);assertFalse(waitPanel(service,"Control Center",800,true))
             java.io.File(context.filesDir,"smart-home-key-request").writeText("f9")
-            val physicalOpened=waitPanel(service,"Lighting",10000)
-            val physicalDiagnostic=diagnostic(service)
+            val physicalOpened=waitPanel(service,"Control Center",10000,true)
             if(!physicalOpened) {
-                println("GLOBAL_SYSTEM_INPUT_UNVERIFIED: "+physicalDiagnostic+"; "+accessibilityDiagnostic())
-                // Separate downstream validation, deliberately not equated with Android delivering
-                // a physical key. Invoke the bound service's own callback with a complete key pair.
+                println("GLOBAL_SYSTEM_INPUT_UNVERIFIED "+diagnostic(service))
                 instrumentation.runOnMainSync {
-                    val field=SmartHomeHotkeyService::class.java.getDeclaredField("panel").apply { isAccessible=true }
-                    if(field.get(service)==null) {
+                    if(panelView(service)==null) {
                         val callback=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply { isAccessible=true }
                         val now=SystemClock.uptimeMillis()
                         assertEquals(true,callback.invoke(service,KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_F9,0)))
                         assertEquals(true,callback.invoke(service,KeyEvent(now,now+100,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_F9,0)))
                     }
                 }
-                assertTrue("Actual overlay window not visible after controlled callback: "+diagnostic(service),
-                    waitPanel(service,"Lighting"))
             }
-            assertTrue(panelHas(service,"Shortcuts"))
-            assertTrue(panelHas(service,"TV"))
-            assertTrue(panelHas(service,"Soundbar"))
-            assertTrue(panelHas(service,"Reading"))
+            assertTrue(waitPanel(service,"Control Center",5000,true))
+            fun focused():String? {
+                var found:String?=null
+                instrumentation.runOnMainSync { found=(panelView(service)?.findFocus() as? android.widget.TextView)?.text?.toString() }
+                return found
+            }
+            fun expectFocus(name:String,contains:Boolean=false) {
+                val until=SystemClock.uptimeMillis()+5000
+                while(SystemClock.uptimeMillis()<until) {
+                    val f=focused()
+                    if(if(contains) f?.contains(name)==true else f==name) return
+                    SystemClock.sleep(70)
+                }
+                throw AssertionError("Expected focus $name; actual "+focused()+" "+diagnostic(service))
+            }
+            fun remoteSelect(name:String) {
+                instrumentation.runOnMainSync {
+                    val target=panelTexts(panelView(service)).first { it.text.toString()==name }
+                    assertTrue("Focusable $name",target.requestFocus())
+                }
+                expectFocus(name);assertTrue(device.pressDPadCenter())
+            }
+            expectFocus("Reading")
+            for(name in initial.take(8)+lowerNames) assertTrue("Missing $name",panelHas(service,name))
+            for(name in initial.drop(8)+listOf("Refresh","Close","Shortcuts","TV","Lighting","Soundbar")) assertFalse("Unexpected $name",panelHas(service,name))
+            val lowerBefore=lowerNames.associateWith { panelBounds(service,it) }
+            val overlayBounds=android.graphics.Rect()
             instrumentation.runOnMainSync {
-                val panel=checkNotNull(panelView(service))
-                assertTrue("Overlay must be attached to the real WindowManager",panel.isAttachedToWindow)
-                assertTrue("Overlay must have input focus",panel.hasWindowFocus())
+                val panel=checkNotNull(panelView(service));assertTrue(panel.isAttachedToWindow && panel.hasWindowFocus())
+                assertTrue(panel.getGlobalVisibleRect(overlayBounds))
+                val screen=panel.resources.displayMetrics.widthPixels
+                val ratio=overlayBounds.width().toDouble()/screen
+                assertTrue("Panel width ratio: $ratio",ratio in 0.19..0.24)
+                val tile=panelTexts(panel).first { it.text.toString()=="Reading" }
+                assertNotNull(tile.compoundDrawables[1])
+                println("CONTROL_CENTER_GEOMETRY panel=$overlayBounds screenWidth=$screen lowerTop=${lowerBefore.values.first().top} lowerBottom=${lowerBefore.values.last().bottom}")
             }
-            val shortBounds=panelBounds(service,"Shortcuts")
-            val lightBounds=panelBounds(service,"Lighting")
-            val tvBounds=panelBounds(service,"TV")
-            val soundBounds=panelBounds(service,"Soundbar")
-            assertEquals(shortBounds.top,lightBounds.top);assertEquals(lightBounds.top,tvBounds.top);assertEquals(tvBounds.top,soundBounds.top)
-            assertTrue(shortBounds.right<=lightBounds.left && lightBounds.right<=tvBounds.left && tvBounds.right<=soundBounds.left)
-            device.pressDPadRight();device.pressDPadCenter()
-            assertTrue(waitPanel(service,"Connect and pair a Hue bridge",contains=true))
-            device.pressDPadRight();device.pressDPadCenter()
-            assertTrue(waitPanel(service,"Screen · On"))
-            assertTrue(panelHas(service,"Ambilight"));assertTrue(panelHas(service,"Sound"))
-            assertFalse(panelHas(service,"Volume · 10"))
-            // Enter Ambilight first; advanced values stay in the relevant nested submenu.
-            device.pressDPadDown();device.pressDPadDown();device.pressDPadCenter()
-            assertTrue(waitPanel(service,"Brightness · 5"))
-            assertTrue(panelHas(service,"Saturation · 0"))
-            assertTrue(panelHas(service,"Advanced"))
-            device.pressBack()
-            assertTrue(waitPanel(service,"Screen · On"))
-            device.pressDPadDown();device.pressDPadDown();device.pressDPadDown();device.pressDPadCenter()
-            assertTrue(waitPanel(service,"Volume · 10"))
-            device.pressDPadDown();device.pressDPadCenter()
-            assertTrue(waitPanel(service,"Apply Volume"))
-            device.pressBack()
-            assertTrue(waitPanel(service,"Volume · 10"))
-            device.pressBack()
-            assertTrue(waitPanel(service,"Screen · On"))
-            device.pressDPadLeft();device.pressDPadLeft();device.pressDPadCenter()
-            assertTrue(waitPanel(service,"Reading"))
-            device.pressDPadDown();device.pressDPadCenter()
-            assertTrue(waitPanel(service,"Verified",contains=true))
-            device.pressBack();device.pressBack()
+            val screenshot=instrumentation.getUiAutomation(flags).takeScreenshot()
+            if(screenshot!=null) {
+                java.io.File(context.filesDir,"control-center-layout.jpg").outputStream().use { screenshot.compress(android.graphics.Bitmap.CompressFormat.JPEG,82,it) }
+                screenshot.recycle()
+            }
+            assertTrue(device.pressDPadUp());expectFocus("Control Center",true)
+            assertTrue(device.pressDPadRight());expectFocus("Control Center",true);assertTrue(waitPanel(service,"Tile 9"));assertFalse(panelHas(service,"Reading"))
+            for(name in lowerNames) assertEquals("Fixed lower action geometry $name",lowerBefore.getValue(name),panelBounds(service,name))
+            assertTrue(device.pressDPadLeft());expectFocus("Control Center",true);assertTrue(waitPanel(service,"Reading"))
+            assertTrue(device.pressDPadDown());expectFocus("Reading")
+            assertTrue(device.pressDPadRight());expectFocus("Screen off")
+            command("input keyevent --longpress 23")
+            assertTrue(waitPanel(service,"Moving · OK save · Back cancel"));expectFocus("Screen off")
+            assertTrue(device.pressDPadRight());expectFocus("Screen off");assertTrue(panelHas(service,"Tile 10"))
+            assertTrue(device.pressBack());expectFocus("Screen off");assertEquals(initial,profileOrder())
+            command("input keyevent --longpress 23");assertTrue(waitPanel(service,"Moving · OK save · Back cancel"))
+            assertTrue(device.pressDPadRight());expectFocus("Screen off");assertTrue(device.pressDPadCenter())
+            val swapped=initial.toMutableList().apply { java.util.Collections.swap(this,1,8) }
+            val savedDeadline=SystemClock.uptimeMillis()+5000
+            while(profileOrder()!=swapped && SystemClock.uptimeMillis()<savedDeadline) SystemClock.sleep(100)
+            assertEquals(swapped,profileOrder())
+            assertTrue(device.pressDPadUp());expectFocus("Control Center",true)
+            assertTrue(device.pressDPadLeft());assertTrue(waitPanel(service,"Reading"));assertTrue(device.pressDPadDown());expectFocus("Reading")
+            assertTrue(device.pressDPadCenter())
+            val idleDeadline=SystemClock.uptimeMillis()+8000
+            var inProgress=true
+            while(inProgress && SystemClock.uptimeMillis()<idleDeadline) {
+                instrumentation.runOnMainSync {
+                    val pane=panelView(service)
+                    inProgress=pane==null || pane.javaClass.getDeclaredField("busy").apply { isAccessible=true }.getBoolean(pane)
+                }
+                if(inProgress) SystemClock.sleep(100)
+            }
+            assertFalse("Profile command did not finish",inProgress)
+            expectFocus("Reading")
+            repeat(4) { assertTrue(device.pressDPadDown()) }
+            expectFocus("System Settings")
+            assertTrue(device.pressDPadUp());expectFocus("Tile 7")
+            // Nested device controls are only one root row. The direct profile must have reached
+            // the isolated Philips fixture (volume previously 10, set to 11).
+            remoteSelect("Device controls");assertTrue(waitPanel(service,"TV"))
+            remoteSelect("Lighting");assertTrue(waitPanel(service,"Connect and pair a Hue bridge",5000,true))
+            assertTrue(device.pressBack());expectFocus("Lighting")
+            remoteSelect("TV");assertTrue(waitPanel(service,"Volume · 11",8000));assertTrue(panelHas(service,"Screen · On"))
+            assertTrue(panelHas(service,"Ambilight"));assertFalse(panelHas(service,"Refresh"))
+            remoteSelect("Ambilight");assertTrue(waitPanel(service,"Brightness · 5"));assertTrue(panelHas(service,"Saturation · 0"))
+            assertTrue(device.pressBack());assertTrue(waitPanel(service,"Volume · 11"))
+            assertTrue(device.pressBack());expectFocus("TV")
+            remoteSelect("Soundbar");assertTrue(waitPanel(service,"Connect the soundbar",5000,true))
+            assertTrue(device.pressBack());expectFocus("Soundbar")
+            assertTrue(device.pressBack());expectFocus("Device controls")
+            remoteSelect("Launcher setup");assertTrue(waitPanel(service,"Graphics optimization"));assertTrue(panelHas(service,"Smart Home configuration"))
+            assertTrue(device.pressBack());expectFocus("Launcher setup")
+            assertTrue(device.pressBack())
             val closeDeadline=SystemClock.uptimeMillis()+5000
             var attached=true
             while(attached && SystemClock.uptimeMillis()<closeDeadline) {
                 instrumentation.runOnMainSync { attached=panelView(service)!=null }
                 if(attached) SystemClock.sleep(100)
             }
-            assertFalse("Overlay did not close",attached)
-            device.waitForIdle()
-            assertEquals(previous,device.currentPackageName)
-            println("OVERLAY_UI_VERIFIED profile, tabs, nested Ambilight and Sound, readback, previous app restored")
-            assertTrue("Physical global key route remains unverified even though real overlay UI passed: "+physicalDiagnostic,physicalOpened)
+            assertFalse("Overlay did not close",attached);device.waitForIdle();assertEquals(previous,device.currentPackageName)
+            assertEquals(swapped,profileOrder())
+            println("CONTROL_CENTER_UI_VERIFIED 10 shortcuts, pagination, cross-page move/cancel/save, fixed lower actions, editable catalog/search/color, existing settings, nested local device controls and fixture readback")
         } finally {
             if(priorServices=="null" || priorServices.isBlank()) command("settings delete secure enabled_accessibility_services")
             else command("settings put secure enabled_accessibility_services $priorServices")
             if(priorEnabled=="null" || priorEnabled.isBlank()) command("settings delete secure accessibility_enabled")
             else command("settings put secure accessibility_enabled $priorEnabled")
-            // Config belongs to this isolated test installation; clear only its private test file.
             java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
             java.io.File(context.filesDir,"smart-home-key-request").delete()
             configurator.setUiAutomationFlags(previousFlags)

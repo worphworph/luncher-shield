@@ -14,6 +14,11 @@ import android.widget.Button
 import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ListView
+import android.text.TextWatcher
+import android.text.Editable
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -34,6 +39,9 @@ class SmartHomeSettingsActivity:Activity() {
     private var draftIndex:Int?=null
     private var draftName=""
     private var draftIcon=ProfileIcon.STAR
+    private var draftMaterialIcon=""
+    private var draftIconColor:Int?=null
+    private var configuringCenter=false
     private var draftFirstActionSelected=false
     private val draftActions=mutableListOf<HomeAction>()
     override fun onCreate(state:Bundle?) {
@@ -42,10 +50,10 @@ class SmartHomeSettingsActivity:Activity() {
         showMain()
         if(android.os.Build.VERSION.SDK_INT>=33) onBackInvokedDispatcher.registerOnBackInvokedCallback(
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
-            if(editing) showMain() else finish()
+            if(editing || configuringCenter) showMain() else finish()
         }
     }
-    override fun onResume() { super.onResume(); if(::store.isInitialized && !editing && !working) showMain() }
+    override fun onResume() { super.onResume(); if(::store.isInitialized && !editing && !working && !configuringCenter) showMain() }
     override fun onPause() { stopCapture();super.onPause() }
     override fun onDestroy() { stopCapture();discovery.cancel();executor.shutdownNow();super.onDestroy() }
     private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
@@ -70,7 +78,7 @@ class SmartHomeSettingsActivity:Activity() {
         }
     }
     private fun showMain() {
-        editing=false; screen("Smart Home")
+        editing=false;configuringCenter=false; screen("Smart Home")
         val cfg=store.read()
         button(if(cfg.enabled) "Smart Home: On" else "Smart Home: Off") {
             save { it.copy(enabled=!it.enabled) };showMain()
@@ -104,8 +112,10 @@ class SmartHomeSettingsActivity:Activity() {
             save { it.copy(soundbarIp="",soundbarPin="") };showMain()
         }
         label("Local IP Control must be enabled on the soundbar. No cloud account or credentials are used.")
+        button("Control Center appearance") { centerAppearance() }
+        button("Control Center quick actions") { quickActions() }
         label("Custom shortcuts and profiles")
-        for((index,p) in cfg.profiles.withIndex()) showIcon(button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) },p.icon)
+        for((index,p) in cfg.profiles.withIndex()) showIcon(button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) },p.icon,p.materialIcon,p.iconColor)
         button("New shortcut / profile") { editProfile(null,HomeProfile("",emptyList())) }
     }
     private fun stopCapture() { capture=false;keyDown=0;SmartHomeHotkeyService.configuring=false }
@@ -202,7 +212,7 @@ class SmartHomeSettingsActivity:Activity() {
     }
     private fun toast(text:String)=Toast.makeText(this,text,Toast.LENGTH_LONG).show()
     private fun editProfile(index:Int?,profile:HomeProfile) {
-        draftIndex=index;draftName=profile.name;draftIcon=profile.icon;draftFirstActionSelected=profile.actions.isNotEmpty();draftActions.clear();draftActions.addAll(profile.actions);editing=true;profileScreen()
+        draftIndex=index;draftName=profile.name;draftIcon=profile.icon;draftMaterialIcon=profile.materialIcon;draftIconColor=profile.iconColor;draftFirstActionSelected=profile.actions.isNotEmpty();draftActions.clear();draftActions.addAll(profile.actions);editing=true;profileScreen()
     }
     private fun profileScreen(focusIcon:Boolean=false) {
         screen("Custom shortcut / profile")
@@ -211,8 +221,9 @@ class SmartHomeSettingsActivity:Activity() {
             AlertDialog.Builder(this).setTitle("Profile name").setView(edit).setPositiveButton("OK") { _,_-> draftName=edit.text.toString().trim().take(80);profileScreen() }
                 .setNegativeButton("Cancel",null).show()
         }
-        val iconButton=button("Icon: "+draftIcon.title) { chooseProfileIcon() }
-        showIcon(iconButton,draftIcon)
+        val iconButton=button("Icon: "+draftMaterialIcon.ifBlank { draftIcon.title }.replace('_',' ')) { chooseProfileIcon() }
+        showIcon(iconButton,draftIcon,draftMaterialIcon,draftIconColor)
+        button("Icon color") { chooseColor("Icon color",draftIconColor ?: profileColor(draftIcon),true) { color -> draftIconColor=color;profileScreen(true) } }
         if(focusIcon) iconButton.post { iconButton.requestFocus() }
         for((i,a) in draftActions.withIndex()) button("${i+1}. ${a.pretty()}") {
             choices("Action",listOf("Remove","Move up","Move down")) { choice ->
@@ -229,7 +240,7 @@ class SmartHomeSettingsActivity:Activity() {
         label("Screen Off is always executed last and skipped if an earlier command fails. A single-action profile is a shortcut.")
         button("Save profile") {
             if(draftName.isBlank() || draftActions.isEmpty()) { toast("Enter a name and at least one action.");return@button }
-            val p=HomeProfile(draftName,draftActions.toList(),draftIcon)
+            val p=HomeProfile(draftName,draftActions.toList(),draftIcon,draftMaterialIcon,draftIconColor)
             save { c -> val all=c.profiles.toMutableList();val i=draftIndex;if(i!=null && i in all.indices) all[i]=p else if(all.size<100) all.add(p);c.copy(profiles=all) }
             showMain()
         }
@@ -240,31 +251,121 @@ class SmartHomeSettingsActivity:Activity() {
         }
         button("Cancel") { showMain() }
     }
-    private fun showIcon(view:TextView,icon:ProfileIcon) {
-        val graphic=getDrawable(icon.drawable)?.mutate()?.apply {
-            setBounds(0,0,dp(24),dp(24));setTintList(view.textColors)
+    private fun showIcon(view:TextView,icon:ProfileIcon,material:String="",color:Int?=null) {
+        val custom=MaterialIconCatalog.drawable(this,material,color ?: profileColor(icon))
+        val graphic=(custom ?: getDrawable(icon.drawable)?.mutate())?.apply {
+            setBounds(0,0,dp(24),dp(24))
+            if(custom==null) { setTint(color ?: profileColor(icon)) }
         }
-        view.setCompoundDrawablesRelative(graphic,null,null,null)
-        view.compoundDrawablePadding=dp(12)
+        view.setCompoundDrawablesRelative(graphic,null,null,null);view.compoundDrawablePadding=dp(12)
     }
     private fun chooseProfileIcon() {
-        val icons=ProfileIcon.entries.toList()
-        val adapter=object:ArrayAdapter<ProfileIcon>(this,android.R.layout.simple_list_item_1,icons) {
+        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8)) }
+        val input=EditText(this).apply { hint="Search Material icons";setSingleLine(true);id=View.generateViewId() }
+        val list=ListView(this).apply { id=View.generateViewId();isFocusable=true;dividerHeight=0 }
+        input.nextFocusDownId=list.id;list.nextFocusUpId=input.id
+        data class Item(val title:String,val icon:ProfileIcon,val material:String)
+        var rows=emptyList<Item>()
+        val adapter=object:ArrayAdapter<Item>(this,android.R.layout.simple_list_item_1,mutableListOf<Item>()) {
             override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
                 val row=super.getView(position,convertView,parent) as TextView
-                val icon=icons[position]
-                row.text=icon.title+(if(icon==draftIcon) " · Selected" else "")
-                showIcon(row,icon)
+                val item=getItem(position)!!
+                row.text=item.title;showIcon(row,item.icon,item.material,draftIconColor)
                 return row
             }
         }
-        val dialog=AlertDialog.Builder(this).setTitle("Profile icon").setAdapter(adapter) { _,index ->
-            draftIcon=icons[index];profileScreen(true)
-        }.setNegativeButton("Cancel",null).create()
+        list.adapter=adapter
+        fun filter(q:String) {
+            val term=q.trim().lowercase(java.util.Locale.ROOT)
+            val old=ProfileIcon.entries.filter { term.isBlank() || it.title.lowercase(java.util.Locale.ROOT).contains(term) }
+                .map { Item(it.title,it,"") }
+            rows=old+MaterialIconCatalog.search(this,q).map { Item(it.title,ProfileIcon.STAR,it.name) }
+            adapter.clear();adapter.addAll(rows);adapter.notifyDataSetChanged()
+        }
+        panel.addView(input,LinearLayout.LayoutParams(-1,-2));panel.addView(list,LinearLayout.LayoutParams(-1,dp(320)))
+        filter("")
+        input.addTextChangedListener(object:TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int)=Unit
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int) { filter(s?.toString().orEmpty()) }
+            override fun afterTextChanged(s:Editable?)=Unit
+        })
+        val dialog=AlertDialog.Builder(this).setTitle("Profile icon").setView(panel).setNegativeButton("Cancel",null).create()
+        list.setOnItemClickListener { _,_,index,_ ->
+            rows.getOrNull(index)?.let { item -> draftIcon=item.icon;draftMaterialIcon=item.material;dialog.dismiss();profileScreen(true) }
+        }
         dialog.setOnShowListener {
-            dialog.listView.setSelection(icons.indexOf(draftIcon));dialog.listView.requestFocus()
+            dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+            val i=rows.indexOfFirst { it.icon==draftIcon && it.material==draftMaterialIcon }
+            list.setSelection(i.coerceAtLeast(0));list.requestFocus()
         }
         dialog.show()
+    }
+    private fun chooseColor(title:String,current:Int,allowDefault:Boolean=false,chosen:(Int?)->Unit) {
+        val colors=listOf("Graphite" to 0xff18212b.toInt(),"Slate" to 0xff242b36.toInt(),"Ice" to 0xffb1e6e4.toInt(),
+            "Silver" to 0xffd3dce5.toInt(),"Amber" to 0xffffd47b.toInt(),"Lilac" to 0xffc8bdec.toInt(),
+            "Blue" to 0xffa9b9f0.toInt(),"Mint" to 0xffa9d7ce.toInt(),"Coral" to 0xffd1aba8.toInt(),"White" to 0xffffffff.toInt())
+        val names=colors.map { it.first }+listOf("Custom hex")+(if(allowDefault) listOf("Default") else emptyList())
+        val adapter=object:ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,names) {
+            override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
+                val row=super.getView(position,convertView,parent) as TextView
+                row.text=names[position]
+                val swatch=colors.getOrNull(position)?.second?.let { c ->
+                    GradientDrawable().apply { setColor(c);cornerRadius=dp(6).toFloat();setBounds(0,0,dp(24),dp(24)) }
+                }
+                row.setCompoundDrawablesRelative(swatch,null,null,null);row.compoundDrawablePadding=dp(12)
+                return row
+            }
+        }
+        AlertDialog.Builder(this).setTitle(title).setAdapter(adapter) { _,i ->
+            if(i<colors.size) chosen(colors[i].second)
+            else if(i==colors.size) {
+                val input=EditText(this).apply { setSingleLine(true);setText(String.format("#%06X",current and 0xffffff)) }
+                val dlg=AlertDialog.Builder(this).setTitle("Enter #RRGGBB").setView(input).setPositiveButton("OK",null).setNegativeButton("Cancel",null).create()
+                dlg.setOnShowListener { dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                    val value=input.text.toString().trim()
+                    if(!value.matches(Regex("#[0-9a-fA-F]{6}"))) input.error="Use #RRGGBB"
+                    else { dlg.dismiss();chosen(Color.parseColor(value)) }
+                } };dlg.show()
+            } else if(allowDefault) chosen(null)
+        }.setNegativeButton("Cancel",null).show()
+    }
+    private fun centerAppearance() {
+        configuringCenter=true;screen("Control Center appearance")
+        val a=store.read().appearance
+        button("Corner radius · ${a.radius} dp") { number("Corner radius",0,24,a.radius) { v -> save { it.copy(appearance=it.appearance.copy(radius=v)) };centerAppearance() } }
+        button("Panel opacity · ${a.opacity}%") { number("Panel opacity",40,100,a.opacity) { v -> save { it.copy(appearance=it.appearance.copy(opacity=v)) };centerAppearance() } }
+        button("Panel color") { chooseColor("Panel color",a.panel) { v -> if(v!=null) save { it.copy(appearance=it.appearance.copy(panel=v)) };centerAppearance() } }
+        button("Tile / row color") { chooseColor("Tile / row color",a.surface) { v -> if(v!=null) save { it.copy(appearance=it.appearance.copy(surface=v)) };centerAppearance() } }
+        button("Focus color") { chooseColor("Focus color",a.accent) { v -> if(v!=null) save { it.copy(appearance=it.appearance.copy(accent=v)) };centerAppearance() } }
+        button("Reset appearance") { save { it.copy(appearance=ControlCenterAppearance()) };centerAppearance() }
+        button("Back") { showMain() }
+    }
+    private fun quickActions() {
+        configuringCenter=true;screen("Control Center quick actions")
+        val actions=store.read().quickActions
+        fun available()=QuickAction.entries.filter { it !in actions && it.availableOn(android.os.Build.MANUFACTURER) }
+        fun edit(next:List<QuickAction>) {
+            save { c -> if(c.quickActions==actions) c.copy(quickActions=next.distinct()) else c }
+            quickActions()
+        }
+        for((i,a) in actions.withIndex()) button(a.title) {
+            val options=mutableListOf<String>()
+            if(i>0) options.add("Move up")
+            if(i<actions.lastIndex) options.add("Move down")
+            if(available().isNotEmpty()) options.add("Replace")
+            options.add("Hide")
+            choices(a.title,options) { n -> when(options[n]) {
+                "Move up"->edit(actions.toMutableList().apply { add(i-1,removeAt(i)) })
+                "Move down"->edit(actions.toMutableList().apply { add(i+1,removeAt(i)) })
+                "Hide"->edit(actions.filterNot { it==a })
+                "Replace"->{ val candidates=available();choices("Replace with",candidates.map { it.title }) { j -> edit(actions.toMutableList().apply { this[i]=candidates[j] }) } }
+                else->Unit
+            } }
+        }
+        val available=available()
+        if(available.isNotEmpty()) button("Add quick action") { choices("Add quick action",available.map { it.title }) { edit(actions+available[it]) } }
+        button("Reset quick actions") { edit(QuickAction.defaults) }
+        button("Back") { showMain() }
     }
     private fun choices(title:String,labels:List<String>,choose:(Int)->Unit) {
         if(labels.isEmpty()) { toast("No supported options reported.");return }
@@ -365,5 +466,5 @@ class SmartHomeSettingsActivity:Activity() {
         })
     }
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onBackPressed() { if(editing) showMain() else super.onBackPressed() }
+    override fun onBackPressed() { if(editing || configuringCenter) showMain() else super.onBackPressed() }
 }

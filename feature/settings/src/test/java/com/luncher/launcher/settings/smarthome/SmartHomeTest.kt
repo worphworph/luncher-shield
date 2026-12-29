@@ -33,9 +33,9 @@ class SmartHomeTest {
         assertEquals(77,roundtrip.profiles.single().actions.single().value)
     }
     @Test fun compactPanelWidthPaletteAndSevenTileGridAreDeterministic() {
-        assertEquals(512,smartHomePanelWidthPx(1920,2f)) // readable min; 26.7% of 1080p HD TV
-        assertEquals(480,smartHomePanelWidthPx(1920,1.5f))
-        assertEquals(840,smartHomePanelWidthPx(3840,2f))
+        assertEquals(387,smartHomePanelWidthPx(1920,2f)) // ~20.2% of 1080p TV
+        assertEquals(387,smartHomePanelWidthPx(1920,1.5f))
+        assertEquals(775,smartHomePanelWidthPx(3840,2f))
         assertEquals(180,smartHomePanelWidthPx(180,1f)) // never clip beyond actual screen
         assertEquals(0xffff7043.toInt(),com.luncher.domain.appearance.colorRoles(com.luncher.domain.appearance.ThemeAppearance()).homeAccent)
         val left=KeyEvent.KEYCODE_DPAD_LEFT;val right=KeyEvent.KEYCODE_DPAD_RIGHT
@@ -54,6 +54,33 @@ class SmartHomeTest {
         assertEquals("Profile 5",draft.last().name)
         assertEquals(profiles,config.copy(profiles=profiles).profiles) // cancel does not change original
         assertEquals(draft,SmartHomeConfig.decode(config.copy(profiles=draft).encode()).profiles)
+    }
+    @Test fun combinedPanelPagingAndConfigMigrationRetainActionsAndOldIcons() {
+        assertEquals(1,shortcutPageCount(7))
+        assertEquals(1,shortcutPageCount(8))
+        assertEquals(2,shortcutPageCount(9))
+        assertEquals(2,shortcutPageCount(16))
+        assertEquals(3,shortcutPageCount(17))
+        val right=KeyEvent.KEYCODE_DPAD_RIGHT;val left=KeyEvent.KEYCODE_DPAD_LEFT
+        assertEquals(8,pagedMoveNeighbor(1,10,right))
+        assertEquals(9,pagedMoveNeighbor(7,10,right))
+        assertEquals(1,pagedMoveNeighbor(8,10,left))
+        assertNull(pagedMoveNeighbor(7,8,right))
+        val action=HomeAction(ActionKind.TV_VOLUME,value=12)
+        val old=JSONObject().put("profiles",org.json.JSONArray().put(JSONObject()
+            .put("name","Reading").put("icon","power").put("actions",org.json.JSONArray().put(action.encode()))))
+        val migrated=SmartHomeConfig.decode(old)
+        assertEquals(QuickAction.defaults,migrated.quickActions)
+        assertEquals(ControlCenterAppearance(),migrated.appearance)
+        assertEquals(HomeProfile("Reading",listOf(action),ProfileIcon.POWER),migrated.profiles.single())
+        val profile=migrated.profiles.single().copy(materialIcon="nightlight",iconColor=0xffffd47b.toInt())
+        val custom=migrated.copy(profiles=listOf(profile),quickActions=listOf(QuickAction.LAYOUTS,QuickAction.APPEARANCE),
+            appearance=ControlCenterAppearance(radius=9,opacity=75,accent=0xff66c0ba.toInt()))
+        assertEquals(custom,SmartHomeConfig.decode(custom.encode()))
+        assertEquals(listOf(QuickAction.APPEARANCE),QuickAction.decode(org.json.JSONArray(listOf("APPEARANCE","APPEARANCE","UNKNOWN"))))
+        assertTrue(QuickAction.decode(org.json.JSONArray()).isEmpty())
+        assertFalse(QuickAction.RESTART_SHIELD.availableOn("Google"))
+        assertTrue(QuickAction.RESTART_SHIELD.availableOn("NVIDIA"))
     }
     @Test fun unnamedShortcutGetsNativeFirstActionNameAndNeverOverwritesUserText() {
         val scene=HomeAction(ActionKind.HUE_SCENE,"groups/1",detail="bright",name="Bright")

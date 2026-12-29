@@ -1,0 +1,4 @@
+Google Material Icons Outlined (Apache License 2.0)
+Source: https://github.com/google/material-design-icons/tree/c1eb6286e18cd49bec9f243e5d38a6712fcdbb0b/font
+Original font and codepoint index, unmodified. Font SHA-256: 9fc386dbdaaa0b8aadda48c7ca531b868b75d8f5fbb55e02cdf00dc3705582bd
+License: material-icons-LICENSE.txt

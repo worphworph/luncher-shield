@@ -13,13 +13,13 @@ import android.view.accessibility.AccessibilityEvent
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 
-/** A quarter of a TV screen where possible, with room for four remote-focusable icons. */
+/** Combined panel uses one fifth of the TV screen; keep a usable minimum on smaller screens. */
 internal fun smartHomePanelWidthPx(screenWidth:Int,density:Float):Int {
     val available=screenWidth.coerceAtLeast(1)
     val scale=density.coerceAtLeast(.1f)
-    val min=(256*scale).toInt().coerceAtLeast(1)
+    val min=(180*scale).toInt().coerceAtLeast(1)
     val max=(420*scale).toInt().coerceAtLeast(min)
-    return (available*.25f).toInt().coerceIn(min,max).coerceAtMost(available)
+    return (available*.202f).toInt().coerceIn(min,max).coerceAtMost(available)
 }
 
 /** No window-content access, accessibility event capture, text capture, polling or background commands. */
@@ -85,6 +85,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         if(panel!=null || !config.enabled) return
         val metrics=resources.displayMetrics
         val width=smartHomePanelWidthPx(metrics.widthPixels,metrics.density)
+        val margin=(7*minOf(metrics.density,width/387f)).toInt().coerceAtLeast(1)
         var view:SmartHomePanel?=null
         try {
             val created=SmartHomePanel(this,store,::closePanel) { off ->
@@ -92,10 +93,10 @@ class SmartHomeHotkeyService:AccessibilityService() {
                 else ownScreenOff=false
             }
             view=created
-            val lp=WindowManager.LayoutParams(width,WindowManager.LayoutParams.MATCH_PARENT,
+            val lp=WindowManager.LayoutParams(width,(metrics.heightPixels-2*margin).coerceAtLeast(1),
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT).apply { gravity=Gravity.END or Gravity.TOP; title="Luncher Smart Home" }
+                PixelFormat.TRANSLUCENT).apply { gravity=Gravity.END or Gravity.TOP; x=margin; y=margin; title="Luncher Control Center" }
             windowManager.addView(created,lp)
             panel=created
             lastOverlayFailure=null

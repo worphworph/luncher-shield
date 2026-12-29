@@ -60,28 +60,74 @@ internal enum class ProfileIcon(val key:String,val title:String,val drawable:Int
     SETTINGS("settings","Settings",com.luncher.launcher.settings.R.drawable.smart_home_tune);
     companion object { fun from(key:String)=entries.firstOrNull { it.key==key } ?: STAR }
 }
-internal data class HomeProfile(val name:String,val actions:List<HomeAction>,val icon:ProfileIcon=ProfileIcon.STAR) {
-    fun encode()=obj("name" to name,"actions" to JSONArray(actions.map { it.encode() }),"icon" to icon.key)
+internal fun profileColor(icon:ProfileIcon)=when(icon) {
+    ProfileIcon.POWER,ProfileIcon.TV->0xffb1c8d9.toInt()
+    ProfileIcon.BRIGHTNESS->0xffffd47b.toInt()
+    ProfileIcon.LIGHT,ProfileIcon.TIMER->0xffc8bdec.toInt()
+    ProfileIcon.SCENE,ProfileIcon.COLOR->0xffb5a7de.toInt()
+    ProfileIcon.SURROUND,ProfileIcon.SPEAKER,ProfileIcon.INPUT->0xff99ddd6.toInt()
+    else->0xffb1d7de.toInt()
+}
+
+internal data class HomeProfile(
+    val name:String,val actions:List<HomeAction>,val icon:ProfileIcon=ProfileIcon.STAR,
+    val materialIcon:String="",val iconColor:Int?=null
+) {
+    fun encode()=obj("name" to name,"actions" to JSONArray(actions.map { it.encode() }),"icon" to icon.key,"materialIcon" to materialIcon,"iconColor" to (iconColor ?: JSONObject.NULL))
     companion object {
         fun decode(j:JSONObject)=HomeProfile(j.getString("name").take(80),j.getJSONArray("actions").let { a ->
             (0 until minOf(a.length(),20)).mapNotNull { HomeAction.decode(a.getJSONObject(it)) }
-        },ProfileIcon.from(j.optString("icon")))
+        },ProfileIcon.from(j.optString("icon")),j.optString("materialIcon").takeIf { it.matches(Regex("[a-z0-9_]{1,100}")) } ?: "",
+            if(j.has("iconColor") && !j.isNull("iconColor")) j.optInt("iconColor") or 0xff000000.toInt() else null)
+    }
+}
+internal enum class QuickAction(val title:String) {
+    SYSTEM_SETTINGS("System Settings"), DEVICE_STATUS("Device Status"), RESTART_SHIELD("Restart Shield"),
+    FIND_REMOTE("Find My Remote"), DEVICE_CONTROLS("Device controls"), APPEARANCE("Appearance"), LAUNCHER_SETUP("Launcher setup"),
+    HIDE_APPS("Hide apps"), FOLDERS("Create folder tile"), LAYOUTS("Layouts"), GRAPHICS("Graphics optimization"),
+    SMART_HOME("Smart Home configuration");
+    fun availableOn(manufacturer:String)=when(this) {
+        RESTART_SHIELD,FIND_REMOTE->manufacturer.equals("NVIDIA",true)
+        else->true
+    }
+    companion object {
+        val defaults=listOf(SYSTEM_SETTINGS,DEVICE_STATUS,RESTART_SHIELD,FIND_REMOTE,DEVICE_CONTROLS,APPEARANCE,LAUNCHER_SETUP)
+        fun decode(a:JSONArray?)=if(a==null) defaults else (0 until minOf(a.length(),entries.size)).mapNotNull { i ->
+            entries.firstOrNull { it.name==a.optString(i) }
+        }.distinct()
+    }
+}
+internal data class ControlCenterAppearance(
+    val radius:Int=6,val opacity:Int=87,
+    val panel:Int=0xff18212b.toInt(),val surface:Int=0xff242b36.toInt(),
+    val accent:Int=0xffb1e6e4.toInt()
+) {
+    fun encode()=obj("radius" to radius,"opacity" to opacity,"panel" to panel,"surface" to surface,"accent" to accent)
+    companion object {
+        fun decode(j:JSONObject?)=ControlCenterAppearance(
+            j?.optInt("radius",6)?.coerceIn(0,24) ?: 6,j?.optInt("opacity",87)?.coerceIn(40,100) ?: 87,
+            (j?.optInt("panel",0xff18212b.toInt()) ?: 0xff18212b.toInt()) or 0xff000000.toInt(),
+            (j?.optInt("surface",0xff242b36.toInt()) ?: 0xff242b36.toInt()) or 0xff000000.toInt(),
+            (j?.optInt("accent",0xffb1e6e4.toInt()) ?: 0xffb1e6e4.toInt()) or 0xff000000.toInt()
+        )
     }
 }
 internal data class SmartHomeConfig(
     val enabled:Boolean=false,val key:Int=0,val hueIp:String="",val huePin:String="",val hueToken:String="",
-    val tvIp:String="",val soundbarIp:String="",val soundbarPin:String="",val profiles:List<HomeProfile> = emptyList()
+    val tvIp:String="",val soundbarIp:String="",val soundbarPin:String="",val profiles:List<HomeProfile> = emptyList(),
+    val quickActions:List<QuickAction> = QuickAction.defaults,val appearance:ControlCenterAppearance=ControlCenterAppearance()
 ) {
     fun hueEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(hueIp) && huePin.matches(Regex("[0-9a-f]{64}")) && hueToken.matches(Regex("[A-Za-z0-9_-]{8,80}"))) LocalEndpoint(hueIp,443,huePin) else null
     fun tvEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(tvIp)) LocalEndpoint(tvIp,1925) else null
     fun soundbarEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(soundbarIp) && soundbarPin.matches(Regex("[0-9a-f]{64}"))) LocalEndpoint(soundbarIp,1516,soundbarPin) else null
     fun encode()=obj("enabled" to enabled,"key" to key,"hueIp" to hueIp,"huePin" to huePin,"hueToken" to hueToken,
-        "tvIp" to tvIp,"soundbarIp" to soundbarIp,"soundbarPin" to soundbarPin,"profiles" to JSONArray(profiles.map { it.encode() }))
+        "tvIp" to tvIp,"soundbarIp" to soundbarIp,"soundbarPin" to soundbarPin,"profiles" to JSONArray(profiles.map { it.encode() }),
+        "quickActions" to JSONArray(quickActions.map { it.name }),"appearance" to appearance.encode())
     companion object {
         fun decode(j:JSONObject)=SmartHomeConfig(j.optBoolean("enabled"),j.optInt("key"),j.optString("hueIp"),j.optString("huePin"),
             j.optString("hueToken"),j.optString("tvIp"),j.optString("soundbarIp"),j.optString("soundbarPin"),j.optJSONArray("profiles")?.let { a ->
                 (0 until minOf(a.length(),100)).mapNotNull { runCatching { HomeProfile.decode(a.getJSONObject(it)) }.getOrNull() }
-            } ?: emptyList())
+            } ?: emptyList(),QuickAction.decode(j.optJSONArray("quickActions")),ControlCenterAppearance.decode(j.optJSONObject("appearance")))
     }
 }
 

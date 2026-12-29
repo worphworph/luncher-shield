@@ -66,6 +66,34 @@ class SettingsActivity : Activity() {
         rdFooter = graph.realDebrid?.let { RealDebridFooter(this, it) }
         styleMenu(theme.roles)
         entries.getChildAt(0)?.requestFocus()
+        consumeControlCenterRoute(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeControlCenterRoute(intent)
+    }
+
+    // SettingsActivity is not exported; the combined overlay can reuse only these existing
+    // actions. Ordinary settings launches have no extra and remain completely unchanged.
+    private fun consumeControlCenterRoute(intent:Intent) {
+        val route=intent.getStringExtra(CONTROL_CENTER_ENTRY) ?: return
+        intent.removeExtra(CONTROL_CENTER_ENTRY)
+        val entry=when(route) {
+            "RESTART_SHIELD"->SettingsEntry.RestartShield
+            "FIND_REMOTE"->SettingsEntry.FindRemote
+            "FOLDERS"->SettingsEntry.Folders
+            "LAYOUTS"->SettingsEntry.Layouts
+            "GRAPHICS"->SettingsEntry.OptimizeWallpapers
+            else->null
+        } ?: return
+        entries.post { if(!isFinishing && !isDestroyed) open(entry) }
+    }
+
+    companion object {
+        private const val CONTROL_CENTER_ENTRY="com.luncher.launcher.settings.CONTROL_CENTER_ENTRY"
+        internal fun controlCenterIntent(context:android.content.Context,entry:String)=Intent(context,SettingsActivity::class.java).putExtra(CONTROL_CENTER_ENTRY,entry)
     }
 
     override fun onStart() {
