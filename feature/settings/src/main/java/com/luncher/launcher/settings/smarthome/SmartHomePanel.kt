@@ -255,6 +255,9 @@ internal class SmartHomePanel(
                                 }
                                 holdAction=pending;main.postDelayed(pending,ViewConfiguration.getLongPressTimeout().toLong())
                             }
+                        } else if(event.action==KeyEvent.ACTION_DOWN && centerHeld && moveDraft==null && !busy &&
+                            (event.isLongPress || (event.repeatCount>0 && event.eventTime-event.downTime>=ViewConfiguration.getLongPressTimeout()))) {
+                            cancelHold();moveStartedByHold=true;beginMove(index,profile)
                         } else if(event.action==KeyEvent.ACTION_UP) {
                             val held=centerHeld;centerHeld=false;cancelHold()
                             if(moveStartedByHold) moveStartedByHold=false
