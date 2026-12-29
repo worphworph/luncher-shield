@@ -340,6 +340,7 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
     private var partsIconBackground: Int? = null
     private var partsIconScale: Int = 80
     private var partsBackgroundCorner: Int = 16
+    private var partsLighting = com.luncher.domain.apps.TileLighting()
 
     private fun showParts() {
         val tile = tile ?: return
@@ -348,8 +349,12 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
         val background = choice.iconBackgroundColor.takeIf { iconCorner != null }
         val backgroundCorner = choice.iconBackgroundCorner
         val renderedScale = if (background == null) choice.bareIconScale else choice.iconScale
-        if (parts != null && look == partsLook && partsDim == choice.dim && partsIconCorner == iconCorner && partsIconBackground == background && partsIconScale == renderedScale && partsBackgroundCorner == backgroundCorner) return
-        parts = painter.parts(tile.image, tile.seeThrough, tile.shape, look, tileSize.width, tileSize.height, choice.dim, iconCorner, background, choice.iconScale, backgroundCorner, choice.bareIconScale)
+        if (parts != null && look == partsLook && partsDim == choice.dim && partsIconCorner == iconCorner && partsIconBackground == background && partsIconScale == renderedScale && partsBackgroundCorner == backgroundCorner && partsLighting == choice.lighting) {
+            parts?.updateLightingRadius(radius)
+            return
+        }
+        parts = painter.parts(tile.image, tile.seeThrough, tile.shape, look, tileSize.width, tileSize.height, choice.dim, iconCorner, background, choice.iconScale, backgroundCorner, choice.bareIconScale, choice.lighting, radius)
+        partsLighting = choice.lighting
         partsIconCorner = iconCorner
         partsIconBackground = background
         partsIconScale = renderedScale
@@ -417,7 +422,10 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
             tile.restyle()
         }
 
-        fun restyle() = tile.restyle()
+        fun restyle() {
+            tile.restyle()
+            invalidate()
+        }
 
         override fun onDraw(canvas: Canvas) {
             val image = image
@@ -428,6 +436,17 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
                 val radius = cornerRadius - edgePaint.strokeWidth / 2
                 canvas.drawRoundRect(edge, radius, radius, plainPaint)
                 canvas.drawRoundRect(edge, radius, radius, edgePaint)
+            }
+            // Lighting's cast shadow uses the resting tile geometry, as on the home screen.
+            parts?.let { decoration ->
+                if (decoration.castsStaticShadow) {
+                    val saved = canvas.save()
+                    canvas.translate(tile.left + tile.width * (1f - scale) / 2f,
+                        tile.top + tile.height * (1f - scale) / 2f)
+                    canvas.scale(scale, scale)
+                    painter.drawStaticShadow(canvas, decoration)
+                    canvas.restoreToCount(saved)
+                }
             }
         }
     }

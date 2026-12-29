@@ -1,6 +1,7 @@
 package com.luncher.launcher.settings
 
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -10,6 +11,8 @@ import android.view.View
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.UiController
+import androidx.test.espresso.ViewAction
 import androidx.test.espresso.action.ViewActions.pressKey
 import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.espresso.matcher.RootMatchers.isPlatformPopup
@@ -24,6 +27,7 @@ import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withChild
 import androidx.test.espresso.matcher.ViewMatchers.withParent
 import androidx.test.espresso.matcher.ViewMatchers.withText
+import androidx.test.espresso.matcher.ViewMatchers.withTagValue
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -47,6 +51,7 @@ import com.luncher.domain.apps.TileDrawing
 import com.luncher.domain.apps.TileFocusShape
 import com.luncher.domain.apps.TileImage
 import com.luncher.domain.apps.TileLook
+import com.luncher.domain.apps.TileLighting
 import com.luncher.domain.pictures.FakePictureImages
 import com.luncher.domain.pictures.FakePictures
 import com.luncher.domain.pictures.FakePictures.Companion.picture
@@ -76,6 +81,7 @@ import com.luncher.launcher.ui.homeTileSize
 import com.luncher.launcher.wallpaper.BlurredWallpaperFrost
 import org.hamcrest.Matcher
 import org.hamcrest.Matchers.allOf
+import org.hamcrest.Matchers.equalTo
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -251,6 +257,64 @@ class TileBannerActivityTest {
         var tiles = emptyList<Pair<com.luncher.domain.apps.LaunchableApp, TileDrawing>>()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { tiles = prepared.prepared.toList() }
         return tiles
+    }
+
+    @Test
+    fun staticLighting_realPreviewChangesAndDpadSavesNativeBanner() {
+        useTheTestsGraph()
+        ActivityScenario.launch<TileBannerActivity>(TileBannerActivity.intent(application, movies.launchable)).use { screen ->
+            waitForFocus(TileBannerActivity::class.java)
+            screen.onActivity { activity ->
+                check(activity.window.decorView.findViewWithTag<View>("tile_lighting_entry").requestFocus())
+            }
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+
+            fun tagged(tag: String): Matcher<View> = withTagValue(equalTo<Any>(tag))
+            fun focus(matcher: Matcher<View>) {
+                onView(matcher).inRoot(isDialog()).perform(object : ViewAction {
+                    override fun getConstraints(): Matcher<View> = isDisplayed()
+                    override fun getDescription() = "focus lighting control for D-pad input"
+                    override fun perform(ui: UiController, view: View) {
+                        check(view.requestFocus())
+                        ui.loopMainThreadUntilIdle()
+                    }
+                })
+            }
+            fun preview(): Bitmap {
+                var result: Bitmap? = null
+                onView(tagged("tile_lighting_preview")).inRoot(isDialog()).perform(object : ViewAction {
+                    override fun getConstraints(): Matcher<View> = isDisplayed()
+                    override fun getDescription() = "capture real tile preview"
+                    override fun perform(ui: UiController, view: View) {
+                        check(view.width > 0 && view.height > 0)
+                        result = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+                    }
+                })
+                return checkNotNull(result)
+            }
+
+            waitUntil(tagged("tile_lighting_toggle"), isDisplayed(), inDialog = true)
+            val before = preview()
+            focus(tagged("tile_lighting_toggle"))
+            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntil(tagged("tile_lighting_slider"), isDisplayed(), inDialog = true)
+            val after = preview()
+            assertEquals(before.width, after.width)
+            assertEquals(before.height, after.height)
+            check(!before.sameAs(after)) { "Static lighting did not change the actual preview" }
+            before.recycle()
+            after.recycle()
+            focus(tagged("tile_lighting_slider"))
+            pressInDialog(KeyEvent.KEYCODE_DPAD_LEFT)
+            focus(withId(android.R.id.button1))
+            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            screen.onActivity { activity ->
+                check(activity.findViewById<View>(R.id.settings_picture_editor_save).requestFocus())
+            }
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntilFinishing()
+            assertEquals(TileLighting(true, direction = 300), customizations.customizations.getValue(movies.launchable).image!!.lighting)
+        }
     }
 
     @Test

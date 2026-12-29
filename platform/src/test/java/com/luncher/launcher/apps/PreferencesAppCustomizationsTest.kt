@@ -7,6 +7,7 @@ import com.luncher.domain.apps.LaunchableApp
 import com.luncher.domain.apps.TileBackdrop
 import com.luncher.domain.apps.TileFocusShape
 import com.luncher.domain.apps.TileImage
+import com.luncher.domain.apps.TileLighting
 import com.luncher.domain.apps.TileLook
 import com.luncher.domain.apps.TilePlacement
 import com.luncher.domain.pictures.Fit
@@ -50,6 +51,20 @@ class PreferencesAppCustomizationsTest {
         music to AppCustomization(name = "Songs", image = beach),
         LaunchableApp("com.example.movies", ".Trailers") to AppCustomization(image = TileImage(PictureId("77c0"), Framing(Fit.STRETCH))),
     )
+
+    @Test
+    fun `all static lighting parameters survive restart for plain banners pictures and icons`() {
+        val light = TileLighting(true, 140, 70, 40, 22, 95)
+        val changed = mapOf(
+            movies to AppCustomization(image = TileImage(null, lighting = light)),
+            music to AppCustomization(image = beach.copy(lighting = light.copy(direction = 190, enabled = false))),
+            news to AppCustomization(image = TileImage(null, useAppIcon = true, lighting = light.copy(highlight = 90))),
+        )
+        PreferencesAppCustomizations(context).save(changed)
+        assertEquals(changed, PreferencesAppCustomizations(context).read())
+        preferences.edit().clear().putString("com.example.news/.NewsActivity", """{"image":{"appIcon":false,"lighting":{"enabled":true,"direction":-10,"highlight":200,"shadow":-1,"softness":120,"depth":16}}}""").commit()
+        assertEquals(TileLighting(true, 0, 100, 0, 100, 16), PreferencesAppCustomizations(context).read().getValue(news).image!!.lighting)
+    }
 
     @Test
     fun `independent banner and focus wallpaper dim survive restart including native icon`() {

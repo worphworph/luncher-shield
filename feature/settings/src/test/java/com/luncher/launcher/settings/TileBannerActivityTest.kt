@@ -49,6 +49,7 @@ import com.luncher.domain.apps.TileDrawing
 import com.luncher.domain.apps.TileFocusShape
 import com.luncher.domain.apps.TileImage
 import com.luncher.domain.apps.TileLook
+import com.luncher.domain.apps.TileLighting
 import com.luncher.domain.layout.TileSize
 import com.luncher.domain.pictures.FakePictures
 import com.luncher.domain.pictures.FakePictures.Companion.picture
@@ -842,6 +843,49 @@ class TileBannerActivityTest {
         assertTrue(activity.isFinishing)
         drawInTheBackground()
         assertEquals(listOf(movies.launchable), graph.preparedTiles.deleted)
+    }
+
+    @Test
+    fun `app icon and native banner static lighting are remote-adjustable and saved`() {
+        fun lighting(activity: Activity): android.app.AlertDialog {
+            activity.window.decorView.findViewWithTag<View>("tile_lighting_entry").performClick()
+            idle()
+            return org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog()
+        }
+        fun accept(dialog: android.app.AlertDialog) {
+            dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick()
+            idle()
+        }
+        graph()
+        val activity = start().get()
+        var dialog = lighting(activity)
+        val toggle = dialog.window!!.decorView.findViewWithTag<View>("tile_lighting_toggle")
+        val slider = dialog.window!!.decorView.findViewWithTag<android.widget.SeekBar>("tile_lighting_slider")
+        assertEquals(View.GONE, slider.visibility)
+        toggle.performClick()
+        assertEquals(View.VISIBLE, slider.visibility)
+        assertEquals(315, slider.progress)
+        slider.onKeyDown(KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_LEFT))
+        assertEquals(300, slider.progress)
+        accept(dialog)
+        activity.save()
+        assertEquals(TileImage(null, lighting = TileLighting(true, direction = 300)), stored)
+        val reopened = start().get()
+        dialog = lighting(reopened)
+        assertEquals(300, dialog.window!!.decorView.findViewWithTag<android.widget.SeekBar>("tile_lighting_slider").progress)
+        dialog.window!!.decorView.findViewWithTag<View>("tile_lighting_toggle").performClick()
+        accept(dialog)
+        reopened.save()
+        assertEquals(TileLighting(false, direction = 300), stored?.lighting)
+
+        graph(onTiles = mapOf(movies.launchable to AppCustomization(image = TileImage(null, useAppIcon = true))))
+        val icon = start().get()
+        dialog = lighting(icon)
+        dialog.window!!.decorView.findViewWithTag<View>("tile_lighting_toggle").performClick()
+        accept(dialog)
+        icon.save()
+        assertEquals(TileLighting().toggled(icon = true), stored?.lighting)
+        assertEquals(true, stored?.useAppIcon)
     }
 
     @Test

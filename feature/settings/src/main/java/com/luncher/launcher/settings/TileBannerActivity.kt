@@ -20,6 +20,7 @@ import com.luncher.domain.apps.TileImage
 import com.luncher.domain.apps.TileImageContext
 import com.luncher.domain.apps.TileImageOption
 import com.luncher.domain.apps.TileLook
+import com.luncher.domain.apps.TileLighting
 import com.luncher.domain.apps.bannerFor
 import com.luncher.domain.apps.homeApps
 import com.luncher.domain.apps.ownBanner
@@ -64,6 +65,7 @@ import java.util.Locale
  */
 class TileBannerActivity : Activity() {
 
+    private lateinit var lightingEntry: android.widget.Button
     private lateinit var iconCornerPanel: android.widget.LinearLayout
     private lateinit var iconBackgroundButton: android.widget.Button
     private lateinit var iconScaleLabel: TextView
@@ -240,6 +242,12 @@ class TileBannerActivity : Activity() {
         iconCornerPanel.addView(iconScaleLabel)
         iconCornerPanel.addView(iconScaleSlider)
         controls.addView(iconCornerPanel, controls.indexOfChild(dimControl) + 1)
+        lightingEntry = android.widget.Button(this).apply {
+            tag = "tile_lighting_entry"
+            isFocusable = true
+            setOnClickListener { chooseLighting() }
+        }
+        controls.addView(lightingEntry, controls.indexOfChild(dimControl) + 2)
 
         save = findViewById(R.id.settings_picture_editor_save)
         save.setOnClickListener { save() }
@@ -372,7 +380,7 @@ class TileBannerActivity : Activity() {
         }) { pkg, drawable ->
             setDraft(TileImage(null, useAppIcon = true, dim = draft.value.dim,
                 iconPackage = pkg, iconCorner = draft.value.iconCorner, iconBackgroundColor = draft.value.iconBackgroundColor,
-                iconScale = draft.value.iconScale, iconBackgroundCorner = draft.value.iconBackgroundCorner, iconDrawable = drawable, bareIconScale = draft.value.bareIconScale))
+                iconScale = draft.value.iconScale, iconBackgroundCorner = draft.value.iconBackgroundCorner, iconDrawable = drawable, bareIconScale = draft.value.bareIconScale, lighting = draft.value.lighting))
         }.also { it.show() }
     }
 
@@ -423,6 +431,40 @@ class TileBannerActivity : Activity() {
             .show()
     }
 
+    /** A compact dialog with the actual tile preview above the remote-adjustable values. */
+    private fun chooseLighting() {
+        val image = draft.value
+        val icon = image.useAppIcon && image.picture == null
+        var selected = image.lighting
+        val panel = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
+        val sample = TilePreviewView(this, null)
+        sample.tag = "tile_lighting_preview"
+        val previewHeight = minOf((168 * resources.displayMetrics.density).toInt(),
+            (resources.displayMetrics.heightPixels * .28f).toInt()).coerceAtLeast(1)
+        panel.addView(sample, android.widget.LinearLayout.LayoutParams(-1, previewHeight))
+        sample.drawWith(graph.appBanners, graph.preparedTiles, graph.wallpaper, graph.jobs, intent.place())
+        sample.style(settings.read())
+        sample.show(app, image)
+        sample.start()
+        val fields = TileLightingControls(this)
+        panel.addView(fields, android.widget.LinearLayout.LayoutParams(-1, -2))
+        fields.show(selected, icon)
+        fields.changed = {
+            selected = it
+            fields.show(selected, icon)
+            sample.show(app, image.copy(lighting = selected))
+        }
+        com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+            .setTitle(R.string.settings_tile_lighting_title)
+            .setView(panel)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(android.R.string.ok) { _, _ -> setDraft(draft.value.copy(lighting = selected)) }
+            .create().also { dialog ->
+                dialog.setOnDismissListener { sample.stop() }
+                dialog.show()
+            }
+    }
+
     private fun setDraft(image: TileImage) {
         if (draft.set(image)) show()
     }
@@ -458,6 +500,7 @@ class TileBannerActivity : Activity() {
         backgroundCornerSlider.visibility = backgroundVisibility
         backgroundCornerSlider.progress = draft.value.iconBackgroundCorner
         backgroundCornerLabel.text = getString(R.string.settings_icon_background_corner, draft.value.iconBackgroundCorner)
+        lightingEntry.setText(if (draft.value.lighting.enabled) R.string.settings_tile_lighting_on else R.string.settings_tile_lighting_off)
         preview.show(app, draft.value)
         name.text = app.name
         val resolution = findViewById<TextView>(R.id.settings_tile_banner_resolution)
@@ -557,6 +600,12 @@ class TileBannerActivity : Activity() {
             state.putInt("draft_icon_scale", draft.iconScale)
             state.putInt("draft_bare_icon_scale", draft.bareIconScale)
             state.putInt("draft_background_corner", draft.iconBackgroundCorner)
+            state.putBoolean("draft_light_enabled", draft.lighting.enabled)
+            state.putInt("draft_light_direction", draft.lighting.direction)
+            state.putInt("draft_light_highlight", draft.lighting.highlight)
+            state.putInt("draft_light_shadow", draft.lighting.shadow)
+            state.putInt("draft_light_softness", draft.lighting.softness)
+            state.putInt("draft_light_depth", draft.lighting.depth)
             state.putString(BACKDROP, draft.look.backdrop.name)
             state.putString(FOCUS, draft.look.focus.name)
         }
@@ -565,7 +614,7 @@ class TileBannerActivity : Activity() {
             val framing = state.choiceFraming() ?: return null
             val backdrop = enumIn<TileBackdrop>(state.getString(BACKDROP)) ?: return null
             val focus = enumIn<TileFocusShape>(state.getString(FOCUS)) ?: return null
-            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100), state.getString("draft_icon_package"), state.getInt("draft_icon_corner", 16).coerceIn(0, 50), if (state.containsKey("draft_icon_background")) state.getInt("draft_icon_background") else null, state.getInt("draft_icon_scale", 80).coerceIn(25, 200), state.getInt("draft_background_corner", 16).coerceIn(0, 50), state.getString("draft_icon_drawable"), state.getInt("draft_bare_icon_scale", 100).coerceIn(25, 200))
+            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100), state.getString("draft_icon_package"), state.getInt("draft_icon_corner", 16).coerceIn(0, 50), if (state.containsKey("draft_icon_background")) state.getInt("draft_icon_background") else null, state.getInt("draft_icon_scale", 80).coerceIn(25, 200), state.getInt("draft_background_corner", 16).coerceIn(0, 50), state.getString("draft_icon_drawable"), state.getInt("draft_bare_icon_scale", 100).coerceIn(25, 200), TileLighting.restored(state.getBoolean("draft_light_enabled"), state.getInt("draft_light_direction", TileLighting().direction), state.getInt("draft_light_highlight", TileLighting().highlight), state.getInt("draft_light_shadow", TileLighting().shadow), state.getInt("draft_light_softness", TileLighting().softness), state.getInt("draft_light_depth", TileLighting().depth)))
         }
     }
 

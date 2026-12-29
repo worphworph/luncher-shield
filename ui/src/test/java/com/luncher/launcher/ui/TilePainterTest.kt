@@ -12,6 +12,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import com.luncher.domain.apps.TileBackdrop
 import com.luncher.domain.apps.TileFocusShape
+import com.luncher.domain.apps.TileLighting
 import com.luncher.domain.apps.TileLook
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,6 +48,49 @@ class TilePainterTest {
         Bitmap.createBitmap(300, 170, Bitmap.Config.ARGB_8888).also {
             painter.draw(Canvas(it), parts, radius = 16f, focus = focus, focused = focus > 0f, framed = framed, held = false)
         }
+
+    @Test
+    fun `directional static light shades a banner and casts its shadow outside the tile`() {
+        val artwork = Bitmap.createBitmap(100, 60, Bitmap.Config.ARGB_8888).apply { eraseColor(0xff808080.toInt()) }
+        fun render(lighting: TileLighting): Bitmap {
+            val parts = painter.parts(artwork, lighting = lighting, lightingRadius = 8f)
+            return Bitmap.createBitmap(140, 100, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(0xff808080.toInt())
+                val canvas = Canvas(this)
+                canvas.translate(20f, 20f)
+                painter.drawStaticShadow(canvas, parts)
+                painter.draw(canvas, parts, 8f, 0f, false, true, false)
+            }
+        }
+        val off = render(TileLighting())
+        val fromAbove = render(TileLighting(true, 0, 100, 90, 0, 100))
+        val fromBelow = render(TileLighting(true, 180, 100, 90, 0, 100))
+        assertEquals(128, Color.red(off.getPixel(70, 24)))
+        assertTrue(Color.red(fromAbove.getPixel(70, 24)) > 128)
+        assertTrue(Color.red(fromAbove.getPixel(70, 76)) < 128)
+        assertTrue(Color.red(fromAbove.getPixel(70, 83)) < 128)
+        assertEquals(128, Color.red(fromAbove.getPixel(70, 17)))
+        assertTrue(Color.red(fromBelow.getPixel(70, 17)) < 128)
+        assertEquals(128, Color.red(fromBelow.getPixel(70, 83)))
+    }
+
+    @Test
+    fun `lighting does not fill transparent parts of a bare icon or its rounded edge`() {
+        val ring = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888).apply {
+            for (x in 20 until 80) for (y in 20 until 80) {
+                if (x !in 38 until 62 || y !in 38 until 62) setPixel(x, y, 0xff808080.toInt())
+            }
+        }
+        val parts = painter.parts(ring, seeThrough = true, look = TileLook(TileBackdrop.NONE),
+            iconCorner = 20, lighting = TileLighting(true, 0, 100, 80, 55, 20))
+        val result = Bitmap.createBitmap(100, 100, Bitmap.Config.ARGB_8888)
+        painter.draw(Canvas(result), parts, 0f, 0f, false, true, false)
+        assertEquals(0, Color.alpha(result.getPixel(50, 50)))
+        assertEquals(0, Color.alpha(result.getPixel(5, 5)))
+        assertEquals(0, Color.alpha(result.getPixel(20, 20)))
+        assertTrue(Color.red(result.getPixel(50, 24)) > 128)
+        assertTrue(parts.castsStaticShadow)
+    }
 
     @Test
     fun `icon frame follows the icon rather than its wide tile`() {

@@ -18,6 +18,7 @@ import com.luncher.domain.apps.ShapeMasks
 import com.luncher.domain.apps.TileBackdrop
 import com.luncher.domain.apps.TileFocusShape
 import com.luncher.domain.apps.TileLook
+import com.luncher.domain.apps.TileLighting
 import com.luncher.domain.apps.TileMask
 import com.luncher.domain.appearance.ThemeAppearance
 import com.luncher.domain.appearance.colorRoles
@@ -130,6 +131,8 @@ class TilePainter(context: Context) {
         iconScale: Int = 80,
         iconBackgroundCorner: Int = 16,
         bareIconScale: Int = 100,
+        lighting: TileLighting = TileLighting(),
+        lightingRadius: Float = 0f,
     ): TileParts {
         // Frosted is drawn as light glass at rest while the screen has no frost.
         val glass = when {
@@ -138,7 +141,12 @@ class TilePainter(context: Context) {
             look.backdrop == TileBackdrop.NONE -> null
             else -> lightGlass
         }
-        return TileParts(image, seeThrough, if (seeThrough && look.focus == TileFocusShape.SHAPE) shape else null, look.backdrop, glass, displayWidth, displayHeight, dim, iconCorner, iconBackgroundColor, iconScale, iconBackgroundCorner, bareIconScale)
+        return TileParts(image, seeThrough, if (seeThrough && look.focus == TileFocusShape.SHAPE) shape else null, look.backdrop, glass, displayWidth, displayHeight, dim, iconCorner, iconBackgroundColor, iconScale, iconBackgroundCorner, bareIconScale, lighting, lightingRadius)
+    }
+
+    /** Draw the static cast shadow before all neighboring tile artwork. */
+    fun drawStaticShadow(canvas: Canvas, parts: TileParts) {
+        parts.lightingDecoration?.drawShadow(canvas)
     }
 
     /**
@@ -217,6 +225,7 @@ class TilePainter(context: Context) {
             imagePaint.shader = null
             imagePaint.colorFilter = null
             if (background != null || parts.bareScale != 1f) canvas.restore()
+            parts.lightingDecoration?.drawSurface(canvas)
             drawFrame(canvas, icon, parts.iconRadius, focus, focused, framed, held, pulse)
             return
         }
@@ -253,6 +262,7 @@ class TilePainter(context: Context) {
             else -> fill(canvas, parts.shader, radius)
         }
         imagePaint.colorFilter = null
+        parts.lightingDecoration?.drawSurface(canvas)
         drawFrame(canvas, bounds, radius, focus, focused, framed && parts.castsOutlineShadow, held, pulse)
     }
 
@@ -413,6 +423,8 @@ class TileParts internal constructor(
     internal val iconScale: Int = 80,
     iconBackgroundCorner: Int = 16,
     bareIconScale: Int = 100,
+    private val lighting: TileLighting = TileLighting(),
+    lightingRadius: Float = 0f,
 ) {
     internal val dimFilter = graphicDim(dim)
     private val imageScaleX = displayWidth.toFloat() / image.width
@@ -469,6 +481,27 @@ class TileParts internal constructor(
     internal val restingWithGlass: Shader? = restingGlass?.let { ComposeShader(it, shader, PorterDuff.Mode.SRC_OVER) }
 
     internal val backdrop: TileBackdrop? = if (seeThrough) backdrop else null
+
+    // Separate cached static lighting; never changes with focus or the existing focus shadow.
+    private var lightingCorner = -1f
+    internal var lightingDecoration: TileLightingDecoration? = null
+        private set
+
+    val castsStaticShadow: Boolean get() = lightingDecoration?.castsShadow == true
+
+    init { updateLightingRadius(lightingRadius) }
+
+    fun updateLightingRadius(radius: Float) {
+        if (!lighting.enabled || displayWidth <= 0 || displayHeight <= 0) return
+        val actualRadius = if (iconBounds != null) iconRadius else radius
+        if (lightingCorner == actualRadius) return
+        lightingCorner = actualRadius
+        val rect = iconBounds ?: RectF(0f, 0f, displayWidth.toFloat(), displayHeight.toFloat())
+        if (rect.width() <= 0f || rect.height() <= 0f) return
+        val artworkOnly = (iconBounds != null && iconBackgroundColor == null) || (iconBounds == null && backdrop == TileBackdrop.NONE)
+        lightingDecoration = TileLightingDecoration(lighting, RectF(rect), actualRadius, image, displayWidth,
+            displayHeight, artworkOnly, if (iconBounds != null) bareScale else 1f)
+    }
 
     /** The masks of the picture's shape, placed on the tile at its scale. */
     internal val band = shape?.band?.let { PlacedMask(it, imageScaleX, imageScaleY) }

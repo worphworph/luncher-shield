@@ -206,6 +206,8 @@ internal class AppTileView(
      */
     fun restyle(iconCornersChanged: Boolean = false) {
         if (iconCornersChanged && own.isIconOnly()) render(width, height)
+        parts?.updateLightingRadius(paints.cornerRadius(height))
+        if (parts?.castsStaticShadow == true) (parent as? View)?.invalidate()
         chooseAnimator()
         invalidateOutline()
         invalidate()
@@ -266,11 +268,12 @@ internal class AppTileView(
         waitsForPicture = picture != null && prepared == null && tiles.preparing(app.launchable)
         parts = when {
             w <= 0 || h <= 0 -> null
-            prepared != null -> paints.painter.parts(prepared.image, prepared.seeThrough, prepared.shape, picture!!.look, w, h, app.customization.image?.dim ?: 0)
+            prepared != null -> paints.painter.parts(prepared.image, prepared.seeThrough, prepared.shape, picture!!.look, w, h, app.customization.image?.dim ?: 0, lighting = app.customization.image?.lighting ?: com.luncher.domain.apps.TileLighting(), lightingRadius = paints.cornerRadius(h))
             own.isIconOnly() -> paints.painter.parts(images.render(app, own, w, h), seeThrough = true,
-                look = com.luncher.domain.apps.TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE), dim = app.customization.image?.dim ?: 0, iconCorner = paints.iconCornerPercent, iconBackgroundColor = app.customization.image?.iconBackgroundColor, iconScale = app.customization.image?.iconScale ?: 80, iconBackgroundCorner = app.customization.image?.iconBackgroundCorner ?: 16, bareIconScale = app.customization.image?.bareIconScale ?: 100)
-            else -> paints.painter.parts(images.render(app, own, w, h), dim = app.customization.image?.dim ?: 0)
+                look = com.luncher.domain.apps.TileLook(backdrop = com.luncher.domain.apps.TileBackdrop.NONE), dim = app.customization.image?.dim ?: 0, iconCorner = paints.iconCornerPercent, iconBackgroundColor = app.customization.image?.iconBackgroundColor, iconScale = app.customization.image?.iconScale ?: 80, iconBackgroundCorner = app.customization.image?.iconBackgroundCorner ?: 16, bareIconScale = app.customization.image?.bareIconScale ?: 100, lighting = app.customization.image?.lighting ?: com.luncher.domain.apps.TileLighting(), lightingRadius = paints.cornerRadius(h))
+            else -> paints.painter.parts(images.render(app, own, w, h), dim = app.customization.image?.dim ?: 0, lighting = app.customization.image?.lighting ?: com.luncher.domain.apps.TileLighting(), lightingRadius = paints.cornerRadius(h))
         }
+        if (app.customization.image?.lighting?.enabled == true) (parent as? View)?.invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {

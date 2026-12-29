@@ -29,15 +29,17 @@ data class TileImage(
     val iconDrawable: String? = null,
     /** Independent size without a background; 100 preserves the previous rendering. */
     val bareIconScale: Int = 100,
+    /** Static lighting belongs to this tile, not its selected picture or source icon. */
+    val lighting: TileLighting = TileLighting(),
 ) : PictureChoice<TileImage> {
 
     override fun framed(framing: Framing): TileImage = copy(framing = framing)
 
     /** [picture] with [framing], the tile's [look] kept. */
-    override fun starting(picture: PictureId?, framing: Framing): TileImage = TileImage(picture, framing, look)
+    override fun starting(picture: PictureId?, framing: Framing): TileImage = TileImage(picture, framing, look, lighting = lighting)
 
     /** [stored]'s picture and framing, the tile's [look] as the draft has it. */
-    override fun restoring(stored: TileImage): TileImage = stored.copy(look = look)
+    override fun restoring(stored: TileImage): TileImage = stored.copy(look = look, lighting = lighting)
 
     /** This image with only a framing that changes anything in [context]'s tile ([offeredIn]); the look as it is. */
     fun offeredIn(context: TileImageContext): TileImage = offeredIn(context.cut)

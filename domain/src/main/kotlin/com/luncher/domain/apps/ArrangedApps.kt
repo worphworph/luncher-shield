@@ -110,7 +110,7 @@ class ArrangedApps internal constructor(
      * everything else as [renamed] keeps it.
      */
     fun withImage(app: HomeApp, image: TileImage?): Map<LaunchableApp, AppCustomization> =
-        changed(app) { it.copy(image = image?.takeIf { it.picture != null || it.useAppIcon || it.dim != 0 }).withIconGeometry() }
+        changed(app) { it.copy(image = image?.takeIf { it.picture != null || it.useAppIcon || it.dim != 0 || it.lighting != TileLighting() }).withIconGeometry() }
 
     /** Assign or clear a tile's explicit row/size, preserving its other settings. */
     fun withPlacement(app: HomeApp, placement: TilePlacement?): Map<LaunchableApp, AppCustomization> =
@@ -189,7 +189,7 @@ class ArrangedApps internal constructor(
     fun withoutPictures(deleted: Set<PictureId>): Map<LaunchableApp, AppCustomization>? {
         if (customizations.values.none { it.image?.picture in deleted || it.focusWallpaper in deleted }) return null
         return customizations.mapValues { (_, customization) ->
-            customization.copy(image = customization.image?.takeUnless { it.picture in deleted }, focusWallpaper = customization.focusWallpaper?.takeUnless { it in deleted }, focusWallpaperDim = if (customization.focusWallpaper in deleted) 0 else customization.focusWallpaperDim)
+            customization.copy(image = customization.image?.let { image -> if (image.picture !in deleted) image else TileImage(null, lighting = image.lighting).takeIf { it.lighting != TileLighting() } }, focusWallpaper = customization.focusWallpaper?.takeUnless { it in deleted }, focusWallpaperDim = if (customization.focusWallpaper in deleted) 0 else customization.focusWallpaperDim)
         }.filter { (id, value) -> id.isFolder || value != AppCustomization.NONE }
     }
 

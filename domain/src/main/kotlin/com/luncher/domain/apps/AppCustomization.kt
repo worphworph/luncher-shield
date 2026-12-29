@@ -32,7 +32,7 @@ fun AppCustomization.withIconGeometry(): AppCustomization =
 fun AppCustomization.withVisualStyleFrom(reference: AppCustomization): AppCustomization {
     val source = reference.image ?: TileImage(null)
     val target = image ?: TileImage(null)
-    var styled = target.copy(look = source.look, dim = source.dim)
+    var styled = target.copy(look = source.look, dim = source.dim, lighting = source.lighting)
     if (source.useAppIcon && source.picture == null && target.useAppIcon && target.picture == null) {
         styled = styled.copy(
             iconCorner = source.iconCorner,
@@ -42,5 +42,5 @@ fun AppCustomization.withVisualStyleFrom(reference: AppCustomization): AppCustom
             bareIconScale = source.bareIconScale,
         )
     }
-    return copy(image = styled.takeIf { image != null || it.dim != 0 })
+    return copy(image = styled.takeIf { image != null || it.dim != 0 || it.lighting != TileLighting() })
 }

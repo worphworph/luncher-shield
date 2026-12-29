@@ -53,6 +53,7 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
     private var outgoingSection: IntRange? = null
     private var layoutGeneration = 0
     private var laidOutGeneration = -1
+    private var hasStaticLighting = false
 
     /** What every tile draws with: give it to each new tile. */
     val paints = TilePaints(context)
@@ -194,6 +195,9 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
         val height = MeasureSpec.getSize(heightMeasureSpec)
         val tilesWidth = width - paddingLeft - paddingRight
         val tilesHeight = height - paddingTop - paddingBottom
+        hasStaticLighting = (0 until childCount).any { i ->
+            (getChildAt(i) as? AppTileView)?.app?.customization?.image?.lighting?.enabled == true
+        }
         val iconTiles = (0 until childCount).map { i ->
             (getChildAt(i) as? AppTileView)?.app?.customization?.image?.let { it.useAppIcon && it.picture == null } == true
         }
@@ -421,6 +425,48 @@ internal class AppTilesView(context: Context, attrs: AttributeSet?) : ViewGroup(
             activeSection = next
             invalidate()
         }
+    }
+
+    /**
+     * Static light casts shadows in a single underlay, behind every tile. A neighboring tile's
+     * artwork therefore never gets darkened by a later sibling's shadow. The caster stays at
+     * its row position (not the focused tile's transient zoom); geometry and focus are untouched.
+     */
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        if (!hasStaticLighting) {
+            super.dispatchDraw(canvas)
+            return
+        }
+        val section = activeSection
+        val custom = tileLayout as? CustomRowLayout
+        val viewport = canvas.save()
+        canvas.clipRect(scrollX, scrollY, scrollX + width, scrollY + height)
+        for (index in 0 until childCount) {
+            val tile = getChildAt(index) as? AppTileView ?: continue
+            val parts = tile.parts ?: continue
+            if (tile.visibility != View.VISIBLE || !parts.castsStaticShadow) continue
+            var offset = 0f
+            if (section != null && custom != null && index in 0 until layoutTileCount) {
+                val row = custom.row(index)
+                val incoming = row in section
+                val outgoing = outgoingSection?.contains(row) == true
+                if (!incoming && !outgoing) continue
+                if (outgoingSection != null) offset = com.luncher.domain.layout.sectionSlideOffset(
+                    incoming, sectionProgress, sectionTravel, sectionDirection, scrollY - previousSectionScroll)
+            }
+            val left = tile.x
+            val top = tile.y + offset
+            // Conservatively cull only off-screen casters, leaving room for their bounded blur.
+            val room = minOf(tile.width, tile.height).toFloat()
+            if (left + tile.width + room < scrollX || left - room > scrollX + width ||
+                top + tile.height + room < scrollY || top - room > scrollY + height) continue
+            val saved = canvas.save()
+            canvas.translate(left, top)
+            paints.painter.drawStaticShadow(canvas, parts)
+            canvas.restoreToCount(saved)
+        }
+        canvas.restoreToCount(viewport)
+        super.dispatchDraw(canvas)
     }
 
     // The incoming and outgoing sections move as two viewport pages; no offscreen bitmaps and no

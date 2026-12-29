@@ -30,6 +30,44 @@ class HomeAppsTest {
         app(name).copy(launchable = LaunchableApp("com.example.$name", "com.example.$name.ui.TvActivity"))
 
     @Test
+    fun `static light is copied to a mixed row and on cross-row move without changing artwork`() {
+        val light = TileLighting(true, 45, 32, 56, 75, 20)
+        val source = AppCustomization(image = TileImage(null, lighting = light), placement = TilePlacement(1, 120, 60))
+        val icon = TileImage(null, useAppIcon = true, iconPackage = "pack.example", iconDrawable = "music")
+        val picture = TileImage(com.luncher.domain.pictures.PictureId("other"))
+        val info = mapOf(id("news") to source, id("music") to AppCustomization(image = icon, placement = TilePlacement(1, 80, 80)),
+            id("movies") to AppCustomization(image = picture, placement = TilePlacement(2, 200, 100)))
+        val original = homeApps(listOf(app("news"), app("music"), app("movies")), launcher, AppArrangement.NONE, info, Locale.ENGLISH)
+        val updated = original.withUniformRowStyle(original.shown.first { it.launchable == id("news") })
+        assertEquals(icon.copy(lighting = light), updated.getValue(id("music")).image)
+        assertEquals(info.getValue(id("movies")), updated.getValue(id("movies")))
+        val moved = original.withMovedTiles(original.shown, mapOf(id("movies") to TilePlacement(1, 200, 100)),
+            mapOf(id("movies") to source)).moveCustomizations()
+        assertEquals(picture.copy(lighting = light), moved.getValue(id("movies")).image)
+        val off = light.copy(enabled = false)
+        val withOff = source.copy(image = source.image!!.copy(lighting = off))
+        assertEquals(off, AppCustomization.NONE.withVisualStyleFrom(withOff).image!!.lighting)
+    }
+
+    @Test
+    fun `lighting survives original banners picture changes and deleting chosen artwork`() {
+        val light = TileLighting(true, 270, 50, 80, 25, 75)
+        val idPicture = com.luncher.domain.pictures.PictureId("selected")
+        val lit = TileImage(null, lighting = light)
+        val apps = homeApps(listOf(app("news")), launcher, AppArrangement.NONE, emptyMap(), Locale.ENGLISH)
+        assertEquals(lit, apps.withImage(apps.shown.single(), lit).getValue(id("news")).image)
+        val selected = lit.starting(idPicture, lit.framing)
+        assertEquals(light, selected.lighting)
+        assertEquals(light, selected.restoring(TileImage(idPicture)).lighting)
+        val withPicture = homeApps(listOf(app("news")), launcher, AppArrangement.NONE,
+            mapOf(id("news") to AppCustomization(image = selected)), Locale.ENGLISH)
+        assertEquals(lit, withPicture.withoutPictures(setOf(idPicture))!!.getValue(id("news")).image)
+        assertEquals(false, light.toggled(icon = false).enabled)
+        assertEquals(light, light.toggled(icon = false).toggled(icon = false))
+        org.junit.Assert.assertTrue(TileLighting().toggled(icon = true).highlight < TileLighting().toggled(icon = false).highlight)
+    }
+
+    @Test
     fun `moving a row swaps every tile with the neighboring row without changing sizes`() {
         val installed = listOf(app("news"), app("movies"), app("music"))
         val info = mapOf(id("news") to AppCustomization(placement = TilePlacement(1, 120, 60)),
