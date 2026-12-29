@@ -62,7 +62,20 @@ internal class SoundbarClient(private val transport:LanTransport=DirectLanTransp
         require(power!=null || input!=null || mode!=null || volume!=null || muted!=null || codec!=null) {"Soundbar unavailable"}
         return SoundbarSnapshot(power,volume,muted,input,mode,codec)
     }
+    private fun nextMode(c:SmartHomeConfig):String=synchronized(lock) {
+        // One fresh read, one documented write, one readback. No persistent counter, guessing,
+        // polling, or replay. Hold the existing session lock for the entire read/write sequence.
+        val current=text(call(c,"soundModeControl"),"soundMode")
+        val index=modes.indexOf(current)
+        require(index>=0) {"Unknown current sound mode; no change made."}
+        val next=modes[(index+1)%modes.size]
+        val result=call(c,"soundModeControl",obj("soundMode" to next))
+        if(result.opt("success")==false) throw IllegalStateException("Soundbar rejected command")
+        val after=runCatching { text(call(c,"soundModeControl"),"soundMode") }.getOrNull()
+        if(after==next) "Verified · "+next else "Accepted · readback not matched"
+    }
     fun apply(c:SmartHomeConfig,a:HomeAction):String {
+        if(a.kind==ActionKind.SOUNDBAR_NEXT_MODE) return nextMode(c)
         val triple=when(a.kind) {
             ActionKind.SOUNDBAR_POWER_ON,ActionKind.SOUNDBAR_POWER_OFF -> Triple("powerControl","powerControl",obj("power" to if(a.kind==ActionKind.SOUNDBAR_POWER_ON) "powerOn" else "powerOff"))
             ActionKind.SOUNDBAR_VOLUME -> { require(a.value in 0..100);Triple("volumeControl","getVolume",obj("volume" to a.value)) }
