@@ -260,8 +260,14 @@ class TileBannerActivityTest {
     }
 
     @Test
-    fun staticLighting_realPreviewChangesAndDpadSavesNativeBanner() {
-        useTheTestsGraph()
+    fun staticLighting_realPreviewChangesAndDpadSavesNativeBanner() = realLighting(false)
+
+    @Test
+    fun staticLighting_realIconAndReopen() = realLighting(true)
+
+    private fun realLighting(icon: Boolean) {
+        val initial = if (icon) TileImage(null, useAppIcon = true) else TileImage(null)
+        useTheTestsGraph(mapOf(movies.launchable to AppCustomization(image = initial)))
         ActivityScenario.launch<TileBannerActivity>(TileBannerActivity.intent(application, movies.launchable)).use { screen ->
             waitForFocus(TileBannerActivity::class.java)
             screen.onActivity { activity ->
@@ -303,9 +309,12 @@ class TileBannerActivityTest {
             assertEquals(before.height, after.height)
             check(!before.sameAs(after)) { "Static lighting did not change the actual preview" }
             before.recycle()
-            after.recycle()
             focus(tagged("tile_lighting_slider"))
             pressInDialog(KeyEvent.KEYCODE_DPAD_LEFT)
+            val redirected = preview()
+            check(!after.sameAs(redirected)) { "Changing light direction did not change the real preview" }
+            after.recycle()
+            redirected.recycle()
             focus(withId(android.R.id.button1))
             pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
             screen.onActivity { activity ->
@@ -313,7 +322,95 @@ class TileBannerActivityTest {
             }
             press(KeyEvent.KEYCODE_DPAD_CENTER)
             waitUntilFinishing()
-            assertEquals(TileLighting(true, direction = 300), customizations.customizations.getValue(movies.launchable).image!!.lighting)
+            assertEquals(TileLighting().toggled(icon).copy(direction = 300), customizations.customizations.getValue(movies.launchable).image!!.lighting)
+        }
+
+        ActivityScenario.launch<TileBannerActivity>(TileBannerActivity.intent(application, movies.launchable)).use { screen ->
+            waitForFocus(TileBannerActivity::class.java)
+            screen.onActivity { activity ->
+                check(activity.window.decorView.findViewWithTag<View>("tile_lighting_entry").requestFocus())
+            }
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            val slider = withTagValue(equalTo<Any>("tile_lighting_slider"))
+            waitUntil(slider, isDisplayed(), inDialog = true)
+            onView(slider).inRoot(isDialog()).check { view, _ ->
+                assertEquals(300, (view as android.widget.SeekBar).progress)
+            }
+            val toggle = withTagValue(equalTo<Any>("tile_lighting_toggle"))
+            onView(toggle).inRoot(isDialog()).perform(object : ViewAction {
+                override fun getConstraints(): Matcher<View> = isDisplayed()
+                override fun getDescription() = "focus restored lighting switch"
+                override fun perform(ui: UiController, view: View) {
+                    check(view.requestFocus())
+                    ui.loopMainThreadUntilIdle()
+                }
+            })
+            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntil(withText(R.string.settings_tile_lighting_off), isDisplayed(), inDialog = true)
+            onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(object : ViewAction {
+                override fun getConstraints(): Matcher<View> = isDisplayed()
+                override fun getDescription() = "focus confirmation"
+                override fun perform(ui: UiController, view: View) {
+                    check(view.requestFocus())
+                    ui.loopMainThreadUntilIdle()
+                }
+            })
+            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            screen.onActivity { activity ->
+                check(activity.findViewById<View>(R.id.settings_picture_editor_save).requestFocus())
+            }
+            press(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntilFinishing()
+            assertEquals(TileLighting().toggled(icon).copy(enabled = false, direction = 300),
+                customizations.customizations.getValue(movies.launchable).image!!.lighting)
+        }
+    }
+
+    @Test
+    fun staticLighting_applyRowKeepsArtworkSpacingAndRemoteFocus() {
+        val lighting = TileLighting(true, direction = 120, highlight = 63, shadow = 80, softness = 32, depth = 50)
+        val placement = com.luncher.domain.apps.TilePlacement(1, 160, 90)
+        val music = app("music")
+        useTheTestsGraph(mapOf(
+            movies.launchable to AppCustomization(image = TileImage(null, lighting = lighting), placement = placement),
+            music.launchable to AppCustomization(image = TileImage(null, useAppIcon = true), placement = placement),
+        ))
+        ActivityScenario.launch(HomeActivity::class.java).use {
+            waitUntil(withContentDescription("Movies"), hasFocus())
+            waitForFocus(HomeActivity::class.java)
+            longPressOk()
+            repeat(15) {
+                if (!matchesNow(withText(HomeR.string.home_menu_placement), hasFocus(), isDialog()) &&
+                    !matchesNow(allOf(isAssignableFrom(ListEntry::class.java),
+                        hasDescendant(withText(HomeR.string.home_menu_placement))), hasFocus(), isDialog()))
+                    pressInDialog(KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+            waitUntilMenuEntryFocused(HomeR.string.home_menu_placement)
+            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            repeat(15) {
+                if (!matchesNow(withText(HomeR.string.home_placement_uniform_row), hasFocus(), isDialog()))
+                    pressInDialog(KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+            waitUntil(withText(HomeR.string.home_placement_uniform_row), hasFocus(), inDialog = true)
+            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntil(withId(android.R.id.button1), isDisplayed(), inDialog = true)
+            onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(object : ViewAction {
+                override fun getConstraints(): Matcher<View> = isDisplayed()
+                override fun getDescription() = "focus apply row confirmation"
+                override fun perform(ui: UiController, view: View) {
+                    check(view.requestFocus())
+                    ui.loopMainThreadUntilIdle()
+                }
+            })
+            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntil(withContentDescription("Movies"), hasFocus())
+            assertEquals(lighting, customizations.customizations.getValue(music.launchable).image!!.lighting)
+            check(customizations.customizations.getValue(music.launchable).image!!.useAppIcon)
+            assertEquals(placement, customizations.customizations.getValue(movies.launchable).placement)
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            waitUntil(withContentDescription("Music"), hasFocus())
+            press(KeyEvent.KEYCODE_DPAD_LEFT)
+            waitUntil(withContentDescription("Movies"), hasFocus())
         }
     }
 
