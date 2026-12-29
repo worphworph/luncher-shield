@@ -21,6 +21,9 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private var keys=HotkeySequence()
     private var ownScreenOff=false
     private var waking=false
+    // Transient, non-identifying state for diagnosing an unavailable overlay; no key/text logs.
+    private var matchedToggles=0L
+    private var lastOverlayFailure:String?=null
     private val windowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
     private val main=Handler(Looper.getMainLooper())
 
@@ -49,7 +52,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         when(result) {
             HotkeySequence.Result.PASS -> return false
             HotkeySequence.Result.CONSUME -> return true
-            HotkeySequence.Result.TOGGLE -> { if(panel==null) openPanel() else closePanel(); return true }
+            HotkeySequence.Result.TOGGLE -> { matchedToggles++;if(panel==null) openPanel() else closePanel(); return true }
             HotkeySequence.Result.WAKE -> { wakeScreen(); return true }
         }
     }
@@ -71,21 +74,28 @@ class SmartHomeHotkeyService:AccessibilityService() {
         if(panel!=null || !config.enabled) return
         val metrics=resources.displayMetrics
         val width=minOf((metrics.density*460).toInt(),(metrics.widthPixels*.48).toInt()).coerceAtLeast(1)
-        val view=SmartHomePanel(this,store,::closePanel) { off ->
-            if(off) { ownScreenOff=true; closePanel() }
-            else ownScreenOff=false
-        }
-        val lp=WindowManager.LayoutParams(width,WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-            PixelFormat.TRANSLUCENT).apply { gravity=Gravity.END or Gravity.TOP; title="Luncher Smart Home" }
+        var view:SmartHomePanel?=null
         try {
-            windowManager.addView(view,lp)
-            panel=view
-            view.translationX=width.toFloat()
-            view.animate().translationX(0f).setDuration(160).start()
-            view.requestFirstFocus()
-        } catch(_:Exception) { view.dispose() }
+            val created=SmartHomePanel(this,store,::closePanel) { off ->
+                if(off) { ownScreenOff=true; closePanel() }
+                else ownScreenOff=false
+            }
+            view=created
+            val lp=WindowManager.LayoutParams(width,WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT).apply { gravity=Gravity.END or Gravity.TOP; title="Luncher Smart Home" }
+            windowManager.addView(created,lp)
+            panel=created
+            lastOverlayFailure=null
+            created.translationX=width.toFloat()
+            created.animate().translationX(0f).setDuration(160).start()
+            created.requestFirstFocus()
+        } catch(e:Exception) {
+            lastOverlayFailure=e.javaClass.simpleName
+            if(panel===view && panel!=null) closePanel() else view?.dispose()
+            android.widget.Toast.makeText(this,"Smart Home overlay unavailable.",android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
     private fun closePanel() {
         val current=panel ?: return

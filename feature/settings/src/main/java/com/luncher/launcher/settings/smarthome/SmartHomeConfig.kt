@@ -14,6 +14,8 @@ internal enum class ActionKind(val area:DeviceArea,val title:String) {
     TV_VOLUME(DeviceArea.TV,"Volume"), TV_MUTE(DeviceArea.TV,"Mute"), TV_UNMUTE(DeviceArea.TV,"Unmute"),
     TV_AMBILIGHT_ON(DeviceArea.TV,"Ambilight on"), TV_AMBILIGHT_OFF(DeviceArea.TV,"Ambilight off"),
     TV_AMBILIGHT_STYLE(DeviceArea.TV,"Ambilight style"),
+    TV_AMBILIGHT_MENU(DeviceArea.TV,"Ambilight setting"),
+    TV_AMBILIGHT_HUE_ON(DeviceArea.TV,"Ambilight + Hue on"), TV_AMBILIGHT_HUE_OFF(DeviceArea.TV,"Ambilight + Hue off"),
     SOUNDBAR_POWER_ON(DeviceArea.SOUNDBAR,"Power on"), SOUNDBAR_POWER_OFF(DeviceArea.SOUNDBAR,"Power off"),
     SOUNDBAR_VOLUME(DeviceArea.SOUNDBAR,"Volume"), SOUNDBAR_MUTE(DeviceArea.SOUNDBAR,"Mute"),
     SOUNDBAR_UNMUTE(DeviceArea.SOUNDBAR,"Unmute"), SOUNDBAR_INPUT(DeviceArea.SOUNDBAR,"Input"), SOUNDBAR_MODE(DeviceArea.SOUNDBAR,"Sound mode"),
@@ -21,6 +23,7 @@ internal enum class ActionKind(val area:DeviceArea,val title:String) {
 internal data class HomeAction(val kind:ActionKind,val target:String="",val value:Int=0,val fade:Int=0,val detail:String="",val name:String="") {
     fun pretty()=kind.title+(if(name.isNotBlank()) " · "+name else "")+(when(kind) {
         ActionKind.HUE_BRIGHTNESS,ActionKind.TV_VOLUME,ActionKind.SOUNDBAR_VOLUME -> " · $value"
+        ActionKind.TV_AMBILIGHT_MENU -> if(target in listOf("ambilight_brightness","ambilight_saturation")) " · $value" else ""
         else -> ""
     })
     fun encode()=obj("kind" to kind.name,"target" to target,"value" to value,"fade" to fade,"detail" to detail,"name" to name)

@@ -61,7 +61,7 @@ class SmartHomeOverlayTest {
     }
     private fun positive() {
         val selector=By.res("android:id/button1")
-        if(!device.wait(Until.hasObject(selector),1500)) device.pressBack()
+        if(!device.wait(Until.hasObject(selector),3000) && device.hasObject(By.clazz("android.widget.EditText"))) device.pressBack()
         assertTrue("Missing dialog confirmation\n"+hierarchy(),device.wait(Until.hasObject(selector),5000))
         device.findObject(selector).click()
     }
@@ -72,6 +72,21 @@ class SmartHomeOverlayTest {
     private fun accessibilityDiagnostic()=command("dumpsys accessibility").lineSequence()
         .filter { it.contains("SmartHome") || it.contains("InputFilter",true) || it.contains("KeyEvent",true) }
         .take(30).joinToString("\n")
+    private fun boundService():SmartHomeHotkeyService? {
+        val field=SmartHomeHotkeyService::class.java.getDeclaredField("active").apply { isAccessible=true }
+        return (field.get(null) as? java.lang.ref.WeakReference<*>)?.get() as? SmartHomeHotkeyService
+    }
+    private fun diagnostic(service:SmartHomeHotkeyService):String {
+        var out=""
+        instrumentation.runOnMainSync {
+            fun field(name:String):Any?=SmartHomeHotkeyService::class.java.getDeclaredField(name).apply { isAccessible=true }.get(service)
+            val config=field("config")!!
+            fun configField(name:String)=config.javaClass.getDeclaredField(name).apply { isAccessible=true }.get(config)
+            val panel=field("panel") as? View
+            out="flags=${service.serviceInfo.flags}; enabled=${configField("enabled")}; key=${configField("key")}; matched=${field("matchedToggles")}; overlayError=${field("lastOverlayFailure")}; attached=${panel?.isAttachedToWindow}"
+        }
+        return out
+    }
     @Test fun actualSettingsEntryAndGlobalOverlayReturnsToPreviousApp() {
         val configurator=Configurator.getInstance()
         val previousFlags=configurator.uiAutomationFlags
@@ -125,8 +140,13 @@ class SmartHomeOverlayTest {
                 ?: throw AssertionError("Smart Home service not enabled in test emulator: "+command("settings get secure enabled_accessibility_services"))
             assertEquals(0,info.capabilities and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT)
             assertTrue(info.capabilities and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS != 0)
-            println("Before hardware key: "+accessibilityDiagnostic())
-            SystemClock.sleep(800)
+            val bindDeadline=SystemClock.uptimeMillis()+8000
+            while(boundService()==null && SystemClock.uptimeMillis()<bindDeadline) SystemClock.sleep(100)
+            val service=boundService() ?: throw AssertionError("Enabled service did not bind: "+accessibilityDiagnostic())
+            val filterDeadline=SystemClock.uptimeMillis()+5000
+            while(service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS==0 && SystemClock.uptimeMillis()<filterDeadline) SystemClock.sleep(100)
+            assertTrue("Key filtering not requested: "+diagnostic(service),service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS!=0)
+            println("Before hardware key: "+diagnostic(service))
             context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             device.waitForIdle()
             val previous=device.currentPackageName
@@ -137,7 +157,9 @@ class SmartHomeOverlayTest {
             // UiAutomation-injected keys may bypass the accessibility input filter. Ask the
             // isolated emulator host to send a genuine virtual hardware key via its console.
             java.io.File(context.filesDir,"smart-home-key-request").writeText("menu")
-            assertTrue("global side overlay not visible: "+accessibilityDiagnostic(),device.wait(Until.hasObject(By.text("Lighting")),10000))
+            if(!device.wait(Until.hasObject(By.text("Lighting")),10000)) {
+                throw AssertionError("global side overlay not visible: "+diagnostic(service)+"; "+accessibilityDiagnostic()+"; windows="+command("dumpsys window windows").lineSequence().filter { it.contains("Luncher Smart Home") || it.contains("mCurrentFocus") }.take(10).joinToString("; "))
+            }
             assertTrue(device.hasObject(By.text("Shortcuts")))
             assertTrue(device.hasObject(By.text("TV")))
             assertTrue(device.hasObject(By.text("Soundbar")))
@@ -154,6 +176,13 @@ class SmartHomeOverlayTest {
             assertTrue(device.wait(Until.hasObject(By.text("Screen · On")),5000))
             assertTrue(device.hasObject(By.text("Ambilight")));assertTrue(device.hasObject(By.text("Sound")))
             assertFalse(device.hasObject(By.text("Volume · 10")))
+            // Enter Ambilight first; advanced values stay in the relevant nested submenu.
+            device.pressDPadDown();device.pressDPadDown();device.pressDPadCenter()
+            assertTrue(device.wait(Until.hasObject(By.text("Brightness · 5")),5000))
+            assertTrue(device.hasObject(By.text("Saturation · 0")))
+            assertTrue(device.hasObject(By.text("Advanced")))
+            device.pressBack()
+            assertTrue(device.wait(Until.hasObject(By.text("Screen · On")),5000))
             device.pressDPadDown();device.pressDPadDown();device.pressDPadDown();device.pressDPadCenter()
             assertTrue(device.wait(Until.hasObject(By.text("Volume · 10")),5000))
             device.pressDPadDown();device.pressDPadCenter()
