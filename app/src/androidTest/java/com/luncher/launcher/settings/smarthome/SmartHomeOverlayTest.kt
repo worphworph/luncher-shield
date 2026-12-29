@@ -1,5 +1,6 @@
 package com.luncher.launcher.settings.smarthome
 
+import android.app.UiAutomation
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
@@ -19,6 +20,7 @@ import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.luncher.launcher.settings.SettingsActivity
@@ -37,13 +39,17 @@ import org.junit.runner.RunWith
 class SmartHomeOverlayTest {
     private val instrumentation=InstrumentationRegistry.getInstrumentation()
     private val context=ApplicationProvider.getApplicationContext<Context>()
-    private val device=UiDevice.getInstance(instrumentation)
+    private val device by lazy { UiDevice.getInstance(instrumentation) }
+    private val flags=UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
 
-    private fun command(cmd:String):String=instrumentation.uiAutomation.executeShellCommand(cmd).use { fd ->
+    private fun command(cmd:String):String=instrumentation.getUiAutomation(flags).executeShellCommand(cmd).use { fd ->
         android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText().trim() }
     }
 
     @Test fun actualSettingsEntryAndGlobalOverlayReturnsToPreviousApp() {
+        val configurator=Configurator.getInstance()
+        val previousFlags=configurator.uiAutomationFlags
+        configurator.setUiAutomationFlags(flags)
         waitForHomeScreen()
         val priorServices=command("settings get secure enabled_accessibility_services")
         val priorEnabled=command("settings get secure accessibility_enabled")
@@ -73,7 +79,8 @@ class SmartHomeOverlayTest {
             val end=SystemClock.uptimeMillis()+10000
             while(manager.getEnabledAccessibilityServiceList(-1).none { it.resolveInfo.serviceInfo.name==SmartHomeHotkeyService::class.java.name } && SystemClock.uptimeMillis()<end)
                 SystemClock.sleep(100)
-            val info=manager.getEnabledAccessibilityServiceList(-1).single { it.resolveInfo.serviceInfo.name==SmartHomeHotkeyService::class.java.name }
+            val info=manager.getEnabledAccessibilityServiceList(-1).firstOrNull { it.resolveInfo.serviceInfo.name==SmartHomeHotkeyService::class.java.name }
+                ?: throw AssertionError("Smart Home service not enabled in test emulator: "+command("settings get secure enabled_accessibility_services"))
             assertEquals(0,info.capabilities and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT)
             SystemClock.sleep(800)
             context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -99,6 +106,7 @@ class SmartHomeOverlayTest {
             else command("settings put secure accessibility_enabled '$priorEnabled'")
             // Config belongs to this isolated test installation; clear only its private test file.
             java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
+            configurator.setUiAutomationFlags(previousFlags)
         }
     }
 }
