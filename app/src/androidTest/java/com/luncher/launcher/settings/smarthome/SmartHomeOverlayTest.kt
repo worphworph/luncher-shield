@@ -176,11 +176,22 @@ class SmartHomeOverlayTest {
             while(service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS==0 && SystemClock.uptimeMillis()<filterDeadline) SystemClock.sleep(100)
             assertTrue("Key filtering not requested: "+diagnostic(service),service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS!=0)
             println("Before hardware key: "+diagnostic(service))
-            // Stock TV launcher is another package and is not a security/settings screen.
-            device.pressHome()
+            // Explicit stock TV launcher, since HOME may resolve to the test Luncher.
+            command("am start -n com.google.android.tvlauncher/.MainActivity")
+            fun waitExternal():String? {
+                val deadline=SystemClock.uptimeMillis()+6000
+                while(SystemClock.uptimeMillis()<deadline) {
+                    val current=device.currentPackageName
+                    if(current!=null && current!=context.packageName) return current
+                    SystemClock.sleep(100)
+                }
+                return null
+            }
+            val previous=waitExternal() ?: run {
+                command("am start -a android.settings.SETTINGS")
+                waitExternal()
+            } ?: throw AssertionError("External activity unavailable in the test emulator")
             device.waitForIdle()
-            val previous=device.currentPackageName
-            assertNotEquals(context.packageName,previous)
             // Unassigned keys never open a panel. Assigned key is one complete down/up.
             device.pressKeyCode(KeyEvent.KEYCODE_F8)
             assertFalse(device.wait(Until.hasObject(By.text("Lighting")),500))
