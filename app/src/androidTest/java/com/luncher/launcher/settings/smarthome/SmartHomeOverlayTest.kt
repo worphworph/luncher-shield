@@ -272,6 +272,7 @@ class SmartHomeOverlayTest {
             expectFocus("Reading")
             for(name in initial.take(8)+lowerNames) assertTrue("Missing $name",panelHas(service,name))
             for(name in initial.drop(8)+listOf("Refresh","Close","Shortcuts","TV","Lighting","Soundbar")) assertFalse("Unexpected $name",panelHas(service,name))
+            SystemClock.sleep(300)
             val lowerBefore=lowerNames.associateWith { panelBounds(service,it) }
             val overlayBounds=android.graphics.Rect()
             instrumentation.runOnMainSync {
@@ -346,6 +347,18 @@ class SmartHomeOverlayTest {
             }
             assertFalse("Overlay did not close",attached);device.waitForIdle();assertEquals(previous,device.currentPackageName)
             assertEquals(swapped,profileOrder())
+            // Reopen through the bound hotkey callback and verify an existing launcher action
+            // is routed to its original dialog, not rewritten or duplicated.
+            instrumentation.runOnMainSync {
+                val callback=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply { isAccessible=true }
+                val now=SystemClock.uptimeMillis()
+                assertEquals(true,callback.invoke(service,KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_F9,0)))
+                assertEquals(true,callback.invoke(service,KeyEvent(now,now+100,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_F9,0)))
+            }
+            assertTrue(waitPanel(service,"Control Center",5000,true));assertTrue(panelHas(service,"Tile 9"))
+            remoteSelect("Launcher setup");assertTrue(waitPanel(service,"Layouts"));remoteSelect("Layouts")
+            assertTrue("Existing layout dialog route",device.wait(Until.hasObject(By.text("Save layout")),8000))
+            device.pressBack()
             println("CONTROL_CENTER_UI_VERIFIED 10 shortcuts, pagination, cross-page move/cancel/save, fixed lower actions, editable catalog/search/color, existing settings, nested local device controls and fixture readback")
         } finally {
             if(priorServices=="null" || priorServices.isBlank()) command("settings delete secure enabled_accessibility_services")
