@@ -269,18 +269,19 @@ internal class SmartHomePanel(
     }
     private fun showTv(t:TvSnapshot) {
         page("TV",null)
-        if(t.screen!=null) button("Screen · "+t.screen,R.drawable.smart_home_tv) { tvScreen(t) }
-        if(t.ambilightPower!=null || t.styles.isNotEmpty() || t.menu.isNotEmpty() || t.huePower!=null) button("Ambilight",R.drawable.smart_home_palette) { tvAmbilight(t) }
-        if(t.volume!=null || t.muted!=null) button("Sound",R.drawable.smart_home_volume_up) { tvSound(t) }
-        button("Refresh",R.drawable.smart_home_refresh) { television(true) }
-        requestFirstFocus()
-    }
-    private fun tvScreen(t:TvSnapshot) {
-        page("TV · Screen",{ showTv(t) })
-        label("Screen: "+(t.screen ?: "Unavailable"))
-        if(t.screen!=null) button(if(t.screen=="On") "Screen off" else "Screen on",R.drawable.smart_home_power_settings_new) {
-            run(listOf(HomeAction(if(t.screen=="On") ActionKind.TV_SCREEN_OFF else ActionKind.TV_SCREEN_ON)))
+        if(t.screen!=null) button("Screen · "+t.screen,R.drawable.smart_home_tv) {
+            // A direct TV row is the explicit one-press screen toggle. Profiles keep their
+            // separate confirmation; only verified screen-off triggers the wake sequence.
+            runNow(listOf(HomeAction(if(t.screen=="On") ActionKind.TV_SCREEN_OFF else ActionKind.TV_SCREEN_ON)))
         }
+        if(t.volume!=null && t.min!=null && t.max!=null && t.max>=t.min) button("Volume · "+t.volume,R.drawable.smart_home_volume_up) {
+            page("TV volume",{ showTv(t) })
+            slider("Volume",t.min,t.max,t.volume) { run(listOf(HomeAction(ActionKind.TV_VOLUME,value=it))) }
+            requestFirstFocus()
+        }
+        if(t.muted!=null) button(if(t.muted) "Unmute" else "Mute",R.drawable.smart_home_volume_off) { run(listOf(HomeAction(if(t.muted) ActionKind.TV_UNMUTE else ActionKind.TV_MUTE))) }
+        if(t.ambilightPower!=null || t.styles.isNotEmpty() || t.menu.isNotEmpty() || t.huePower!=null) button("Ambilight",R.drawable.smart_home_palette) { tvAmbilight(t) }
+        button("Refresh",R.drawable.smart_home_refresh) { television(true) }
         requestFirstFocus()
     }
     private fun tvAmbilight(t:TvSnapshot) {
@@ -317,16 +318,6 @@ internal class SmartHomePanel(
             }
             requestFirstFocus()
         }
-        requestFirstFocus()
-    }
-    private fun tvSound(t:TvSnapshot) {
-        page("TV · Sound",{ showTv(t) })
-        if(t.volume!=null && t.min!=null && t.max!=null && t.max>=t.min) button("Volume · "+t.volume,R.drawable.smart_home_volume_up) {
-            page("TV volume",{ tvSound(t) })
-            slider("Volume",t.min,t.max,t.volume) { run(listOf(HomeAction(ActionKind.TV_VOLUME,value=it))) }
-            requestFirstFocus()
-        }
-        if(t.muted!=null) button(if(t.muted) "Unmute" else "Mute",R.drawable.smart_home_volume_off) { run(listOf(HomeAction(if(t.muted) ActionKind.TV_UNMUTE else ActionKind.TV_MUTE))) }
         requestFirstFocus()
     }
     private fun soundbar(refresh:Boolean=false) {
