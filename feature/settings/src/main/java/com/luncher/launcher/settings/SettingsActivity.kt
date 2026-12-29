@@ -91,10 +91,7 @@ class SettingsActivity : Activity() {
         entries.post { if(!isFinishing && !isDestroyed) open(entry) }
     }
 
-    companion object {
-        private const val CONTROL_CENTER_ENTRY="com.luncher.launcher.settings.CONTROL_CENTER_ENTRY"
-        internal fun controlCenterIntent(context:android.content.Context,entry:String)=Intent(context,SettingsActivity::class.java).putExtra(CONTROL_CENTER_ENTRY,entry)
-    }
+
 
     override fun onStart() {
         super.onStart()
@@ -690,11 +687,13 @@ class SettingsActivity : Activity() {
 
     private fun layoutError() = Toast.makeText(this, R.string.settings_layout_error, Toast.LENGTH_LONG).show()
 
-    private companion object {
-        const val IMPORT_SCL = 201
-        const val IMPORT_PROFILE = 202
-        const val EXPORT_PROFILE = 203
-        const val CHOOSE_LAYOUT_FOLDER = 204
+    companion object {
+        private const val CONTROL_CENTER_ENTRY="com.luncher.launcher.settings.CONTROL_CENTER_ENTRY"
+        internal fun controlCenterIntent(context:android.content.Context,entry:String)=Intent(context,SettingsActivity::class.java).putExtra(CONTROL_CENTER_ENTRY,entry)
+        private const val IMPORT_SCL = 201
+        private const val IMPORT_PROFILE = 202
+        private const val EXPORT_PROFILE = 203
+        private const val CHOOSE_LAYOUT_FOLDER = 204
     }
 
     /**
