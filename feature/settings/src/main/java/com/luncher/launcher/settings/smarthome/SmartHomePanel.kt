@@ -117,7 +117,18 @@ internal class SmartHomePanel(
         this.text=text;isAllCaps=false;isFocusable=true;id=View.generateViewId();setOnClickListener { if(!busy) action() }
         decorate(this,icon,false)
         contents.addView(this,LayoutParams(-1,-2).apply { topMargin=dp(4) })
-        if(first==null) { first=this;nextFocusUpId=tabs[active.ordinal].id;tabs.forEach { it.nextFocusDownId=id } }
+        if(first==null) {
+            first=this;nextFocusUpId=tabs[active.ordinal].id;tabs.forEach { it.nextFocusDownId=id }
+            // ScrollView's geometric search may keep focus inside content after a restored
+            // selection. Its first row always returns to the corresponding tab on D-pad Up.
+            setOnKeyListener { _,key,event ->
+                if(key!=KeyEvent.KEYCODE_DPAD_UP) false
+                else {
+                    if(event.action==KeyEvent.ACTION_UP) tabs[active.ordinal].requestFocus()
+                    true
+                }
+            }
+        }
     }
     private fun page(title:String,back:(()->Unit)?) {
         contents.removeAllViews();first=null;backPage=back;status.text=title
