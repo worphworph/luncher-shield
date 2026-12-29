@@ -33,9 +33,9 @@ class SmartHomeTest {
         assertEquals(77,roundtrip.profiles.single().actions.single().value)
     }
     @Test fun compactPanelWidthPaletteAndSevenTileGridAreDeterministic() {
-        assertEquals(387,smartHomePanelWidthPx(1920,2f)) // ~20.2% of 1080p TV
-        assertEquals(387,smartHomePanelWidthPx(1920,1.5f))
-        assertEquals(775,smartHomePanelWidthPx(3840,2f))
+        assertEquals(422,smartHomePanelWidthPx(1920,2f)) // 22% default
+        assertEquals(422,smartHomePanelWidthPx(1920,1.5f))
+        assertEquals(844,smartHomePanelWidthPx(3840,2f))
         assertEquals(180,smartHomePanelWidthPx(180,1f)) // never clip beyond actual screen
         assertEquals(0xffff7043.toInt(),com.luncher.domain.appearance.colorRoles(com.luncher.domain.appearance.ThemeAppearance()).homeAccent)
         val left=KeyEvent.KEYCODE_DPAD_LEFT;val right=KeyEvent.KEYCODE_DPAD_RIGHT
@@ -54,6 +54,41 @@ class SmartHomeTest {
         assertEquals("Profile 5",draft.last().name)
         assertEquals(profiles,config.copy(profiles=profiles).profiles) // cancel does not change original
         assertEquals(draft,SmartHomeConfig.decode(config.copy(profiles=draft).encode()).profiles)
+    }
+    @Test fun controlCenterGeometryAndIndependentAppearanceMigrateAndFit() {
+        assertEquals(345,smartHomePanelWidthPx(1920,2f,18))
+        assertEquals(537,smartHomePanelWidthPx(1920,2f,28))
+        assertEquals(691,smartHomePanelWidthPx(3840,2f,18))
+        assertEquals(1075,smartHomePanelWidthPx(3840,2f,28))
+        assertEquals(1f,screenVisualScale(1920,2f),.0001f)
+        assertEquals(2f,screenVisualScale(3840,2f),.0001f)
+        val old=ControlCenterAppearance.decode(JSONObject().put("radius",11).put("opacity",73).put("panel",0xff102030.toInt()))
+        assertEquals(11,old.radius);assertEquals(73,old.opacity);assertEquals(0xff102030.toInt(),old.panel)
+        assertEquals(22,old.widthPercent);assertEquals(100,old.shortcutTextPercent);assertEquals(100,old.shortcutIconPercent);assertEquals(100,old.listTextPercent)
+        val custom=old.copy(widthPercent=28,shortcutTextPercent=125,shortcutIconPercent=85,listTextPercent=115)
+        assertEquals(custom,ControlCenterAppearance.decode(custom.encode()))
+        val clamped=ControlCenterAppearance.decode(JSONObject().put("widthPercent",100).put("shortcutTextPercent",1).put("shortcutIconPercent",200).put("listTextPercent",0))
+        assertEquals(28,clamped.widthPercent);assertEquals(85,clamped.shortcutTextPercent);assertEquals(125,clamped.shortcutIconPercent);assertEquals(85,clamped.listTextPercent)
+        for(sizes in listOf(ControlCenterAppearance(),ControlCenterAppearance(shortcutTextPercent=125,shortcutIconPercent=125,listTextPercent=125),
+            ControlCenterAppearance(shortcutTextPercent=85,shortcutIconPercent=85,listTextPercent=85))) {
+            val rows=centerRowSizes(960,1f,4,7,sizes)
+            val occupied=rows.tile*4+rows.action*7+66+13
+            assertTrue("Measured area occupied: $occupied",occupied in 945..960)
+            val expectedTile=34*sizes.shortcutIconPercent/100f+3+2*16*sizes.shortcutTextPercent/100f*1.25f+8
+            assertTrue(rows.tile+.5f>=expectedTile)
+        }
+        val narrow=centerRowSizes(960,1f,4,7,old.copy(widthPercent=18))
+        val wide=centerRowSizes(960,1f,4,7,old.copy(widthPercent=28))
+        assertEquals(narrow,wide)
+    }
+    @Test fun cycleLabelsOnlyDisplayKnownActualReadback() {
+        assertEquals("Standard",cycleModeTitle("STANDARD"))
+        assertEquals("Surround",cycleModeTitle("SURROUND"))
+        assertEquals("Adaptive",cycleModeTitle("ADAPTIVE"))
+        assertEquals("Game Pro",cycleModeTitle("GAME"))
+        assertNull(cycleModeTitle("GAME_PRO"));assertNull(cycleModeTitle("UNKNOWN"));assertNull(cycleModeTitle(null))
+        assertTrue(HomeProfile("Cycle",listOf(HomeAction(ActionKind.SOUNDBAR_NEXT_MODE))).isSingleModeCycle())
+        assertFalse(HomeProfile("Profile",listOf(HomeAction(ActionKind.SOUNDBAR_NEXT_MODE),HomeAction(ActionKind.TV_VOLUME))).isSingleModeCycle())
     }
     @Test fun combinedPanelPagingAndConfigMigrationRetainActionsAndOldIcons() {
         assertEquals(1,shortcutPageCount(7))

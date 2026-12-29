@@ -42,6 +42,14 @@ internal fun shortcutGridNeighbor(index:Int,count:Int,key:Int):Int? {
     }
 }
 internal const val SHORTCUT_PAGE_SIZE=8
+internal fun cycleModeTitle(mode:String?):String?=when(mode) {
+    "STANDARD"->"Standard"
+    "SURROUND"->"Surround"
+    "ADAPTIVE"->"Adaptive"
+    "GAME"->"Game Pro"
+    else->null
+}
+internal fun HomeProfile.isSingleModeCycle()=actions.size==1 && actions[0].kind==ActionKind.SOUNDBAR_NEXT_MODE
 internal fun shortcutPageCount(count:Int)=maxOf(1,(count+SHORTCUT_PAGE_SIZE-1)/SHORTCUT_PAGE_SIZE)
 internal fun pagedMoveNeighbor(index:Int,count:Int,key:Int):Int? {
     if(index !in 0 until count) return null
@@ -56,6 +64,26 @@ internal fun pagedMoveNeighbor(index:Int,count:Int,key:Int):Int? {
         else -> null
     }
 }
+internal data class CenterRowSizes(val tile:Int,val action:Int)
+/** Fit a uniform row grid to the real viewport, keeping text/icon minima and sensible caps. */
+internal fun centerRowSizes(viewport:Int,scale:Float,gridRows:Int,actions:Int,a:ControlCenterAppearance):CenterRowSizes {
+    fun px(n:Float)=(n*scale+.5f).toInt().coerceAtLeast(1)
+    val gap=2*px(3f)
+    val divider=if(gridRows>0 && actions>0) px(1f)+2*px(6f) else 0
+    val free=(viewport-gap*(gridRows+actions)-divider).coerceAtLeast(0)
+    val minTile=px(34f*a.shortcutIconPercent/100f+3f+2*16f*a.shortcutTextPercent/100f*1.25f+8f)
+    val minAction=px(maxOf(24f*a.listTextPercent/100f,18f*a.listTextPercent/100f*1.25f)+8f)
+    val maxTile=maxOf(minTile,px(108f));val maxAction=maxOf(minAction,px(76f))
+    fun tile(u:Float)=(u*1.38f+.5f).toInt().coerceIn(minTile,maxTile)
+    fun row(u:Float)=(u+.5f).toInt().coerceIn(minAction,maxAction)
+    if(minTile*gridRows+minAction*actions>free) return CenterRowSizes(minTile,minAction)
+    var low=0f;var high=maxOf(maxTile/1.38f,maxAction.toFloat())+1f
+    repeat(16) {
+        val mid=(low+high)/2f
+        if(tile(mid)*gridRows+row(mid)*actions<=free) low=mid else high=mid
+    }
+    return CenterRowSizes(tile(low),row(low))
+}
 /** One Control Center with a paged eight-tile grid, fixed quick actions, and nested device pages. */
 internal class SmartHomePanel(
     context:Context,private val store:SmartHomeStore,private val close:()->Unit,
@@ -68,9 +96,8 @@ internal class SmartHomePanel(
     private val worker=Executors.newSingleThreadExecutor()
     private val main=Handler(Looper.getMainLooper())
     private val palette=colorRoles(ThemeAppearance())
-    // A TV may render its system UI at 1080p even with a 4K output. Scale the visual
-    // metrics against the panel's actual pixel width, preserving the mockup proportions.
-    private val visualScale=resources.displayMetrics.let { minOf(it.density,smartHomePanelWidthPx(it.widthPixels,it.density)/387f) }
+    // Screen/DPI scale is independent of the width setting. Width only adds horizontal space.
+    private val visualScale=resources.displayMetrics.let { screenVisualScale(it.widthPixels,it.density) }
     private val contents=LinearLayout(context).apply { orientation=VERTICAL;clipChildren=false;clipToPadding=false }
     private val sectionTitle=Button(context).apply {
         id=View.generateViewId();isAllCaps=false;setTypeface(null,Typeface.BOLD);visualText(22f)
@@ -78,6 +105,10 @@ internal class SmartHomePanel(
     }
     private val status=TextView(context).apply { visualText(14f);setTextColor(palette.onSurfaceVariant) }
     private val scroll=ScrollView(context).apply { isFillViewport=true;addView(contents) }
+    private var rootGridRows:List<LinearLayout> = emptyList()
+    private var rootGridArea:LinearLayout?=null
+    private var rootGridCount=0
+    private var rootActionRows:List<Button> = emptyList()
     private var shortcutPage=0
     private var lastGridIndex=0
     private var lastDevice:Category?=null
@@ -92,6 +123,9 @@ internal class SmartHomePanel(
     private var hueCache:HueInventory?=null
     private var tvCache:TvSnapshot?=null
     private var soundbarCache:SoundbarSnapshot?=null
+    private var cycleMode:String?=null
+    private var modeReadGeneration=0
+    private val cycleTiles=mutableListOf<Pair<Button,HomeProfile>>()
     private var moveOriginal:List<HomeProfile>?=null
     private var moveDraft:MutableList<HomeProfile>?=null
     private var movingIndex:Int?=null
@@ -129,7 +163,7 @@ internal class SmartHomePanel(
             }
         }
         button.stateListAnimator=null;button.elevation=dp(2).toFloat()
-        val size=dp(if(tile)34 else if(tab)26 else 24)
+        val size=px(if(tile) 34f*appearance.shortcutIconPercent/100f else if(tab)26f else 24f*appearance.listTextPercent/100f)
         val custom=profile?.let { MaterialIconCatalog.drawable(context,it.materialIcon,it.iconColor ?: profileColor(it.icon)) }
         val graphic=(custom ?: (if(icon!=0) context.getDrawable(icon)?.mutate() else null))?.apply {
             setBounds(0,0,size,size)
@@ -137,10 +171,12 @@ internal class SmartHomePanel(
         }
         if(tab || tile) {
             button.setCompoundDrawables(null,graphic,null,null);button.compoundDrawablePadding=dp(if(tile)3 else 0)
-            button.gravity=Gravity.CENTER;button.visualText(if(tile) 16f else 13f)
+            button.gravity=Gravity.CENTER;button.includeFontPadding=false
+            button.visualText(if(tile) 16f*appearance.shortcutTextPercent/100f else 13f)
         } else {
             button.setCompoundDrawablesRelative(graphic,null,null,null);button.compoundDrawablePadding=dp(12)
-            button.gravity=Gravity.START or Gravity.CENTER_VERTICAL;button.visualText(18f)
+            button.gravity=Gravity.START or Gravity.CENTER_VERTICAL;button.includeFontPadding=false
+            button.visualText(18f*appearance.listTextPercent/100f)
             button.setPadding(dp(12),dp(4),dp(12),dp(4));button.minHeight=dp(38)
         }
         button.minimumHeight=0
@@ -168,12 +204,31 @@ internal class SmartHomePanel(
                 true
             }
         }
-        addView(sectionTitle,LayoutParams(-1,dp(54)).apply { bottomMargin=dp(4) })
+        addView(sectionTitle,LayoutParams(-1,dp(54)).apply { bottomMargin=dp(3) })
+        addView(separator().apply { tag="control_center_header_separator" },separatorParams())
         addView(status,LayoutParams(-1,-2));status.visibility=View.GONE
         addView(scroll,LayoutParams(-1,0,1f))
+        scroll.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_-> resizeRootRows() }
         shortcuts()
+        refreshCycleModeOnOpen()
     }
-    private fun dp(n:Int)=(n*visualScale+.5f).toInt()
+    private fun px(n:Float)=(n*visualScale+.5f).toInt().coerceAtLeast(1)
+    private fun dp(n:Int)=if(n==0) 0 else px(n.toFloat())
+    private fun separator()=View(context).apply { setBackgroundColor(0x456a7b8d) }
+    private fun separatorParams()=LayoutParams(-1,dp(1)).apply {
+        topMargin=dp(6);bottomMargin=dp(6);marginStart=dp(5);marginEnd=dp(5)
+    }
+    private fun rowSizes(gridRows:Int,actions:Int):CenterRowSizes {
+        val available=scroll.height.takeIf { it>0 } ?: (resources.displayMetrics.heightPixels-dp(95)).coerceAtLeast(1)
+        return centerRowSizes(available,visualScale,gridRows,actions,appearance)
+    }
+    private fun resizeRootRows() {
+        if(active!=Category.SHORTCUTS || backPage!=null || scroll.height<=0) return
+        val m=rowSizes(rootGridCount,rootActionRows.size)
+        fun update(view:View,height:Int) { if(view.layoutParams.height!=height) view.layoutParams=view.layoutParams.apply { this.height=height } }
+        rootGridArea?.let { update(it,rootGridCount*(m.tile+2*dp(3))) }
+        rootGridRows.forEach { update(it,m.tile) };rootActionRows.forEach { update(it,m.action) }
+    }
     private fun TextView.visualText(size:Float) { setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size*visualScale) }
     private fun label(text:String) { contents.addView(TextView(context).apply { this.text=text;visualText(16f);setTextColor(adaptiveForeground(panelColor));setPadding(0,dp(5),0,dp(5)) }) }
     private fun button(text:String, icon:Int=R.drawable.smart_home_tune, action:()->Unit):Button=Button(context).apply {
@@ -184,6 +239,7 @@ internal class SmartHomePanel(
     }
     private fun message(text:String) { status.text=text;status.visibility=if(text.isBlank()) View.GONE else View.VISIBLE }
     private fun page(title:String,back:(()->Unit)?) {
+        rootGridRows=emptyList();rootGridArea=null;rootGridCount=0;rootActionRows=emptyList();cycleTiles.clear()
         contents.removeAllViews();contents.gravity=Gravity.TOP;first=null;backPage=back
         sectionTitle.text=title;sectionTitle.isFocusable=false;sectionTitle.nextFocusDownId=View.NO_ID
         message("");scroll.scrollTo(0,0)
@@ -203,9 +259,9 @@ internal class SmartHomePanel(
     fun requestFirstFocus() { post {
         if(!disposed) (first ?: sectionTitle.takeIf { it.isFocusable })?.requestFocus()
     } }
-    private fun <T>task(work:()->T,done:(T)->Unit) {
+    private fun <T>task(work:()->T,showWorking:Boolean=true,done:(T)->Unit) {
         if(disposed || busy) return
-        busy=true;val id=++request;message("Working…")
+        busy=true;val id=++request;if(showWorking) message("Working…")
         worker.execute {
             val r=runCatching(work)
             main.post {
@@ -265,6 +321,24 @@ internal class SmartHomePanel(
             button(a.title,actionIcon(a)) { openQuickAction(a) }
         requestFirstFocus()
     }
+    private fun labelFor(profile:HomeProfile)=if(profile.isSingleModeCycle()) cycleModeTitle(cycleMode) ?: profile.name else profile.name
+    private fun updateCycleTiles() {
+        for((tile,profile) in cycleTiles) if(tile.isAttachedToWindow) {
+            tile.text=labelFor(profile)
+            tile.contentDescription=labelFor(profile)+" · Next sound mode"+(if(tile.isActivated) ", moving" else "")
+        }
+    }
+    private fun refreshCycleModeOnOpen() {
+        val config=cfg
+        if(config.soundbarEndpoint()==null || config.profiles.none { it.isSingleModeCycle() }) return
+        val epoch=++modeReadGeneration
+        worker.execute {
+            val mode=runCatching { SoundbarClient().currentMode(config) }.getOrNull()
+            main.post {
+                if(!disposed && epoch==modeReadGeneration) { cycleMode=mode;updateCycleTiles() }
+            }
+        }
+    }
     private fun shortcuts(focusIndex:Int?=null,headerFocus:Boolean=false,focusAction:QuickAction?=null) {
         active=Category.SHORTCUTS
         val config=cfg;val profiles=moveDraft ?: config.profiles
@@ -283,23 +357,26 @@ internal class SmartHomePanel(
         } else sectionTitle.visualText(23f)
         contents.gravity=Gravity.CENTER_VERTICAL
         val gridRows=minOf(4,(profiles.size+1)/2)
-        val h=resources.displayMetrics.heightPixels-dp(80+6*(gridRows+quick.size))
-        val unit=(h/(quick.size+gridRows*1.38f).coerceAtLeast(1f)).toInt().coerceIn(dp(36),dp(68))
-        val tileH=(unit*1.38f).toInt().coerceIn(dp(50),dp(94))
+        val sizes=rowSizes(gridRows,quick.size)
+        val gridViews=mutableListOf<LinearLayout>()
         val tiles=mutableListOf<Button>()
-        for(rowIndex in 0 until gridRows) {
+        val gridArea=LinearLayout(context).apply { orientation=VERTICAL;gravity=Gravity.TOP;clipChildren=false;clipToPadding=false }
+        if(gridRows>0) contents.addView(gridArea,LayoutParams(-1,gridRows*(sizes.tile+2*dp(3))))
+        for(rowIndex in 0 until (shown.size+1)/2) {
             val rowProfiles=shown.drop(rowIndex*2).take(2)
-            val row=LinearLayout(context).apply { orientation=HORIZONTAL;clipChildren=false;clipToPadding=false }
-            contents.addView(row,LayoutParams(-1,tileH).apply { topMargin=dp(4);bottomMargin=dp(2) })
+            val row=LinearLayout(context).apply { orientation=HORIZONTAL;weightSum=2f;clipChildren=false;clipToPadding=false }
+            gridViews.add(row)
+            gridArea.addView(row,LayoutParams(-1,sizes.tile).apply { topMargin=dp(3);bottomMargin=dp(3) })
             for((column,profile) in rowProfiles.withIndex()) {
                 val index=start+rowIndex*2+column
                 val tile=Button(context).apply {
-                    text=profile.name;contentDescription=profile.name;isAllCaps=false;isFocusable=true
+                    text=labelFor(profile);contentDescription=labelFor(profile)+(if(profile.isSingleModeCycle()) " · Next sound mode" else "");isAllCaps=false;isFocusable=true
                     id=View.generateViewId();minWidth=0;minimumWidth=0;setPadding(dp(4),dp(4),dp(4),dp(4))
                     maxLines=2;ellipsize=TextUtils.TruncateAt.END
                     decorate(this,profile.icon.drawable,tile=true,moving=movingIndex==index,profile=profile)
                     isActivated=movingIndex==index
-                    if(movingIndex==index) contentDescription=profile.name+", moving"
+                    if(movingIndex==index) contentDescription=labelFor(profile)+", moving"
+                    if(profile.isSingleModeCycle()) cycleTiles.add(this to profile)
                     setOnClickListener {
                         if(!busy && moveDraft==null) runNow(profile.actions,{ shortcuts(index) })
                         else if(!busy && movingIndex==index) commitMove()
@@ -308,17 +385,16 @@ internal class SmartHomePanel(
                 }
                 tiles.add(tile);row.addView(tile,LayoutParams(0,-1,1f).apply { marginStart=dp(2);marginEnd=dp(2) })
             }
-            repeat(2-rowProfiles.size) { row.addView(View(context),LayoutParams(0,-1,1f).apply { marginStart=dp(2);marginEnd=dp(2) }) }
         }
-        if(gridRows>0 && quick.isNotEmpty()) contents.addView(View(context).apply { setBackgroundColor(0x456a7b8d) },
-            LayoutParams(-1,dp(1)).apply { topMargin=dp(8);bottomMargin=dp(5);marginStart=dp(5);marginEnd=dp(5) })
+        if(gridRows>0 && quick.isNotEmpty()) contents.addView(separator().apply { tag="control_center_quick_separator" },separatorParams())
         val lower=quick.map { action ->
             button(action.title,actionIcon(action)) { if(moveDraft==null) openQuickAction(action) }.apply {
-                layoutParams=LayoutParams(-1,unit).apply { topMargin=dp(4);bottomMargin=dp(2) }
+                layoutParams=LayoutParams(-1,sizes.action).apply { topMargin=dp(3);bottomMargin=dp(3) }
                 isFocusable=moveDraft==null && actionAvailable(action)
                 isEnabled=actionAvailable(action)
             }
         }
+        rootGridRows=gridViews;rootGridArea=gridArea.takeIf { gridRows>0 };rootGridCount=gridRows;rootActionRows=lower
         val availableLower=lower.filter { it.isFocusable }
         first=tiles.firstOrNull() ?: availableLower.firstOrNull()
         sectionTitle.nextFocusDownId=first?.id ?: View.NO_ID
@@ -617,17 +693,28 @@ internal class SmartHomePanel(
     }
     private fun runNow(actions:List<HomeAction>,returnPage:()->Unit=::showSelected) {
         val config=cfg
+        val cycle=actions.size==1 && actions[0].kind==ActionKind.SOUNDBAR_NEXT_MODE
+        val modeChange=actions.any { it.kind==ActionKind.SOUNDBAR_NEXT_MODE || it.kind==ActionKind.SOUNDBAR_MODE }
+        if(modeChange) modeReadGeneration++
         task({
-            ProfileRunner().run(config,actions).also { results ->
+            val results=ProfileRunner().run(config,actions).also { results ->
                 val off=results.any { it.action.kind==ActionKind.TV_SCREEN_OFF && it.message=="Verified" }
                 val on=results.any { it.action.kind==ActionKind.TV_SCREEN_ON && it.message=="Verified" }
                 if(off || on) main.post { screenState(off) }
             }
-        }) { results ->
+            val actual=if(modeChange) runCatching { SoundbarClient().currentMode(config) }.getOrNull() else null
+            results to actual
+        },showWorking=!cycle) { (results,actual) ->
             if(actions.any { it.kind.area==DeviceArea.LIGHTING }) hueCache=null
             if(actions.any { it.kind.area==DeviceArea.TV }) tvCache=null
             if(actions.any { it.kind.area==DeviceArea.SOUNDBAR }) soundbarCache=null
-            if(results.isNotEmpty() && results.all { it.message.startsWith("Verified") }) {
+            if(modeChange) { cycleMode=actual;updateCycleTiles() }
+            if(cycle) {
+                // Do not replace the root with Result and do not move focus on success or mismatch.
+                // The displayed mode always comes from the actual fresh read, never the attempted write.
+                message("")
+                android.widget.Toast.makeText(context,results.joinToString(" · ") { it.message }.ifBlank { "No command result" },android.widget.Toast.LENGTH_SHORT).show()
+            } else if(results.isNotEmpty() && results.all { it.message.startsWith("Verified") }) {
                 returnPage()
                 android.widget.Toast.makeText(context,results.joinToString(" · ") { it.message },android.widget.Toast.LENGTH_SHORT).show()
             } else {

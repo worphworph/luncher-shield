@@ -52,10 +52,12 @@ internal class SoundbarClient(private val transport:LanTransport=DirectLanTransp
     private fun text(result:JSONObject,key:String):String?=
         result.optString(key).takeIf { it.matches(Regex("[A-Za-z0-9_ .-]{1,64}")) }
     fun identify(c:SmartHomeConfig):String=text(call(c,"getIdentifier"),"identifier") ?: throw IllegalStateException("Unknown soundbar identity")
+    /** Read only the current mode; used once on panel open and after a user action. */
+    fun currentMode(c:SmartHomeConfig):String?=text(call(c,"soundModeControl"),"soundMode")
     fun snapshot(c:SmartHomeConfig):SoundbarSnapshot {
         val power=runCatching { when(text(call(c,"powerControl"),"power")) { "powerOn"->true; "powerOff"->false;else->null } }.getOrNull()
         val input=runCatching { text(call(c,"inputSelectControl"),"inputSource") }.getOrNull()
-        val mode=runCatching { text(call(c,"soundModeControl"),"soundMode") }.getOrNull()
+        val mode=runCatching { currentMode(c) }.getOrNull()
         val volume=runCatching { call(c,"getVolume").optString("volume").toIntOrNull()?.takeIf { it in 0..100 } }.getOrNull()
         val muted=runCatching { call(c,"getMute").opt("mute") as? Boolean }.getOrNull()
         val codec=runCatching { text(call(c,"getCodec"),"codec") }.getOrNull()

@@ -455,6 +455,55 @@ class SmartHomeOverlayTest {
         }
     }
 
+    @Test fun controlCenterFourSizeSlidersPersist() {
+        val configurator=Configurator.getInstance()
+        val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)
+        device.pressHome();waitForHomeScreen()
+        val fixtureStore=android.util.AtomicFile(java.io.File(context.noBackupFilesDir,"smart-home.json"))
+        fun readConfig()=org.json.JSONObject(fixtureStore.readFully().toString(Charsets.UTF_8))
+        fun waitSaved(label:String,condition:()->Boolean) {
+            val until=SystemClock.uptimeMillis()+5000
+            while(SystemClock.uptimeMillis()<until) {
+                if(runCatching(condition).getOrDefault(false)) { device.waitForIdle();return }
+                SystemClock.sleep(100)
+            }
+            assertTrue("Not persisted: $label\n"+hierarchy(),runCatching(condition).getOrDefault(false))
+            device.waitForIdle()
+        }
+        fun focusSlider() {
+            fun focusedClass()=device.findObject(By.focused(true))?.className
+            device.pressDPadDown()
+            for(step in 0..4) { if(focusedClass()=="android.widget.SeekBar") break;device.pressDPadUp();SystemClock.sleep(80) }
+            for(step in 0..5) { if(focusedClass()=="android.widget.SeekBar") break;device.pressDPadDown();SystemClock.sleep(80) }
+            assertEquals("Remote must focus slider: "+hierarchy(),"android.widget.SeekBar",focusedClass())
+        }
+        try {
+            ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use {
+                waitForFocus(SmartHomeSettingsActivity::class.java)
+                click("Control Center appearance")
+                val fields=listOf(
+                    Triple("Panel width · 22%","widthPercent",23),
+                    Triple("Shortcut text size · 100%","shortcutTextPercent",105),
+                    Triple("Shortcut icon size · 100%","shortcutIconPercent",105),
+                    Triple("List text and icon size · 100%","listTextPercent",105))
+                for((label,key,value) in fields) {
+                    click(label);focusSlider()
+                    assertTrue(device.pressDPadRight())
+                    assertTrue("D-pad changes $key: "+hierarchy(),device.wait(Until.hasObject(By.text(value.toString())),5000))
+                    positive()
+                    waitSaved(key) { readConfig().getJSONObject("appearance").optInt(key)==value }
+                }
+                val saved=readConfig().getJSONObject("appearance")
+                assertEquals(6,saved.optInt("radius"));assertEquals(87,saved.optInt("opacity"))
+                assertEquals(0xff18212b.toInt(),saved.optInt("panel"))
+                click("Back")
+            }
+        } finally {
+            java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
+            configurator.setUiAutomationFlags(previousFlags)
+        }
+    }
+
     @Test fun controlCenterMaterialSearchColorPersist() {
         val configurator=Configurator.getInstance()
         val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)

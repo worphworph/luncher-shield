@@ -368,6 +368,10 @@ class SmartHomeSettingsActivity:Activity() {
         val a=store.read().appearance
         button("Corner radius · ${a.radius} dp") { number("Corner radius",0,24,a.radius) { v -> save { it.copy(appearance=it.appearance.copy(radius=v)) };centerAppearance() } }
         button("Panel opacity · ${a.opacity}%") { number("Panel opacity",40,100,a.opacity) { v -> save { it.copy(appearance=it.appearance.copy(opacity=v)) };centerAppearance() } }
+        button("Panel width · ${a.widthPercent}%") { number("Panel width (%)",18,28,a.widthPercent) { v -> save { it.copy(appearance=it.appearance.copy(widthPercent=v)) };centerAppearance() } }
+        button("Shortcut text size · ${a.shortcutTextPercent}%") { number("Shortcut text size (%)",85,125,a.shortcutTextPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(shortcutTextPercent=v)) };centerAppearance() } }
+        button("Shortcut icon size · ${a.shortcutIconPercent}%") { number("Shortcut icon size (%)",85,125,a.shortcutIconPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconPercent=v)) };centerAppearance() } }
+        button("List text and icon size · ${a.listTextPercent}%") { number("List text and icon size (%)",85,125,a.listTextPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(listTextPercent=v)) };centerAppearance() } }
         button("Panel color") { chooseColor("Panel color",a.panel) { v -> if(v!=null) save { it.copy(appearance=it.appearance.copy(panel=v)) };centerAppearance() } }
         button("Tile / row color") { chooseColor("Tile / row color",a.surface) { v -> if(v!=null) save { it.copy(appearance=it.appearance.copy(surface=v)) };centerAppearance() } }
         button("Focus color") { chooseColor("Focus color",a.accent) { v -> if(v!=null) save { it.copy(appearance=it.appearance.copy(accent=v)) };centerAppearance() } }

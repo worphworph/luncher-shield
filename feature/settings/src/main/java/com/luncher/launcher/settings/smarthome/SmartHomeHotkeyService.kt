@@ -13,14 +13,15 @@ import android.view.accessibility.AccessibilityEvent
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 
-/** Combined panel uses one fifth of the TV screen; keep a usable minimum on smaller screens. */
-internal fun smartHomePanelWidthPx(screenWidth:Int,density:Float):Int {
+/** Width is independent of text/icon scale; maintain a readable minimum on very small screens. */
+internal fun smartHomePanelWidthPx(screenWidth:Int,density:Float,percent:Int=22):Int {
     val available=screenWidth.coerceAtLeast(1)
-    val scale=density.coerceAtLeast(.1f)
-    val min=(180*scale).toInt().coerceAtLeast(1)
-    val max=(420*scale).toInt().coerceAtLeast(min)
-    return (available*.202f).toInt().coerceIn(min,max).coerceAtMost(available)
+    val readable=(160*density.coerceAtLeast(.1f)).toInt().coerceAtLeast(1)
+    if(available<=2*readable) return available
+    val max=(available*.28f).toInt().coerceAtLeast(1)
+    return (available*percent.coerceIn(18,28)/100f).toInt().coerceIn(minOf(readable,max),max)
 }
+internal fun screenVisualScale(screenWidth:Int,density:Float)=minOf(density.coerceAtLeast(.1f),(screenWidth/1920f).coerceAtLeast(.1f))
 
 /** No window-content access, accessibility event capture, text capture, polling or background commands. */
 class SmartHomeHotkeyService:AccessibilityService() {
@@ -84,8 +85,8 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private fun openPanel() {
         if(panel!=null || !config.enabled) return
         val metrics=resources.displayMetrics
-        val width=smartHomePanelWidthPx(metrics.widthPixels,metrics.density)
-        val margin=(7*minOf(metrics.density,width/387f)).toInt().coerceAtLeast(1)
+        val width=smartHomePanelWidthPx(metrics.widthPixels,metrics.density,config.appearance.widthPercent)
+        val margin=(7*screenVisualScale(metrics.widthPixels,metrics.density)).toInt().coerceAtLeast(1)
         var view:SmartHomePanel?=null
         try {
             val created=SmartHomePanel(this,store,::closePanel) { off ->
