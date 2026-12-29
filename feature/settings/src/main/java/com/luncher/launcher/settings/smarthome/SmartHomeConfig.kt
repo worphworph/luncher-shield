@@ -32,12 +32,29 @@ internal data class HomeAction(val kind:ActionKind,val target:String="",val valu
             j.optString("target"),j.optInt("value"),j.optInt("fade"),j.optString("detail"),j.optString("name")) }.getOrNull()
     }
 }
-internal data class HomeProfile(val name:String,val actions:List<HomeAction>) {
-    fun encode()=obj("name" to name,"actions" to JSONArray(actions.map { it.encode() }))
+internal enum class ProfileIcon(val key:String,val title:String,val drawable:Int) {
+    STAR("star","Star",com.luncher.launcher.settings.R.drawable.smart_home_star),
+    LIGHT("light","Light bulb",com.luncher.launcher.settings.R.drawable.smart_home_lightbulb),
+    TV("tv","TV screen",com.luncher.launcher.settings.R.drawable.smart_home_tv),
+    SPEAKER("speaker","Speaker",com.luncher.launcher.settings.R.drawable.smart_home_speaker),
+    POWER("power","Power",com.luncher.launcher.settings.R.drawable.smart_home_power_settings_new),
+    VOLUME("volume","Volume",com.luncher.launcher.settings.R.drawable.smart_home_volume_up),
+    MUTE("mute","Mute",com.luncher.launcher.settings.R.drawable.smart_home_volume_off),
+    BRIGHTNESS("brightness","Brightness",com.luncher.launcher.settings.R.drawable.smart_home_brightness_6),
+    COLOR("color","Colors",com.luncher.launcher.settings.R.drawable.smart_home_palette),
+    SCENE("scene","Scene",com.luncher.launcher.settings.R.drawable.smart_home_scene),
+    TIMER("timer","Timer",com.luncher.launcher.settings.R.drawable.smart_home_timer),
+    SURROUND("surround","Surround sound",com.luncher.launcher.settings.R.drawable.smart_home_surround_sound),
+    INPUT("input","Input",com.luncher.launcher.settings.R.drawable.smart_home_input),
+    SETTINGS("settings","Settings",com.luncher.launcher.settings.R.drawable.smart_home_tune);
+    companion object { fun from(key:String)=entries.firstOrNull { it.key==key } ?: STAR }
+}
+internal data class HomeProfile(val name:String,val actions:List<HomeAction>,val icon:ProfileIcon=ProfileIcon.STAR) {
+    fun encode()=obj("name" to name,"actions" to JSONArray(actions.map { it.encode() }),"icon" to icon.key)
     companion object {
         fun decode(j:JSONObject)=HomeProfile(j.getString("name").take(80),j.getJSONArray("actions").let { a ->
             (0 until minOf(a.length(),20)).mapNotNull { HomeAction.decode(a.getJSONObject(it)) }
-        })
+        },ProfileIcon.from(j.optString("icon")))
     }
 }
 internal data class SmartHomeConfig(
