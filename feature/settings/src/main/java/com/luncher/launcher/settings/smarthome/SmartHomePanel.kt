@@ -259,7 +259,7 @@ internal class SmartHomePanel(
         }
         if(t.huePower!=null) button("Advanced",R.drawable.smart_home_tune) {
             page("Ambilight · Advanced",{ tvAmbilight(t) })
-            if(t.huePower!=null) button(if(t.huePower=="On") "Ambilight + Hue off" else "Ambilight + Hue on",R.drawable.smart_home_lightbulb) {
+            button(if(t.huePower=="On") "Ambilight + Hue off" else "Ambilight + Hue on",R.drawable.smart_home_lightbulb) {
                 run(listOf(HomeAction(if(t.huePower=="On") ActionKind.TV_AMBILIGHT_HUE_OFF else ActionKind.TV_AMBILIGHT_HUE_ON)))
             }
             requestFirstFocus()
