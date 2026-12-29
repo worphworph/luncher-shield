@@ -127,6 +127,8 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
 
     private val wallpaperPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val plainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.color(UiR.color.background) }
+    private var lightingStage = false
+    private val lightingStagePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xff63676c.toInt() }
 
     /** The plain color's edge, in the theme's: on the screen's dark, nothing else shows where it ends. */
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -163,6 +165,15 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
         this.choice = choice
         appearance?.let { updateTileSize(it) }
         load()
+    }
+
+    /** Dedicated neutral stage in the lighting dialog only; actual home artwork/wallpaper is untouched. */
+    fun useLightingStage() {
+        if (lightingStage) return
+        lightingStage = true
+        requestLayout()
+        resting.invalidate()
+        focused.invalidate()
     }
 
     /** The home screen's [appearance]: its tiles' size, corners, accent and focus style, and its wallpaper's background. */
@@ -255,10 +266,14 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
     private fun placeCrop(panelWidth: Int, panelHeight: Int) {
         val zoomedWidth = tileSize.width * FOCUSED_TILE_ZOOM
         val zoomedHeight = tileSize.height * FOCUSED_TILE_ZOOM
+        // Leave real room for the cast shadow on all sides; neutral stage is centered even
+        // when the original tile sits against an edge of the home screen.
+        val stageRoom = if (lightingStage) minOf((28 * resources.displayMetrics.density + .5f).toInt(),
+            minOf(panelWidth, panelHeight) / 4).coerceAtLeast(0) else room
         scale = if (zoomedWidth <= 0f || panelWidth <= 0 || panelHeight <= 0) {
             1f
         } else {
-            minOf(1f, (panelWidth - 2 * room) / zoomedWidth, (panelHeight - 2 * room) / zoomedHeight).coerceAtLeast(MIN_SCALE)
+            minOf(1f, (panelWidth - 2 * stageRoom) / zoomedWidth, (panelHeight - 2 * stageRoom) / zoomedHeight).coerceAtLeast(MIN_SCALE)
         }
         val cropWidth = (panelWidth / scale).roundToInt()
         val cropHeight = (panelHeight / scale).roundToInt()
@@ -414,8 +429,8 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
         fun placeTile() {
             val width = tileSize.width
             val height = tileSize.height
-            val middleX = (place.x - crop.left + width / 2f) * scale
-            val middleY = (place.y - crop.top + height / 2f) * scale
+            val middleX = if (lightingStage) this.width / 2f else (place.x - crop.left + width / 2f) * scale
+            val middleY = if (lightingStage) this.height / 2f else (place.y - crop.top + height / 2f) * scale
             val left = (middleX - width / 2f).roundToInt()
             val top = (middleY - height / 2f).roundToInt()
             tile.layout(left, top, left + width, top + height)
@@ -432,12 +447,12 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
 
         override fun onDraw(canvas: Canvas) {
             val image = image
-            if (image != null) {
+            if (image != null && !lightingStage) {
                 canvas.drawBitmap(image, crop, bounds, wallpaperPaint)
             } else {
                 // Its corners round the same centers as the outline's, so the line follows the cut.
                 val radius = cornerRadius - edgePaint.strokeWidth / 2
-                canvas.drawRoundRect(edge, radius, radius, plainPaint)
+                canvas.drawRoundRect(edge, radius, radius, if (lightingStage) lightingStagePaint else plainPaint)
                 canvas.drawRoundRect(edge, radius, radius, edgePaint)
             }
             // Lighting's cast shadow uses the resting tile geometry, as on the home screen.
