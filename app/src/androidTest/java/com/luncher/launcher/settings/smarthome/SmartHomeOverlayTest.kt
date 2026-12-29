@@ -22,6 +22,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiScrollable
+import androidx.test.uiautomator.UiSelector
 import androidx.test.uiautomator.Until
 import com.luncher.launcher.settings.SettingsActivity
 import com.luncher.launcher.testing.waitForFocus
@@ -35,6 +37,7 @@ import org.junit.runner.RunWith
 
 /** Isolated Android TV emulator only: uses its own accessibility setting, then restores it.
  * No LAN device is configured, paired, or commanded. */
+@Suppress("DEPRECATION")
 @RunWith(AndroidJUnit4::class)
 class SmartHomeOverlayTest {
     private val instrumentation=InstrumentationRegistry.getInstrumentation()
@@ -46,6 +49,20 @@ class SmartHomeOverlayTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText().trim() }
     }
 
+    private fun click(text:String) {
+        if(!device.hasObject(By.text(text))) {
+            runCatching { UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView(text) }
+        }
+        assertTrue("Missing control: $text",device.wait(Until.hasObject(By.text(text)),5000))
+        device.findObject(By.text(text)).click()
+    }
+    private fun textInput(value:String) {
+        assertTrue(device.wait(Until.hasObject(By.clazz("android.widget.EditText")),5000))
+        device.findObject(By.clazz("android.widget.EditText")).text=value
+    }
+    private fun accessibilityDiagnostic()=command("dumpsys accessibility").lineSequence()
+        .filter { it.contains("SmartHome") || it.contains("InputFilter",true) || it.contains("KeyEvent",true) }
+        .take(30).joinToString("\n")
     @Test fun actualSettingsEntryAndGlobalOverlayReturnsToPreviousApp() {
         val configurator=Configurator.getInstance()
         val previousFlags=configurator.uiAutomationFlags
@@ -67,9 +84,25 @@ class SmartHomeOverlayTest {
                 assertTrue(device.wait(Until.hasObject(By.text("Smart Home: Off")),5000))
                 device.findObject(By.text("Smart Home: Off")).click()
                 assertTrue(device.wait(Until.hasObject(By.text("Smart Home: On")),5000))
-                device.findObject(By.text("Remote key: Not assigned")).click()
-                device.pressKeyCode(KeyEvent.KEYCODE_F9)
-                assertTrue(device.wait(Until.hasObject(By.text("Remote key: KEYCODE_F9")),5000))
+                click("Remote key: Not assigned")
+                device.pressKeyCode(KeyEvent.KEYCODE_MENU)
+                assertTrue(device.wait(Until.hasObject(By.text("Remote key: KEYCODE_MENU")),5000))
+                // Fixture TV only, on isolated emulator host; no real household device.
+                click("Philips TV IP")
+                textInput("10.0.2.2")
+                click("Continue")
+                click("Connect")
+                click("New shortcut / profile")
+                click("Name: Unnamed")
+                textInput("Reading")
+                click("OK")
+                click("Add action")
+                click("TV")
+                click("Volume")
+                click("OK")
+                click("Save profile")
+                runCatching { UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView("Reading · 1 actions") }
+                assertTrue(device.wait(Until.hasObject(By.text("Reading · 1 actions")),5000))
             }
             val existing=priorServices.takeUnless { it=="null" || it.isBlank() }
             val enabled=listOfNotNull(existing,component).joinToString(":")
@@ -82,6 +115,8 @@ class SmartHomeOverlayTest {
             val info=manager.getEnabledAccessibilityServiceList(-1).firstOrNull { it.resolveInfo.serviceInfo.name==SmartHomeHotkeyService::class.java.name }
                 ?: throw AssertionError("Smart Home service not enabled in test emulator: "+command("settings get secure enabled_accessibility_services"))
             assertEquals(0,info.capabilities and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_RETRIEVE_WINDOW_CONTENT)
+            assertTrue(info.capabilities and android.accessibilityservice.AccessibilityServiceInfo.CAPABILITY_CAN_REQUEST_FILTER_KEY_EVENTS != 0)
+            println("Before hardware key: "+accessibilityDiagnostic())
             SystemClock.sleep(800)
             context.startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             device.waitForIdle()
@@ -89,14 +124,41 @@ class SmartHomeOverlayTest {
             assertNotEquals(context.packageName,previous)
             // Unassigned keys never open a panel. Assigned key is one complete down/up.
             device.pressKeyCode(KeyEvent.KEYCODE_F8)
-            assertFalse(device.wait(Until.hasObject(By.text("Lighting · Hue")),500))
-            device.pressKeyCode(KeyEvent.KEYCODE_F9)
-            assertTrue("global side overlay not visible",device.wait(Until.hasObject(By.text("Lighting · Hue")),5000))
+            assertFalse(device.wait(Until.hasObject(By.text("Lighting")),500))
+            // UiAutomation-injected keys may bypass the accessibility input filter. Ask the
+            // isolated emulator host to send a genuine virtual hardware key via its console.
+            java.io.File(context.filesDir,"smart-home-key-request").writeText("menu")
+            assertTrue("global side overlay not visible: "+accessibilityDiagnostic(),device.wait(Until.hasObject(By.text("Lighting")),10000))
             assertTrue(device.hasObject(By.text("Shortcuts")))
             assertTrue(device.hasObject(By.text("TV")))
             assertTrue(device.hasObject(By.text("Soundbar")))
+            assertTrue(device.hasObject(By.text("Reading")))
+            val shortBounds=device.findObject(By.text("Shortcuts")).visibleBounds
+            val lightBounds=device.findObject(By.text("Lighting")).visibleBounds
+            val tvBounds=device.findObject(By.text("TV")).visibleBounds
+            val soundBounds=device.findObject(By.text("Soundbar")).visibleBounds
+            assertEquals(shortBounds.top,lightBounds.top);assertEquals(lightBounds.top,tvBounds.top);assertEquals(tvBounds.top,soundBounds.top)
+            assertTrue(shortBounds.right<=lightBounds.left && lightBounds.right<=tvBounds.left && tvBounds.right<=soundBounds.left)
+            device.pressDPadRight();device.pressDPadCenter()
+            assertTrue(device.wait(Until.hasObject(By.textContains("Connect and pair a Hue bridge")),5000))
+            device.pressDPadRight();device.pressDPadCenter()
+            assertTrue(device.wait(Until.hasObject(By.text("Screen · On")),5000))
+            assertTrue(device.hasObject(By.text("Ambilight")));assertTrue(device.hasObject(By.text("Sound")))
+            assertFalse(device.hasObject(By.text("Volume · 10")))
+            device.pressDPadDown();device.pressDPadDown();device.pressDPadDown();device.pressDPadCenter()
+            assertTrue(device.wait(Until.hasObject(By.text("Volume · 10")),5000))
+            device.pressDPadDown();device.pressDPadCenter()
+            assertTrue(device.wait(Until.hasObject(By.text("Apply Volume")),5000))
             device.pressBack()
-            assertTrue(device.wait(Until.gone(By.text("Lighting · Hue")),5000))
+            assertTrue(device.wait(Until.hasObject(By.text("Volume · 10")),5000))
+            device.pressBack()
+            assertTrue(device.wait(Until.hasObject(By.text("Screen · On")),5000))
+            device.pressDPadLeft();device.pressDPadLeft();device.pressDPadCenter()
+            assertTrue(device.wait(Until.hasObject(By.text("Reading")),5000))
+            device.pressDPadDown();device.pressDPadCenter()
+            assertTrue(device.wait(Until.hasObject(By.textContains("Verified")),5000))
+            device.pressBack();device.pressBack()
+            assertTrue(device.wait(Until.gone(By.text("Lighting")),5000))
             device.waitForIdle()
             assertEquals(previous,device.currentPackageName)
         } finally {
@@ -106,6 +168,7 @@ class SmartHomeOverlayTest {
             else command("settings put secure accessibility_enabled $priorEnabled")
             // Config belongs to this isolated test installation; clear only its private test file.
             java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
+            java.io.File(context.filesDir,"smart-home-key-request").delete()
             configurator.setUiAutomationFlags(previousFlags)
         }
     }

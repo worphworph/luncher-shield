@@ -75,9 +75,9 @@ class SmartHomeSettingsActivity:Activity() {
         button("Accessibility permission: "+if(accessibilityEnabled()) "Granted" else "Not granted") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        button("Remote key: "+if(cfg.key==0) "Not assigned" else KeyEvent.keyCodeToString(cfg.key)) {
+        button("Remote key: "+if(cfg.key==0) "Not assigned" else SafeRemoteKeys.title(cfg.key)) {
             capture=true;keyDown=0;SmartHomeHotkeyService.configuring=true
-            status.text="Press a non-system remote key (Menu, colour, function or spare button). Back cancels."
+            status.text="Press the desired remote key (Netflix on Shield, Menu, colour, function or spare button). Back cancels."
         }
         if(cfg.key!=0) button("Clear remote key") { save { it.copy(key=0) };showMain() }
         label("Lighting · Hue: "+if(cfg.hueEndpoint()!=null) "Paired" else "Not connected")
