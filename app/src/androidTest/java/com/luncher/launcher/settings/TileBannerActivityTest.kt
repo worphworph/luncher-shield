@@ -464,8 +464,18 @@ class TileBannerActivityTest {
             }
             choose("zebra-logo.png")
 
+            // The picture list now has an extra visual-style control alongside it. Left
+            // enters the controls; walk up from lower controls to the existing Focus field.
             press(KeyEvent.KEYCODE_DPAD_LEFT)
-            waitUntil(option(R.string.settings_tile_banner_focus, R.string.settings_tile_banner_tile), hasFocus())
+            val focusField = option(R.string.settings_tile_banner_focus, R.string.settings_tile_banner_tile)
+            val backdropField = option(R.string.settings_tile_banner_backdrop, R.string.settings_tile_banner_light_glass)
+            repeat(8) {
+                if (!matchesNow(focusField, hasFocus())) {
+                    if (matchesNow(backdropField, hasFocus())) press(KeyEvent.KEYCODE_DPAD_RIGHT)
+                    else press(KeyEvent.KEYCODE_DPAD_UP)
+                }
+            }
+            waitUntil(focusField, hasFocus())
             press(KeyEvent.KEYCODE_DPAD_CENTER)
             waitUntil(listed(R.string.settings_tile_banner_tile), hasFocus(), inList = true)
             pressInList(KeyEvent.KEYCODE_DPAD_DOWN)
