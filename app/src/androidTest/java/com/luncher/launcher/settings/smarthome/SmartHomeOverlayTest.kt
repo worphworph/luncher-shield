@@ -222,18 +222,18 @@ class SmartHomeOverlayTest {
             assertTrue(panelHas(service,"Reading"))
             // View attachment precedes asynchronous WindowManager focus delivery.
             val focusDeadline=SystemClock.uptimeMillis()+5000
-            var focused=false
+            var overlayWindowFocused=false
             var attached=false
-            while(SystemClock.uptimeMillis()<focusDeadline && !focused) {
+            while(SystemClock.uptimeMillis()<focusDeadline && !overlayWindowFocused) {
                 instrumentation.runOnMainSync {
                     val panel=panelView(service)
                     attached=panel?.isAttachedToWindow==true
-                    focused=panel?.hasWindowFocus()==true
+                    overlayWindowFocused=panel?.hasWindowFocus()==true
                 }
-                if(!focused) SystemClock.sleep(100)
+                if(!overlayWindowFocused) SystemClock.sleep(100)
             }
             assertTrue("Overlay must be attached to the real WindowManager",attached)
-            assertTrue("Overlay must have input focus; "+command("dumpsys window windows").lineSequence().filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") || it.contains("Luncher Smart Home") }.take(12).joinToString("\n"),focused)
+            assertTrue("Overlay must have input focus; "+command("dumpsys window windows").lineSequence().filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") || it.contains("Luncher Smart Home") }.take(12).joinToString("\n"),overlayWindowFocused)
             val shortBounds=panelBounds(service,"Shortcuts")
             val lightBounds=panelBounds(service,"Lighting")
             val tvBounds=panelBounds(service,"TV")
