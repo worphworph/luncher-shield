@@ -237,19 +237,19 @@ class SmartHomeSettingsActivity:Activity() {
         if(labels.isEmpty()) { toast("No supported options reported.");return }
         AlertDialog.Builder(this).setTitle(title).setItems(labels.toTypedArray()) { _,i->choose(i) }.setNegativeButton("Cancel",null).show()
     }
-    private fun number(title:String,min:Int,max:Int,current:Int,result:(Int)->Unit) {
+    private fun number(title:String,min:Int,max:Int,current:Int,step:Int=1,result:(Int)->Unit) {
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(8)) }
         val label=TextView(this).apply { text=current.toString() }
         val slider=SeekBar(this).apply {
-            this.max=max-min;progress=(current-min).coerceIn(0,max-min);keyProgressIncrement=if(max-min>100) 10 else 1;isFocusable=true
+            this.max=(max-min)/step;progress=((current-min)/step).coerceIn(0,this.max);keyProgressIncrement=if(this.max>100) 10 else 1;isFocusable=true
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar:SeekBar,p:Int,fromUser:Boolean) { label.text=(p+min).toString() }
+                override fun onProgressChanged(bar:SeekBar,p:Int,fromUser:Boolean) { label.text=(p*step+min).toString() }
                 override fun onStartTrackingTouch(bar:SeekBar)=Unit
                 override fun onStopTrackingTouch(bar:SeekBar)=Unit
             })
         }
         panel.addView(label);panel.addView(slider)
-        AlertDialog.Builder(this).setTitle(title).setView(panel).setPositiveButton("OK") { _,_->result(slider.progress+min) }.setNegativeButton("Cancel",null).show()
+        AlertDialog.Builder(this).setTitle(title).setView(panel).setPositiveButton("OK") { _,_->result(slider.progress*step+min) }.setNegativeButton("Cancel",null).show()
     }
     private fun add(a:HomeAction) { draftActions.add(a);profileScreen() }
     private fun pickHueAction() {
@@ -267,7 +267,7 @@ class SmartHomeSettingsActivity:Activity() {
                         ActionKind.HUE_SCENE -> choices("Scene",t.scenes.map { it.name }) { scene ->
                             val item=t.scenes[scene];add(HomeAction(k,t.id,detail=item.id,name=item.name))
                         }
-                        ActionKind.HUE_BRIGHTNESS -> number("Brightness",1,254,t.brightness ?: 127,::fade)
+                        ActionKind.HUE_BRIGHTNESS -> number("Brightness",1,254,t.brightness ?: 127,result=::fade)
                         else -> fade()
                     }
                 }
@@ -282,12 +282,25 @@ class SmartHomeSettingsActivity:Activity() {
             if(t.min!=null && t.max!=null && t.volume!=null && t.max>=t.min) kinds.add(ActionKind.TV_VOLUME)
             if(t.muted!=null) kinds.addAll(listOf(ActionKind.TV_MUTE,ActionKind.TV_UNMUTE))
             if(t.ambilightPower=="On" || t.ambilightPower=="Off") kinds.addAll(listOf(ActionKind.TV_AMBILIGHT_ON,ActionKind.TV_AMBILIGHT_OFF))
-            if(t.styles.isNotEmpty()) kinds.add(ActionKind.TV_AMBILIGHT_STYLE)
+            if(t.styles.isNotEmpty() && t.menu.none { it.type==TvMenuType.CHOICE }) kinds.add(ActionKind.TV_AMBILIGHT_STYLE)
+            if(t.menu.isNotEmpty()) kinds.add(ActionKind.TV_AMBILIGHT_MENU)
+            if(t.huePower!=null) kinds.addAll(listOf(ActionKind.TV_AMBILIGHT_HUE_ON,ActionKind.TV_AMBILIGHT_HUE_OFF))
             choices("TV action",kinds.map { it.title }) { i->
                 val k=kinds[i]
                 when(k) {
                     ActionKind.TV_VOLUME -> number("Volume",t.min!!,t.max!!,t.volume!!) { add(HomeAction(k,value=it)) }
                     ActionKind.TV_AMBILIGHT_STYLE -> choices("Ambilight style",t.styles) { add(HomeAction(k,detail=t.styles[it],name=t.styles[it])) }
+                    ActionKind.TV_AMBILIGHT_MENU -> choices("Ambilight setting",t.menu.map { it.title }) { mi ->
+                        val control=t.menu[mi]
+                        when(control.type) {
+                            TvMenuType.SLIDER -> number(control.title,control.min,control.max,control.value,control.step) {
+                                add(HomeAction(k,control.context,value=it,name=control.title))
+                            }
+                            TvMenuType.CHOICE -> choices(control.title,control.choices.map { it.title }) { choice ->
+                                val item=control.choices[choice];add(HomeAction(k,control.context,detail=item.stableId,name=control.title+" · "+item.title))
+                            }
+                        }
+                    }
                     else -> add(HomeAction(k))
                 }
             }

@@ -191,20 +191,20 @@ internal class SmartHomePanel(
         }
         requestFirstFocus()
     }
-    private fun slider(title:String,min:Int,max:Int,current:Int,apply:(Int)->Unit) {
+    private fun slider(title:String,min:Int,max:Int,current:Int,step:Int=1,apply:(Int)->Unit) {
         val value=TextView(context).apply { text="$title: $current";setTextColor(Color.WHITE) }
         contents.addView(value)
         val seek=SeekBar(context).apply {
-            this.max=max-min;progress=(current-min).coerceIn(0,max-min);keyProgressIncrement=if(max-min>100) 10 else 1
+            this.max=(max-min)/step;progress=((current-min)/step).coerceIn(0,this.max);keyProgressIncrement=if(this.max>100) 10 else 1
             isFocusable=true;contentDescription=title
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(bar:SeekBar,p:Int,fromUser:Boolean) { value.text="$title: ${p+min}" }
+                override fun onProgressChanged(bar:SeekBar,p:Int,fromUser:Boolean) { value.text="$title: ${p*step+min}" }
                 override fun onStartTrackingTouch(bar:SeekBar)=Unit
                 override fun onStopTrackingTouch(bar:SeekBar)=Unit
             })
         }
         contents.addView(seek,LayoutParams(-1,-2))
-        button("Apply $title") { apply(seek.progress+min) }
+        button("Apply $title") { apply(seek.progress*step+min) }
     }
     private fun television(refresh:Boolean=false) {
         page("TV",null)
@@ -217,7 +217,7 @@ internal class SmartHomePanel(
     private fun showTv(t:TvSnapshot) {
         page("TV",null)
         if(t.screen!=null) button("Screen · "+t.screen,R.drawable.smart_home_tv) { tvScreen(t) }
-        if(t.ambilightPower!=null || t.styles.isNotEmpty()) button("Ambilight",R.drawable.smart_home_palette) { tvAmbilight(t) }
+        if(t.ambilightPower!=null || t.styles.isNotEmpty() || t.menu.isNotEmpty() || t.huePower!=null) button("Ambilight",R.drawable.smart_home_palette) { tvAmbilight(t) }
         if(t.volume!=null || t.muted!=null) button("Sound",R.drawable.smart_home_volume_up) { tvSound(t) }
         button("Refresh",R.drawable.smart_home_refresh) { television(true) }
         requestFirstFocus()
@@ -235,9 +235,33 @@ internal class SmartHomePanel(
         if(t.ambilightPower=="On" || t.ambilightPower=="Off") button(if(t.ambilightPower=="On") "Ambilight off" else "Ambilight on",R.drawable.smart_home_lightbulb) {
             run(listOf(HomeAction(if(t.ambilightPower=="On") ActionKind.TV_AMBILIGHT_OFF else ActionKind.TV_AMBILIGHT_ON)))
         }
-        if(t.styles.isNotEmpty()) button("Style",R.drawable.smart_home_palette) {
+        val styleGroups=t.menu.filter { it.type==TvMenuType.CHOICE }
+        if(t.styles.isNotEmpty() || styleGroups.isNotEmpty()) button("Style",R.drawable.smart_home_palette) {
             page("Ambilight style",{ tvAmbilight(t) })
-            for(style in t.styles) if(style!="OFF") button(style.replace('_',' '),R.drawable.smart_home_palette) { run(listOf(HomeAction(ActionKind.TV_AMBILIGHT_STYLE,detail=style,name=style))) }
+            if(styleGroups.isNotEmpty()) for(group in styleGroups) button(group.title+(if(group.active) " · Active" else ""),R.drawable.smart_home_palette) {
+                page(group.title,{ tvAmbilight(t) })
+                for(choice in group.choices) button(choice.title+(if(choice.id==group.selectedId) " · Selected" else ""),R.drawable.smart_home_palette) {
+                    run(listOf(HomeAction(ActionKind.TV_AMBILIGHT_MENU,group.context,detail=choice.stableId,name=group.title+" · "+choice.title)))
+                }
+                requestFirstFocus()
+            } else for(style in t.styles) if(style!="OFF") button(style.replace('_',' '),R.drawable.smart_home_palette) {
+                run(listOf(HomeAction(ActionKind.TV_AMBILIGHT_STYLE,detail=style,name=style)))
+            }
+            requestFirstFocus()
+        }
+        for(control in t.menu.filter { it.type==TvMenuType.SLIDER }) button(control.title+" · "+control.value,
+            if(control.context=="ambilight_brightness") R.drawable.smart_home_brightness_6 else R.drawable.smart_home_palette) {
+            page("Ambilight · "+control.title,{ tvAmbilight(t) })
+            slider(control.title,control.min,control.max,control.value,control.step) {
+                run(listOf(HomeAction(ActionKind.TV_AMBILIGHT_MENU,control.context,value=it,name=control.title)))
+            }
+            requestFirstFocus()
+        }
+        if(t.huePower!=null) button("Advanced",R.drawable.smart_home_tune) {
+            page("Ambilight · Advanced",{ tvAmbilight(t) })
+            if(t.huePower!=null) button(if(t.huePower=="On") "Ambilight + Hue off" else "Ambilight + Hue on",R.drawable.smart_home_lightbulb) {
+                run(listOf(HomeAction(if(t.huePower=="On") ActionKind.TV_AMBILIGHT_HUE_OFF else ActionKind.TV_AMBILIGHT_HUE_ON)))
+            }
             requestFirstFocus()
         }
         requestFirstFocus()

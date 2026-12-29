@@ -127,7 +127,18 @@ jobs:
               '/6/ambilight/mode': {'current':'internal'},
               '/6/ambilight/supportedstyles': {'supportedStyles':[{'styleName':'OFF'},{'styleName':'FOLLOW_VIDEO'}]},
               '/6/ambilight/currentconfiguration': {'styleName':'FOLLOW_VIDEO','isExpert':False},
+              '/6/HueLamp/power': {'power':'Off'},
+              '/6/menuitems/settings/structure': {'children':[
+                {'node_id':910,'context':'ambilight_style','type':'MENU_NODE'},
+                {'node_id':920,'context':'ambilight_brightness','type':'SLIDER_NODE','data':{'slider_data':{'min':0,'max':10,'step_size':1}}},
+                {'node_id':930,'context':'ambilight_saturation','type':'SLIDER_NODE','data':{'slider_data':{'min':-2,'max':2,'step_size':1}}},
+                {'node_id':940,'context':'ambilight_follow_video','type':'LIST_NODE','data':{'enums':[{'enum_id':941,'string_id':'MLM_PHM_KEY_MAIN_AMBILIGHT_STANDARD'},{'enum_id':942,'string_id':'MLM_PHM_KEY_MAIN_AMBILIGHT_NATURAL'}]}},
+              ]},
           }
+          menu = {910:{'activenode_id':940},920:{'value':5},930:{'value':0},940:{'selected_item':941,'enum_values':[
+            {'enum_id':941,'string_id':'MLM_PHM_KEY_MAIN_AMBILIGHT_STANDARD','controllable':True,'available':True},
+            {'enum_id':942,'string_id':'MLM_PHM_KEY_MAIN_AMBILIGHT_NATURAL','controllable':True,'available':True}
+          ]}}
           class Handler(BaseHTTPRequestHandler):
               def reply(self, obj):
                   data=json.dumps(obj).encode()
@@ -137,9 +148,15 @@ jobs:
                   if self.path not in state: self.send_error(404); return
                   self.reply(state[self.path])
               def do_POST(self):
-                  if self.path not in ('/6/screenstate','/6/audio/volume','/6/ambilight/power','/6/ambilight/currentconfiguration'):
-                      self.send_error(404); return
                   data=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                  if self.path=='/6/menuitems/settings/current':
+                      self.reply({'values':[{'value':{'Nodeid':n['nodeid'],'Controllable':True,'Available':True,'data':menu[n['nodeid']]}} for n in data['nodes'] if n['nodeid'] in menu]}); return
+                  if self.path=='/6/menuitems/settings/update':
+                      for obj in data['values']:
+                          v=obj['value']; menu[v['Nodeid']].update(v['data'])
+                      self.reply({}); return
+                  if self.path not in ('/6/screenstate','/6/audio/volume','/6/ambilight/power','/6/ambilight/currentconfiguration','/6/HueLamp/power'):
+                      self.send_error(404); return
                   state[self.path].update(data); self.reply({})
           HTTPServer(('127.0.0.1',1925),Handler).serve_forever()
           PY

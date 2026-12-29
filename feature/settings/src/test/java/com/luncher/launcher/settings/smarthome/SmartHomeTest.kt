@@ -132,4 +132,62 @@ class SmartHomeTest {
         assertEquals(1,fake.calls.count { JSONObject(it.body!!).optString("method")=="createAccessToken" })
         assertFalse(cfg.encode().has("AccessToken"))
     }
+    @Test fun philipsAmbilightMenuUsesDynamicContextsAndAvailableValuesOnly() {
+        var brightness=5
+        var selected=601
+        var huePower="Off"
+        val fake=Fake { call ->
+            when(call.path) {
+                "/6/menuitems/settings/structure" -> """{"children":[
+                    {"node_id":901,"context":"ambilight_style","type":"MENU_NODE"},
+                    {"node_id":942,"context":"ambilight_brightness","type":"SLIDER_NODE","data":{"slider_data":{"min":0,"max":10,"step_size":1}}},
+                    {"node_id":943,"context":"ambilight_saturation","type":"SLIDER_NODE","data":{"slider_data":{"min":-2,"max":2,"step_size":1}}},
+                    {"node_id":960,"context":"ambilight_follow_video","type":"LIST_NODE","data":{"enums":[{"enum_id":601,"string_id":"MLM_PHM_KEY_MAIN_AMBILIGHT_STANDARD"},{"enum_id":602,"string_id":"MLM_PHM_KEY_MAIN_AMBILIGHT_NATURAL"},{"enum_id":603,"string_id":"MLM_PHM_KEY_MAIN_AMBILIGHT_VIVID"}]}},
+                    {"node_id":990,"context":"ambilight_wall_color","type":"LIST_NODE"}
+                ]}"""
+                "/6/menuitems/settings/current" -> {
+                    val requested=JSONObject(call.body!!).getJSONArray("nodes")
+                    val values=(0 until requested.length()).map { requested.getJSONObject(it).getInt("nodeid") }.map { id ->
+                        val data=when(id) {
+                            901->obj("activenode_id" to 960)
+                            942->obj("value" to brightness)
+                            943->obj("value" to 0)
+                            960->obj("selected_item" to selected,"enum_values" to org.json.JSONArray(listOf(
+                                obj("enum_id" to 601,"controllable" to true,"available" to true,"string_id" to "MLM_PHM_KEY_MAIN_AMBILIGHT_STANDARD"),
+                                obj("enum_id" to 602,"controllable" to true,"available" to true,"string_id" to "MLM_PHM_KEY_MAIN_AMBILIGHT_NATURAL"),
+                                obj("enum_id" to 603,"controllable" to false,"available" to true,"string_id" to "MLM_PHM_KEY_MAIN_AMBILIGHT_VIVID")
+                            )))
+                            else->error("Unexpected context node $id")
+                        }
+                        obj("value" to obj("Nodeid" to id,"Controllable" to (id!=943),"Available" to true,"data" to data))
+                    }
+                    obj("values" to org.json.JSONArray(values)).toString()
+                }
+                "/6/menuitems/settings/update" -> {
+                    val item=JSONObject(call.body!!).getJSONArray("values").getJSONObject(0).getJSONObject("value")
+                    when(item.getInt("Nodeid")) {
+                        942->brightness=item.getJSONObject("data").getInt("value")
+                        960->selected=item.getJSONObject("data").getInt("selected_item")
+                        else->error("Unexpected write")
+                    }
+                    "{}"
+                }
+                "/6/HueLamp/power" -> if(call.method=="POST") { huePower=JSONObject(call.body!!).getString("power");"{}" } else obj("power" to huePower).toString()
+                else->error("Unexpected TV endpoint")
+            }
+        }
+        val menu=PhilipsAmbilightMenu(fake)
+        val controls=menu.controls(config)
+        assertEquals(listOf("ambilight_brightness","ambilight_follow_video"),controls.map { it.context })
+        assertEquals(listOf("Standard","Natural"),controls.last().choices.map { it.title })
+        assertTrue(controls.last().active)
+        assertEquals("Verified · TV menu value",menu.apply(config,HomeAction(ActionKind.TV_AMBILIGHT_MENU,"ambilight_brightness",7)))
+        assertEquals(7,brightness)
+        assertEquals("Verified · TV menu value",menu.apply(config,HomeAction(ActionKind.TV_AMBILIGHT_MENU,"ambilight_follow_video",detail="MLM_PHM_KEY_MAIN_AMBILIGHT_NATURAL")))
+        assertEquals(602,selected)
+        assertTrue(runCatching { menu.apply(config,HomeAction(ActionKind.TV_AMBILIGHT_MENU,"ambilight_follow_video",detail="MLM_PHM_KEY_MAIN_AMBILIGHT_VIVID")) }.isFailure)
+        assertEquals("Verified",PhilipsClient(fake).apply(config,HomeAction(ActionKind.TV_AMBILIGHT_HUE_ON)))
+        assertEquals("On",huePower)
+        assertFalse(fake.calls.any { it.path.contains("sources") })
+    }
 }

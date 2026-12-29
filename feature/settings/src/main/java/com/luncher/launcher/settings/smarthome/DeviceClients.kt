@@ -89,7 +89,8 @@ internal class HueClient(private val transport:LanTransport=DirectLanTransport()
     }
 }
 internal data class TvSnapshot(val screen:String?,val volume:Int?,val min:Int?,val max:Int?,val muted:Boolean?,
-    val ambilightPower:String?,val ambilightMode:String?,val styles:List<String>)
+    val ambilightPower:String?,val ambilightMode:String?,val styles:List<String>,
+    val menu:List<TvMenuControl> = emptyList(),val huePower:String?=null)
 internal class PhilipsClient(private val transport:LanTransport=DirectLanTransport()) {
     private fun endpoint(config:SmartHomeConfig)=requireNotNull(config.tvEndpoint()) { "Connect the television first." }
     private fun get(config:SmartHomeConfig,path:String)=json(transport.request(endpoint(config),"GET","/6/$path"))
@@ -102,10 +103,13 @@ internal class PhilipsClient(private val transport:LanTransport=DirectLanTranspo
         val styles=runCatching { get(config,"ambilight/supportedstyles").optJSONArray("supportedStyles")?.let { a ->
             (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("styleName")?.takeIf { n -> n.matches(Regex("[A-Z_]{2,40}")) } }
         } ?: emptyList() }.getOrDefault(emptyList())
+        val menu=runCatching { PhilipsAmbilightMenu(transport).controls(config) }.getOrDefault(emptyList())
+        val huePower=runCatching { get(config,"HueLamp/power").optString("power").takeIf { it=="On" || it=="Off" } }.getOrNull()
         return TvSnapshot(screen,audio?.optInt("current",-1)?.takeIf { it>=0 },audio?.optInt("min",-1)?.takeIf { it>=0 },
-            audio?.optInt("max",-1)?.takeIf { it>=0 },audio?.takeIf { it.has("muted") }?.optBoolean("muted"),power,mode,styles)
+            audio?.optInt("max",-1)?.takeIf { it>=0 },audio?.takeIf { it.has("muted") }?.optBoolean("muted"),power,mode,styles,menu,huePower)
     }
     fun apply(config:SmartHomeConfig,a:HomeAction):String {
+        if(a.kind==ActionKind.TV_AMBILIGHT_MENU) return PhilipsAmbilightMenu(transport).apply(config,a)
         val pair=when(a.kind) {
             ActionKind.TV_SCREEN_ON,ActionKind.TV_SCREEN_OFF -> "screenstate" to obj("screenstate" to if(a.kind==ActionKind.TV_SCREEN_ON) "On" else "Off")
             ActionKind.TV_VOLUME -> {
@@ -114,6 +118,7 @@ internal class PhilipsClient(private val transport:LanTransport=DirectLanTranspo
             }
             ActionKind.TV_MUTE,ActionKind.TV_UNMUTE -> "audio/volume" to obj("muted" to (a.kind==ActionKind.TV_MUTE))
             ActionKind.TV_AMBILIGHT_ON,ActionKind.TV_AMBILIGHT_OFF -> "ambilight/power" to obj("power" to if(a.kind==ActionKind.TV_AMBILIGHT_ON) "On" else "Off")
+            ActionKind.TV_AMBILIGHT_HUE_ON,ActionKind.TV_AMBILIGHT_HUE_OFF -> "HueLamp/power" to obj("power" to if(a.kind==ActionKind.TV_AMBILIGHT_HUE_ON) "On" else "Off")
             ActionKind.TV_AMBILIGHT_STYLE -> {
                 val styles=get(config,"ambilight/supportedstyles").getJSONArray("supportedStyles")
                 require((0 until styles.length()).any { styles.optJSONObject(it)?.optString("styleName")==a.detail })
