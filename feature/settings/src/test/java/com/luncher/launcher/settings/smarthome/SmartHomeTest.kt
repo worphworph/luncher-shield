@@ -32,6 +32,21 @@ class SmartHomeTest {
         assertEquals("testtoken123",roundtrip.hueToken)
         assertEquals(77,roundtrip.profiles.single().actions.single().value)
     }
+    @Test fun profileIconsRoundTripWithoutChangingExistingActionsOrOldProfiles() {
+        val action=HomeAction(ActionKind.TV_SCREEN_OFF)
+        for(icon in ProfileIcon.entries) {
+            val profile=HomeProfile("Screen",listOf(action),icon)
+            val decoded=SmartHomeConfig.decode(config.copy(profiles=listOf(profile)).encode()).profiles.single()
+            assertEquals(profile,decoded)
+        }
+        assertEquals(ProfileIcon.entries.size,ProfileIcon.entries.map { it.key }.toSet().size)
+        assertEquals(ProfileIcon.entries.size,ProfileIcon.entries.map { it.drawable }.toSet().size)
+        val old=HomeProfile("Old",listOf(action)).encode().apply { remove("icon") }
+        assertEquals(ProfileIcon.STAR,HomeProfile.decode(old).icon)
+        old.put("icon","unknown-future-value")
+        assertEquals(ProfileIcon.STAR,HomeProfile.decode(old).icon)
+        assertEquals(listOf(action),HomeProfile.decode(old).actions)
+    }
     @Test fun hueInventoryAndPhysicalPairingArePinnedAndOnDemand() {
         val fake=Fake { call ->
             assertEquals(pin,call.endpoint.pin)
