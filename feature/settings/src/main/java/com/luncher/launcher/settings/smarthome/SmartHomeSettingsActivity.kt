@@ -8,8 +8,10 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
 import android.view.View
+import android.view.ViewGroup
 import android.view.accessibility.AccessibilityManager
 import android.widget.Button
+import android.widget.ArrayAdapter
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -31,6 +33,7 @@ class SmartHomeSettingsActivity:Activity() {
     private var editing=false
     private var draftIndex:Int?=null
     private var draftName=""
+    private var draftIcon=ProfileIcon.STAR
     private val draftActions=mutableListOf<HomeAction>()
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
@@ -101,7 +104,7 @@ class SmartHomeSettingsActivity:Activity() {
         }
         label("Local IP Control must be enabled on the soundbar. No cloud account or credentials are used.")
         label("Custom shortcuts and profiles")
-        for((index,p) in cfg.profiles.withIndex()) button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) }
+        for((index,p) in cfg.profiles.withIndex()) showIcon(button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) },p.icon)
         button("New shortcut / profile") { editProfile(null,HomeProfile("",emptyList())) }
     }
     private fun stopCapture() { capture=false;keyDown=0;SmartHomeHotkeyService.configuring=false }
@@ -198,15 +201,18 @@ class SmartHomeSettingsActivity:Activity() {
     }
     private fun toast(text:String)=Toast.makeText(this,text,Toast.LENGTH_LONG).show()
     private fun editProfile(index:Int?,profile:HomeProfile) {
-        draftIndex=index;draftName=profile.name;draftActions.clear();draftActions.addAll(profile.actions);editing=true;profileScreen()
+        draftIndex=index;draftName=profile.name;draftIcon=profile.icon;draftActions.clear();draftActions.addAll(profile.actions);editing=true;profileScreen()
     }
-    private fun profileScreen() {
+    private fun profileScreen(focusIcon:Boolean=false) {
         screen("Custom shortcut / profile")
         button("Name: "+draftName.ifBlank { "Unnamed" }) {
             val edit=EditText(this).apply { setSingleLine(true);setText(draftName) }
             AlertDialog.Builder(this).setTitle("Profile name").setView(edit).setPositiveButton("OK") { _,_-> draftName=edit.text.toString().trim().take(80);profileScreen() }
                 .setNegativeButton("Cancel",null).show()
         }
+        val iconButton=button("Icon: "+draftIcon.title) { chooseProfileIcon() }
+        showIcon(iconButton,draftIcon)
+        if(focusIcon) iconButton.post { iconButton.requestFocus() }
         for((i,a) in draftActions.withIndex()) button("${i+1}. ${a.pretty()}") {
             choices("Action",listOf("Remove","Move up","Move down")) { choice ->
                 when(choice) {
@@ -222,7 +228,7 @@ class SmartHomeSettingsActivity:Activity() {
         label("Screen Off is always executed last and skipped if an earlier command fails. A single-action profile is a shortcut.")
         button("Save profile") {
             if(draftName.isBlank() || draftActions.isEmpty()) { toast("Enter a name and at least one action.");return@button }
-            val p=HomeProfile(draftName,draftActions.toList())
+            val p=HomeProfile(draftName,draftActions.toList(),draftIcon)
             save { c -> val all=c.profiles.toMutableList();val i=draftIndex;if(i!=null && i in all.indices) all[i]=p else if(all.size<100) all.add(p);c.copy(profiles=all) }
             showMain()
         }
@@ -232,6 +238,32 @@ class SmartHomeSettingsActivity:Activity() {
             }.setNegativeButton("Cancel",null).show()
         }
         button("Cancel") { showMain() }
+    }
+    private fun showIcon(view:TextView,icon:ProfileIcon) {
+        val graphic=getDrawable(icon.drawable)?.mutate()?.apply {
+            setBounds(0,0,dp(24),dp(24));setTintList(view.textColors)
+        }
+        view.setCompoundDrawablesRelative(graphic,null,null,null)
+        view.compoundDrawablePadding=dp(12)
+    }
+    private fun chooseProfileIcon() {
+        val icons=ProfileIcon.entries.toList()
+        val adapter=object:ArrayAdapter<ProfileIcon>(this,android.R.layout.simple_list_item_1,icons) {
+            override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
+                val row=super.getView(position,convertView,parent) as TextView
+                val icon=icons[position]
+                row.text=icon.title+(if(icon==draftIcon) " · Selected" else "")
+                showIcon(row,icon)
+                return row
+            }
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("Profile icon").setAdapter(adapter) { _,index ->
+            draftIcon=icons[index];profileScreen(true)
+        }.setNegativeButton("Cancel",null).create()
+        dialog.setOnShowListener {
+            dialog.listView.setSelection(icons.indexOf(draftIcon));dialog.listView.requestFocus()
+        }
+        dialog.show()
     }
     private fun choices(title:String,labels:List<String>,choose:(Int)->Unit) {
         if(labels.isEmpty()) { toast("No supported options reported.");return }
