@@ -28,7 +28,6 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginStart="@dimen/entry_icon_gap"
-        android:layout_marginEnd="@dimen/entry_icon_gap"
         android:layout_weight="1"
         android:duplicateParentState="true"
         android:ellipsize="end"
@@ -37,6 +36,7 @@
 
     <com.luncher.launcher.ui.ThemedIcon
         android:id="@+id/settings_entry_end"
+        android:visibility="gone"
         android:layout_width="@dimen/icon"
         android:layout_height="@dimen/icon"
         android:duplicateParentState="true"
