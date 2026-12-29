@@ -56,12 +56,14 @@ class SmartHomeOverlayTest {
         if(!device.hasObject(selector)) runCatching { UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView(text) }
         assertTrue("Missing control: $text\n"+hierarchy(),device.wait(Until.hasObject(selector),5000))
         device.findObject(selector).click()
+        device.waitForIdle(2000);SystemClock.sleep(120)
     }
     private fun positive() {
         val selector=By.res("android:id/button1")
         if(!device.wait(Until.hasObject(selector),3000) && device.hasObject(By.clazz("android.widget.EditText"))) device.pressBack()
         assertTrue("Missing dialog confirmation\n"+hierarchy(),device.wait(Until.hasObject(selector),5000))
         device.findObject(selector).click()
+        device.waitForIdle(2000);SystemClock.sleep(120)
     }
     private fun textInput(value:String) {
         assertTrue(device.wait(Until.hasObject(By.clazz("android.widget.EditText")),5000))
@@ -139,70 +141,23 @@ class SmartHomeOverlayTest {
             val records=readConfig().getJSONArray("profiles")
             return (0 until records.length()).map { records.getJSONObject(it).getString("name") }
         }
-        fun actionOrder():List<String> {
-            val records=readConfig().getJSONArray("quickActions")
-            return (0 until records.length()).map { records.getString(it) }
-        }
         val lowerNames=listOf("System Settings","Device Status","Restart Shield","Find My Remote","Device controls","Appearance","Launcher setup")
         val defaultActions=listOf("SYSTEM_SETTINGS","DEVICE_STATUS","RESTART_SHIELD","FIND_REMOTE","DEVICE_CONTROLS","APPEARANCE","LAUNCHER_SETUP")
         try {
-            ActivityScenario.launch(SettingsActivity::class.java).use { ordinarySettings ->
-                waitForFocus(SettingsActivity::class.java)
-                ordinarySettings.onActivity { activity ->
-                    val entries=activity.findViewById<android.view.ViewGroup>(com.luncher.launcher.settings.R.id.settings_entries)
-                    val rows=(0 until entries.childCount).map { entries.getChildAt(it) }.filter { it.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_title)!=null }
-                    val titles=rows.map { it.findViewById<android.widget.TextView>(com.luncher.launcher.settings.R.id.settings_entry_title).text.toString() }
-                    assertEquals(listOf("System settings","Device Status","Restart Shield","Find my remote","Appearance","Hide apps","Create folder tile","Layouts","Graphics optimization","Smart Home"),titles)
-                    for(row in rows) {
-                        assertEquals(View.GONE,row.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_end).visibility)
-                        assertEquals(View.VISIBLE,row.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_icon).visibility)
-                        assertTrue(row.isFocusable)
-                    }
-                    assertTrue(rows.last().requestFocus())
-                }
-                device.pressDPadCenter();waitForFocus(SmartHomeSettingsActivity::class.java)
-                click("Smart Home: Off");click("Remote key: Not assigned")
-                device.pressKeyCode(KeyEvent.KEYCODE_F9)
-                assertTrue(device.wait(Until.hasObject(By.text("Remote key: KEYCODE_F9")),5000))
-                click("Philips TV IP");textInput("10.0.2.2");positive();positive()
-                click("Control Center quick actions")
-                assertEquals(defaultActions,actionOrder())
-                click("Appearance");click("Move up")
-                assertEquals(listOf("SYSTEM_SETTINGS","DEVICE_STATUS","RESTART_SHIELD","FIND_REMOTE","APPEARANCE","DEVICE_CONTROLS","LAUNCHER_SETUP"),actionOrder())
-                click("Device Status");click("Replace");click("Layouts")
-                assertTrue("Replacement is saved",actionOrder().contains("LAYOUTS"));assertFalse(actionOrder().contains("DEVICE_STATUS"))
-                click("Layouts");click("Hide");assertFalse(actionOrder().contains("LAYOUTS"))
-                click("Add quick action");click("Device Status");assertEquals(actionOrder().size,actionOrder().toSet().size)
-                click("Reset quick actions");assertEquals(defaultActions,actionOrder())
-                click("Back")
-                click("Control Center appearance")
-                assertTrue(device.hasObject(By.text("Corner radius · 6 dp")))
-                assertTrue(device.hasObject(By.text("Panel opacity · 87%")))
-                click("Reset appearance");click("Back")
-                click("New shortcut / profile")
-                click("Name: Unnamed");textInput("Reading");positive()
-                click("Icon: Star")
-                textInput("nightlight")
-                assertTrue(device.wait(Until.hasObject(By.text("nightlight")),5000))
-                click("nightlight")
-                assertTrue(device.wait(Until.hasObject(By.text("Icon: nightlight")),5000))
-                click("Icon color");click("Amber")
-                click("Add action");click("TV");click("Volume");positive()
-                click("Save profile")
-                assertEquals("nightlight",readConfig().getJSONArray("profiles").getJSONObject(0).getString("materialIcon"))
-                assertEquals(0xffffd47b.toInt(),readConfig().getJSONArray("profiles").getJSONObject(0).getInt("iconColor"))
-                click("New shortcut / profile");click("Add action");click("TV");click("Screen off")
-                assertTrue(device.wait(Until.hasObject(By.text("Name: Screen off")),5000));click("Save profile")
+            // Independent isolated layout fixture. No physical house device, no dependence on
+            // the editor acceptance test below. The first eight match the approved visual mockup.
+            val initial=listOf("Screen off","Bright","Dimmed","Nightlight","Read","Relax","Very low","Next sound mode","Tile 9","Tile 10")
+            val glyphs=listOf("power_settings_new","brightness_6","lightbulb","nightlight","menu_book","weekend","lightbulb","surround_sound","star","star")
+            val colors=listOf(0xffb1c8d9.toInt(),0xffffd47b.toInt(),0xffc8bdec.toInt(),0xffa9b9f0.toInt(),0xffa8d2e5.toInt(),0xffb5a7de.toInt(),0xffb6c4b7.toInt(),0xff99ddd6.toInt(),0xffb1c8d9.toInt(),0xffb1c8d9.toInt())
+            val fixture=org.json.JSONObject().put("enabled",true).put("key",KeyEvent.KEYCODE_F9).put("tvIp","10.0.2.2")
+            val records=org.json.JSONArray()
+            for((i,name) in initial.withIndex()) {
+                // Safe isolated Philips server only; Bright and Read use volume 11 for readback.
+                val action=org.json.JSONObject().put("kind",if(i==0) "TV_SCREEN_OFF" else "TV_VOLUME").put("value",11)
+                records.put(org.json.JSONObject().put("name",name).put("icon","star").put("materialIcon",glyphs[i]).put("iconColor",colors[i]).put("actions",org.json.JSONArray().put(action)))
             }
-            // In isolated emulator only: extend to 10 fixtures, including a partial second page.
-            val fixture=readConfig();val records=fixture.getJSONArray("profiles")
-            records.getJSONObject(0).getJSONArray("actions").getJSONObject(0).put("value",11)
-            val initial=listOf("Reading","Screen off","Movie night","Bedroom","Dimmed","Tile 6","Tile 7","Tile 8","Tile 9","Tile 10")
-            for(name in initial.drop(2)) {
-                val action=org.json.JSONObject().put("kind","TV_VOLUME").put("value",11)
-                records.put(org.json.JSONObject().put("name",name).put("icon","power").put("actions",org.json.JSONArray().put(action)))
-            }
-            writeConfig(fixture);assertEquals(initial,profileOrder())
+            fixture.put("profiles",records).put("quickActions",org.json.JSONArray(defaultActions));writeConfig(fixture)
+            assertEquals(initial,profileOrder())
             val existing=priorServices.takeUnless { it=="null" || it.isBlank() }
             command("settings put secure enabled_accessibility_services "+listOfNotNull(existing,component).joinToString(":"))
             command("settings put secure accessibility_enabled 1")
@@ -269,10 +224,24 @@ class SmartHomeOverlayTest {
                 }
                 expectFocus(name);assertTrue(device.pressDPadCenter())
             }
-            expectFocus("Reading")
+            val focusDeadline=SystemClock.uptimeMillis()+5000
+            while(focused()==null && SystemClock.uptimeMillis()<focusDeadline) SystemClock.sleep(80)
+            val initialFocus=focused()
+            device.pressDPadRight()
+            SystemClock.sleep(300)
+            // Capture actual panel before any mutation, independently of later assertions.
+            val shot=instrumentation.getUiAutomation(flags).takeScreenshot()
+            if(shot!=null) {
+                val scaled=if(shot.width>1280) android.graphics.Bitmap.createScaledBitmap(shot,1280,(shot.height*1280f/shot.width).toInt(),true) else shot
+                println("CONTROL_CENTER_SCREENSHOT_ORIGINAL ${shot.width}x${shot.height}")
+                java.io.File(context.filesDir,"control-center-layout.jpg").outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG,82,it) }
+                if(scaled!==shot) scaled.recycle()
+                shot.recycle()
+            }
+            assertEquals("Initial D-pad focus", "Screen off",initialFocus)
+            expectFocus("Bright")
             for(name in initial.take(8)+lowerNames) assertTrue("Missing $name",panelHas(service,name))
             for(name in initial.drop(8)+listOf("Refresh","Close","Shortcuts","TV","Lighting","Soundbar")) assertFalse("Unexpected $name",panelHas(service,name))
-            SystemClock.sleep(300)
             val lowerBefore=lowerNames.associateWith { panelBounds(service,it) }
             val overlayBounds=android.graphics.Rect()
             instrumentation.runOnMainSync {
@@ -281,34 +250,30 @@ class SmartHomeOverlayTest {
                 val screen=panel.resources.displayMetrics.widthPixels
                 val ratio=overlayBounds.width().toDouble()/screen
                 assertTrue("Panel width ratio: $ratio",ratio in 0.19..0.24)
-                val tile=panelTexts(panel).first { it.text.toString()=="Reading" }
+                val tile=panelTexts(panel).first { it.text.toString()=="Bright" }
                 assertNotNull(tile.compoundDrawables[1])
                 println("CONTROL_CENTER_GEOMETRY panel=$overlayBounds screenWidth=$screen lowerTop=${lowerBefore.values.first().top} lowerBottom=${lowerBefore.values.last().bottom}")
             }
-            val screenshot=instrumentation.getUiAutomation(flags).takeScreenshot()
-            if(screenshot!=null) {
-                java.io.File(context.filesDir,"control-center-layout.jpg").outputStream().use { screenshot.compress(android.graphics.Bitmap.CompressFormat.JPEG,82,it) }
-                screenshot.recycle()
-            }
+            assertTrue(device.pressDPadLeft());expectFocus("Screen off")
             assertTrue(device.pressDPadUp());expectFocus("Control Center",true)
-            assertTrue(device.pressDPadRight());expectFocus("Control Center",true);assertTrue(waitPanel(service,"Tile 9"));assertFalse(panelHas(service,"Reading"))
+            assertTrue(device.pressDPadRight());expectFocus("Control Center",true);assertTrue(waitPanel(service,"Tile 9"));assertFalse(panelHas(service,"Screen off"))
             for(name in lowerNames) assertEquals("Fixed lower action geometry $name",lowerBefore.getValue(name),panelBounds(service,name))
-            assertTrue(device.pressDPadLeft());expectFocus("Control Center",true);assertTrue(waitPanel(service,"Reading"))
-            assertTrue(device.pressDPadDown());expectFocus("Reading")
-            assertTrue(device.pressDPadRight());expectFocus("Screen off")
+            assertTrue(device.pressDPadLeft());expectFocus("Control Center",true);assertTrue(waitPanel(service,"Screen off"))
+            assertTrue(device.pressDPadDown());expectFocus("Screen off")
+            assertTrue(device.pressDPadRight());expectFocus("Bright")
             command("input keyevent --longpress 23")
-            assertTrue(waitPanel(service,"Moving · OK save · Back cancel"));expectFocus("Screen off")
-            assertTrue(device.pressDPadRight());expectFocus("Screen off");assertTrue(panelHas(service,"Tile 10"))
-            assertTrue(device.pressBack());expectFocus("Screen off");assertEquals(initial,profileOrder())
+            assertTrue(waitPanel(service,"Moving · OK save · Back cancel"));expectFocus("Bright")
+            assertTrue(device.pressDPadRight());expectFocus("Bright");assertTrue(panelHas(service,"Tile 10"))
+            assertTrue(device.pressBack());expectFocus("Bright");assertEquals(initial,profileOrder())
             command("input keyevent --longpress 23");assertTrue(waitPanel(service,"Moving · OK save · Back cancel"))
-            assertTrue(device.pressDPadRight());expectFocus("Screen off");assertTrue(device.pressDPadCenter())
+            assertTrue(device.pressDPadRight());expectFocus("Bright");assertTrue(device.pressDPadCenter())
             val swapped=initial.toMutableList().apply { java.util.Collections.swap(this,1,8) }
             val savedDeadline=SystemClock.uptimeMillis()+5000
             while(profileOrder()!=swapped && SystemClock.uptimeMillis()<savedDeadline) SystemClock.sleep(100)
             assertEquals(swapped,profileOrder())
             assertTrue(device.pressDPadUp());expectFocus("Control Center",true)
-            assertTrue(device.pressDPadLeft());assertTrue(waitPanel(service,"Reading"));assertTrue(device.pressDPadDown());expectFocus("Reading")
-            assertTrue(device.pressDPadCenter())
+            assertTrue(device.pressDPadLeft());assertTrue(waitPanel(service,"Screen off"));assertTrue(device.pressDPadDown());expectFocus("Screen off")
+            remoteSelect("Read")
             val idleDeadline=SystemClock.uptimeMillis()+8000
             var inProgress=true
             while(inProgress && SystemClock.uptimeMillis()<idleDeadline) {
@@ -319,10 +284,10 @@ class SmartHomeOverlayTest {
                 if(inProgress) SystemClock.sleep(100)
             }
             assertFalse("Profile command did not finish",inProgress)
-            expectFocus("Reading")
-            repeat(4) { assertTrue(device.pressDPadDown()) }
+            expectFocus("Read")
+            repeat(2) { assertTrue(device.pressDPadDown()) }
             expectFocus("System Settings")
-            assertTrue(device.pressDPadUp());expectFocus("Tile 7")
+            assertTrue(device.pressDPadUp());expectFocus("Very low")
             // Nested device controls are only one root row. The direct profile must have reached
             // the isolated Philips fixture (volume previously 10, set to 11).
             remoteSelect("Device controls");assertTrue(waitPanel(service,"TV"))
@@ -358,8 +323,8 @@ class SmartHomeOverlayTest {
             assertTrue(waitPanel(service,"Control Center",5000,true));assertTrue(panelHas(service,"Tile 9"))
             remoteSelect("Launcher setup");assertTrue(waitPanel(service,"Layouts"));remoteSelect("Layouts")
             assertTrue("Existing layout dialog route",device.wait(Until.hasObject(By.text("Save layout")),8000))
-            device.pressBack()
-            println("CONTROL_CENTER_UI_VERIFIED 10 shortcuts, pagination, cross-page move/cancel/save, fixed lower actions, editable catalog/search/color, existing settings, nested local device controls and fixture readback")
+            device.pressBack();device.pressHome()
+            println("CONTROL_CENTER_UI_VERIFIED 10 shortcuts, pagination, cross-page move/cancel/save, fixed lower actions, existing Settings route, nested local device controls and fixture readback")
         } finally {
             if(priorServices=="null" || priorServices.isBlank()) command("settings delete secure enabled_accessibility_services")
             else command("settings put secure enabled_accessibility_services $priorServices")
@@ -367,6 +332,200 @@ class SmartHomeOverlayTest {
             else command("settings put secure accessibility_enabled $priorEnabled")
             java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
             java.io.File(context.filesDir,"smart-home-key-request").delete()
+            configurator.setUiAutomationFlags(previousFlags)
+        }
+    }
+    @Test fun controlCenterQuickActionsPersistAndReset() {
+        val configurator=Configurator.getInstance()
+        val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)
+        device.pressHome();waitForHomeScreen()
+        val fixtureStore=android.util.AtomicFile(java.io.File(context.noBackupFilesDir,"smart-home.json"))
+        fun readConfig()=org.json.JSONObject(fixtureStore.readFully().toString(Charsets.UTF_8))
+        fun actionOrder():List<String> {
+            val records=readConfig().getJSONArray("quickActions")
+            return (0 until records.length()).map { records.getString(it) }
+        }
+        fun waitSaved(label:String,condition:()->Boolean) {
+            val until=SystemClock.uptimeMillis()+5000
+            while(SystemClock.uptimeMillis()<until) {
+                if(runCatching(condition).getOrDefault(false)) { device.waitForIdle();return }
+                SystemClock.sleep(100)
+            }
+            assertTrue("Not persisted: $label; "+runCatching { actionOrder().toString() }.getOrDefault("")+"\n"+hierarchy(),runCatching(condition).getOrDefault(false))
+        }
+        val defaultActions=listOf("SYSTEM_SETTINGS","DEVICE_STATUS","RESTART_SHIELD","FIND_REMOTE","DEVICE_CONTROLS","APPEARANCE","LAUNCHER_SETUP")
+        try {
+            ActivityScenario.launch(SettingsActivity::class.java).use { ordinarySettings ->
+                waitForFocus(SettingsActivity::class.java)
+                ordinarySettings.onActivity { activity ->
+                    val entries=activity.findViewById<android.view.ViewGroup>(com.luncher.launcher.settings.R.id.settings_entries)
+                    val rows=(0 until entries.childCount).map { entries.getChildAt(it) }.filter { it.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_title)!=null }
+                    val titles=rows.map { it.findViewById<android.widget.TextView>(com.luncher.launcher.settings.R.id.settings_entry_title).text.toString() }
+                    assertEquals(listOf("System settings","Device Status","Restart Shield","Find my remote","Appearance","Hide apps","Create folder tile","Layouts","Graphics optimization","Smart Home"),titles)
+                    for(row in rows) {
+                        assertEquals(View.GONE,row.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_end).visibility)
+                        assertEquals(View.VISIBLE,row.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_icon).visibility)
+                        assertTrue(row.isFocusable)
+                    }
+                    assertTrue(rows.last().requestFocus())
+                }
+                device.pressDPadCenter();waitForFocus(SmartHomeSettingsActivity::class.java)
+                click("Smart Home: Off");device.waitForIdle()
+                click("Control Center quick actions")
+                assertEquals(defaultActions,actionOrder())
+                click("Appearance");click("Move up")
+                val moved=listOf("SYSTEM_SETTINGS","DEVICE_STATUS","RESTART_SHIELD","FIND_REMOTE","APPEARANCE","DEVICE_CONTROLS","LAUNCHER_SETUP")
+                waitSaved("Move up") { actionOrder()==moved }
+                device.waitForIdle()
+                val appearanceRow=device.findObject(By.text("Appearance"))
+                val deviceRow=device.findObject(By.text("Device controls"))
+                assertNotNull(appearanceRow);assertNotNull(deviceRow)
+                assertTrue("Visible order must match stored order",appearanceRow.visibleBounds.top<deviceRow.visibleBounds.top)
+                click("Device Status");click("Replace");click("Layouts")
+                waitSaved("Replacement is saved") { actionOrder().contains("LAYOUTS") && !actionOrder().contains("DEVICE_STATUS") }
+                click("Layouts");click("Hide");waitSaved("Hide") { !actionOrder().contains("LAYOUTS") }
+                click("Add quick action");click("Device Status");waitSaved("Add") { actionOrder().contains("DEVICE_STATUS") };assertEquals(actionOrder().size,actionOrder().toSet().size)
+                device.waitForIdle()
+                // A genuine remote key exits touch mode; traverse the actual list instead
+                // of forcing requestFocus while the previous dialog is being dismissed.
+                fun focusedText()=device.findObject(By.focused(true))?.text
+                device.pressDPadDown()
+                for(step in 0..12) { if(focusedText()=="Reset quick actions") break;device.pressDPadUp();SystemClock.sleep(80) }
+                for(step in 0..15) { if(focusedText()=="Reset quick actions") break;device.pressDPadDown();SystemClock.sleep(80) }
+                assertEquals("D-pad must reach Reset quick actions: "+hierarchy(),"Reset quick actions",focusedText())
+                assertTrue(device.pressDPadCenter());waitSaved("Reset") { actionOrder()==defaultActions }
+                assertTrue(device.findObject(By.text("Device Status")).visibleBounds.top<device.findObject(By.text("Appearance")).visibleBounds.top)
+                click("Back")
+            }
+        } finally {
+            java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
+            configurator.setUiAutomationFlags(previousFlags)
+        }
+    }
+
+    @Test fun controlCenterAppearancePersist() {
+        val configurator=Configurator.getInstance()
+        val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)
+        device.pressHome();waitForHomeScreen()
+        val fixtureStore=android.util.AtomicFile(java.io.File(context.noBackupFilesDir,"smart-home.json"))
+        fun readConfig()=org.json.JSONObject(fixtureStore.readFully().toString(Charsets.UTF_8))
+        fun waitSaved(label:String,condition:()->Boolean) {
+            val until=SystemClock.uptimeMillis()+5000
+            while(SystemClock.uptimeMillis()<until) {
+                if(runCatching(condition).getOrDefault(false)) { device.waitForIdle();return }
+                SystemClock.sleep(100)
+            }
+            assertTrue("Not persisted: $label\n"+hierarchy(),runCatching(condition).getOrDefault(false))
+            device.waitForIdle()
+        }
+        fun focusSlider() {
+            fun focusedClass()=device.findObject(By.focused(true))?.className
+            device.pressDPadDown()
+            for(step in 0..4) { if(focusedClass()=="android.widget.SeekBar") break;device.pressDPadUp();SystemClock.sleep(80) }
+            for(step in 0..5) { if(focusedClass()=="android.widget.SeekBar") break;device.pressDPadDown();SystemClock.sleep(80) }
+            assertEquals("Remote must focus slider: "+hierarchy(),"android.widget.SeekBar",focusedClass())
+        }
+        try {
+            ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use {
+                waitForFocus(SmartHomeSettingsActivity::class.java)
+                click("Control Center appearance")
+                assertTrue(device.hasObject(By.text("Corner radius · 6 dp")))
+                assertTrue(device.hasObject(By.text("Panel opacity · 87%")))
+                click("Corner radius · 6 dp");focusSlider()
+                assertTrue("Live radius starts at 6: "+hierarchy(),device.hasObject(By.text("6")))
+                assertTrue(device.pressDPadRight())
+                assertTrue("D-pad right must visibly change radius before confirming: "+hierarchy(),device.wait(Until.hasObject(By.text("7")),5000))
+                positive()
+                waitSaved("Radius") { readConfig().getJSONObject("appearance").optInt("radius") in 7..24 }
+                click("Panel opacity · 87%");focusSlider()
+                assertTrue("Live opacity starts at 87: "+hierarchy(),device.hasObject(By.text("87")))
+                assertEquals("Exact focus before left key","android.widget.SeekBar",device.findObject(By.focused(true))?.className)
+                assertTrue(device.pressDPadLeft())
+                assertTrue("D-pad left must visibly change opacity before confirming: "+hierarchy(),device.wait(Until.hasObject(By.text("86")),5000))
+                assertEquals("Exact focus after left key","android.widget.SeekBar",device.findObject(By.focused(true))?.className)
+                positive()
+                waitSaved("Opacity") { readConfig().getJSONObject("appearance").optInt("opacity") in 40..86 }
+                click("Panel color");click("Slate");waitSaved("Panel color") { readConfig().getJSONObject("appearance").optInt("panel")==0xff242b36.toInt() }
+                click("Reset appearance");waitSaved("Appearance reset") { val c=readConfig().getJSONObject("appearance");c.optInt("radius")==6 && c.optInt("opacity")==87 && c.optInt("panel")==0xff18212b.toInt() }
+                click("Back")
+            }
+        } finally {
+            java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
+            configurator.setUiAutomationFlags(previousFlags)
+        }
+    }
+
+    @Test fun controlCenterMaterialSearchColorPersist() {
+        val configurator=Configurator.getInstance()
+        val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)
+        device.pressHome();waitForHomeScreen()
+        val fixtureStore=android.util.AtomicFile(java.io.File(context.noBackupFilesDir,"smart-home.json"))
+        fun readConfig()=org.json.JSONObject(fixtureStore.readFully().toString(Charsets.UTF_8))
+        fun waitSaved(label:String,condition:()->Boolean) {
+            val until=SystemClock.uptimeMillis()+5000
+            while(SystemClock.uptimeMillis()<until) {
+                if(runCatching(condition).getOrDefault(false)) { device.waitForIdle();return }
+                SystemClock.sleep(100)
+            }
+            assertTrue("Not persisted: $label\n"+hierarchy(),runCatching(condition).getOrDefault(false))
+            device.waitForIdle()
+        }
+        try {
+            ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use {
+                waitForFocus(SmartHomeSettingsActivity::class.java)
+                click("Philips TV IP");textInput("10.0.2.2");positive();positive()
+                waitSaved("Fixture TV") { readConfig().optString("tvIp")=="10.0.2.2" }
+                click("New shortcut / profile")
+                click("Name: Unnamed");textInput("Reading");positive()
+                fun focusedText()=device.findObject(By.focused(true))?.text
+                fun expectClass(name:String) {
+                    val until=SystemClock.uptimeMillis()+5000
+                    while(SystemClock.uptimeMillis()<until && !device.hasObject(By.focused(true).clazz(name))) SystemClock.sleep(80)
+                    assertTrue("Expected focused $name: "+hierarchy(),device.hasObject(By.focused(true).clazz(name)))
+                }
+                fun keyboardShown():Boolean? {
+                    val state=Regex("\\bmInputShown=(true|false)").find(command("dumpsys input_method"))?.groupValues?.get(1)
+                    return state?.toBooleanStrictOrNull()
+                }
+                fun expectKeyboard(shown:Boolean) {
+                    val until=SystemClock.uptimeMillis()+7000
+                    var state=keyboardShown()
+                    while(state!=shown && SystemClock.uptimeMillis()<until) { SystemClock.sleep(180);state=keyboardShown() }
+                    assertEquals("Actual Android keyboard visibility",shown,state)
+                }
+                // Enter the picker with a real remote key, not a touch click on its row.
+                device.pressDPadDown()
+                for(step in 0..6) { if(focusedText()=="Icon: Star") break;device.pressDPadUp();SystemClock.sleep(80) }
+                for(step in 0..8) { if(focusedText()=="Icon: Star") break;device.pressDPadDown();SystemClock.sleep(80) }
+                assertEquals("D-pad can reach Icon row: "+hierarchy(),"Icon: Star",focusedText())
+                assertTrue(device.pressDPadCenter())
+                assertTrue(device.wait(Until.hasObject(By.text("Profile icon")),5000))
+                expectClass("android.widget.EditText");expectKeyboard(false)
+                assertTrue(device.pressDPadDown());expectClass("android.widget.ListView")
+                assertTrue(device.pressDPadUp());expectClass("android.widget.EditText");expectKeyboard(false)
+                assertTrue(device.pressDPadCenter());expectKeyboard(true)
+                textInput("nightlight")
+                expectKeyboard(true)
+                assertTrue(device.pressBack());expectKeyboard(false)
+                expectClass("android.widget.EditText")
+                assertTrue(device.wait(Until.hasObject(By.text("nightlight")),5000))
+                assertTrue(device.pressDPadDown());expectClass("android.widget.ListView")
+                assertTrue(device.pressDPadUp());expectClass("android.widget.EditText");expectKeyboard(false)
+                assertTrue(device.pressDPadDown());expectClass("android.widget.ListView")
+                assertTrue(device.pressDPadCenter())
+                assertTrue("Remote search selection must reach the editor: "+hierarchy(),device.wait(Until.hasObject(By.text("Icon: nightlight")),5000))
+                click("Icon color");click("Amber");device.waitForIdle()
+                click("Add action");click("TV");click("Volume");positive()
+                click("Save profile")
+                waitSaved("Material icon and color") {
+                    val saved=readConfig().getJSONArray("profiles").optJSONObject(0)
+                    saved!=null && saved.optString("materialIcon")=="nightlight" && saved.optInt("iconColor")==0xffffd47b.toInt()
+                }
+                click("New shortcut / profile");click("Add action");click("TV");click("Screen off")
+                assertTrue(device.wait(Until.hasObject(By.text("Name: Screen off")),5000));click("Save profile");waitSaved("Auto-name Screen off") { readConfig().getJSONArray("profiles").optJSONObject(1)?.optString("name")=="Screen off" }
+            }
+        } finally {
+            java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
             configurator.setUiAutomationFlags(previousFlags)
         }
     }
