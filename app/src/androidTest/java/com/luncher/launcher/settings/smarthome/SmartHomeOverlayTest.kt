@@ -455,6 +455,107 @@ class SmartHomeOverlayTest {
         }
     }
 
+    @Test fun controlCenterScaleGeometryAndModeReadback() {
+        val configurator=Configurator.getInstance()
+        val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)
+        device.pressHome();waitForHomeScreen()
+        val priorServices=command("settings get secure enabled_accessibility_services")
+        val priorEnabled=command("settings get secure accessibility_enabled")
+        val component=context.packageName+"/"+SmartHomeHotkeyService::class.java.name
+        val fixtureStore=android.util.AtomicFile(java.io.File(context.noBackupFilesDir,"smart-home.json"))
+        val pin=InstrumentationRegistry.getArguments().getString("soundbarFixturePin") ?: error("Missing isolated fixture")
+        val initial=listOf("Screen off","Bright","Dimmed","Nightlight","Read","Relax","Very low","Next sound mode","Tile 9","Tile 10")
+        val lower=listOf("System Settings","Device Status","Restart Shield","Find My Remote","Device controls","Appearance","Launcher setup")
+        val fixture=org.json.JSONObject().put("enabled",true).put("key",KeyEvent.KEYCODE_F9).put("tvIp","10.0.2.2").put("soundbarIp","10.0.2.2").put("soundbarPin",pin)
+        val records=org.json.JSONArray()
+        for((i,name) in initial.withIndex()) {
+            val action=org.json.JSONObject().put("kind",if(i==7) "SOUNDBAR_NEXT_MODE" else "TV_VOLUME").put("value",11)
+            records.put(org.json.JSONObject().put("name",name).put("icon","star").put("actions",org.json.JSONArray().put(action)))
+        }
+        fixture.put("profiles",records)
+        fun configure(width:Int,size:Int) {
+            fixture.put("appearance",org.json.JSONObject().put("widthPercent",width).put("shortcutTextPercent",size).put("shortcutIconPercent",size).put("listTextPercent",size))
+            val stream=fixtureStore.startWrite()
+            try { stream.write(fixture.toString().toByteArray(Charsets.UTF_8));fixtureStore.finishWrite(stream) }
+            catch(e:Exception) {fixtureStore.failWrite(stream);throw e}
+        }
+        try {
+            configure(22,100)
+            val existing=priorServices.takeUnless { it=="null" || it.isBlank() }
+            command("settings put secure enabled_accessibility_services "+listOfNotNull(existing,component).joinToString(":"))
+            command("settings put secure accessibility_enabled 1")
+            val deadline=SystemClock.uptimeMillis()+10000
+            while(boundService()==null && SystemClock.uptimeMillis()<deadline) SystemClock.sleep(100)
+            val service=boundService() ?: error("Service did not bind")
+            fun toggle() {
+                instrumentation.runOnMainSync {
+                    val callback=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply { isAccessible=true }
+                    val now=SystemClock.uptimeMillis()
+                    assertEquals(true,callback.invoke(service,KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_F9,0)))
+                    assertEquals(true,callback.invoke(service,KeyEvent(now,now+100,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_F9,0)))
+                }
+                SystemClock.sleep(300)
+            }
+            fun capture(name:String) {
+                val shot=instrumentation.getUiAutomation(flags).takeScreenshot() ?: error("Missing screenshot")
+                val scaled=if(shot.width>1280) android.graphics.Bitmap.createScaledBitmap(shot,1280,(shot.height*1280f/shot.width).toInt(),true) else shot
+                java.io.File(context.filesDir,name+".jpg").outputStream().use { scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG,82,it) }
+                if(scaled!==shot) scaled.recycle()
+                shot.recycle()
+            }
+            var defaultText=0f;var defaultIcon=0
+            var pass=0
+            for((width,size) in listOf(22 to 100,18 to 100,28 to 100,18 to 85,28 to 125,18 to 125,22 to 100)) {
+                pass++
+                configure(width,size);instrumentation.runOnMainSync {service.reload()}
+                toggle()
+                assertTrue(waitPanel(service,"Standard",10000))
+                capture("control-center-${width}-${size}")
+                instrumentation.runOnMainSync {
+                    val panel=checkNotNull(panelView(service));val bounds=android.graphics.Rect()
+                    assertTrue(panel.getGlobalVisibleRect(bounds))
+                    val screen=panel.resources.displayMetrics.widthPixels
+                    val desired=smartHomePanelWidthPx(screen,panel.resources.displayMetrics.density,width)
+                    assertEquals("Width $width",desired,bounds.width())
+                    val header=panel.findViewWithTag<View>("control_center_header_separator")
+                    val divider=panel.findViewWithTag<View>("control_center_quick_separator")
+                    assertNotNull(header);assertNotNull(divider)
+                    val top=header.layoutParams as android.view.ViewGroup.MarginLayoutParams
+                    val bottom=divider.layoutParams as android.view.ViewGroup.MarginLayoutParams
+                    assertEquals(top.topMargin,bottom.topMargin);assertEquals(top.bottomMargin,bottom.bottomMargin)
+                    val tile=panelTexts(panel).first {it.text.toString()=="Bright"}
+                    val icon=checkNotNull(tile.compoundDrawables[1]).bounds.height()
+                    if(width==22 && size==100) { defaultText=tile.textSize;defaultIcon=icon }
+                    if(size==100) { assertEquals(defaultText,tile.textSize,.01f);assertEquals(defaultIcon,icon) }
+                    assertEquals(android.view.Gravity.CENTER,tile.gravity)
+                    for(name in initial.take(7)+listOf("Standard")+lower) {
+                        val v=panelTexts(panel).first {it.text.toString()==name}
+                        val layout=checkNotNull(v.layout)
+                        for(line in 0 until layout.lineCount) assertEquals("Truncated $name at $width/$size",0,layout.getEllipsisCount(line))
+                        val drawable=v.compoundDrawables[1]
+                        if(drawable!=null) assertTrue("Tile content clipped $name",layout.height+drawable.bounds.height()+v.compoundDrawablePadding <= v.height-v.paddingTop-v.paddingBottom+2)
+                    }
+                    println("CONTROL_CENTER_GEOMETRY $width/$size bounds=$bounds text=${tile.textSize} icon=$icon lower=${panelTexts(panel).first {it.text.toString()==lower.last()}.height}")
+                }
+                if(pass==7) {
+                    instrumentation.runOnMainSync { assertTrue(panelTexts(panelView(service)).first { it.text.toString()=="Standard" }.requestFocus()) }
+                    assertTrue(device.pressDPadCenter());assertTrue(waitPanel(service,"Surround",10000))
+                    assertTrue(device.pressDPadCenter());assertTrue(waitPanel(service,"Adaptive",10000))
+                    assertTrue(device.pressDPadCenter());SystemClock.sleep(2200)
+                    assertTrue(panelHas(service,"Adaptive"));assertFalse(panelHas(service,"Result"))
+                    instrumentation.runOnMainSync { assertEquals("Adaptive",(panelView(service)?.findFocus() as? android.widget.TextView)?.text?.toString()) }
+                    break
+                }
+                toggle()
+            }
+        } finally {
+            command("settings put secure enabled_accessibility_services "+priorServices)
+            command("settings put secure accessibility_enabled "+priorEnabled)
+            java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
+            configurator.setUiAutomationFlags(previousFlags)
+        }
+    }
+
     @Test fun controlCenterFourSizeSlidersPersist() {
         val configurator=Configurator.getInstance()
         val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)
@@ -496,6 +597,21 @@ class SmartHomeOverlayTest {
                 val saved=readConfig().getJSONObject("appearance")
                 assertEquals(6,saved.optInt("radius"));assertEquals(87,saved.optInt("opacity"))
                 assertEquals(0xff18212b.toInt(),saved.optInt("panel"))
+                click("Panel color");click("Custom color")
+                assertFalse(device.hasObject(By.clazz("android.widget.EditText")))
+                fun focusedDescription()=device.findObject(By.focused(true))?.contentDescription
+                assertEquals("Hue",focusedDescription())
+                assertTrue(device.pressDPadDown());assertEquals("Saturation",focusedDescription())
+                assertTrue(device.pressDPadDown());assertEquals("Brightness",focusedDescription())
+                assertTrue(device.pressDPadRight())
+                assertTrue(device.pressDPadDown())
+                assertEquals("OK",device.findObject(By.focused(true))?.text)
+                assertTrue(device.pressDPadCenter())
+                waitSaved("Custom panel color") {readConfig().getJSONObject("appearance").optInt("panel")!=0xff18212b.toInt()}
+                click("Tile / row color");click("Custom color")
+                assertEquals("Hue",focusedDescription())
+                assertTrue(device.pressDPadRight());device.pressBack()
+                assertEquals(0xff242b36.toInt(),readConfig().getJSONObject("appearance").optInt("surface"))
                 click("Back")
             }
         } finally {
