@@ -49,12 +49,21 @@ class SmartHomeOverlayTest {
         android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText().trim() }
     }
 
+    private fun hierarchy():String=java.io.ByteArrayOutputStream().use { out ->
+        runCatching { device.dumpWindowHierarchy(out) }
+        out.toString("UTF-8").take(12000)
+    }
     private fun click(text:String) {
-        if(!device.hasObject(By.text(text))) {
-            runCatching { UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView(text) }
-        }
-        assertTrue("Missing control: $text",device.wait(Until.hasObject(By.text(text)),5000))
-        device.findObject(By.text(text)).click()
+        val selector=By.text(java.util.regex.Pattern.compile("^"+java.util.regex.Pattern.quote(text)+"$",java.util.regex.Pattern.CASE_INSENSITIVE))
+        if(!device.hasObject(selector)) runCatching { UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView(text) }
+        assertTrue("Missing control: $text\n"+hierarchy(),device.wait(Until.hasObject(selector),5000))
+        device.findObject(selector).click()
+    }
+    private fun positive() {
+        val selector=By.res("android:id/button1")
+        if(!device.wait(Until.hasObject(selector),1500)) device.pressBack()
+        assertTrue("Missing dialog confirmation\n"+hierarchy(),device.wait(Until.hasObject(selector),5000))
+        device.findObject(selector).click()
     }
     private fun textInput(value:String) {
         assertTrue(device.wait(Until.hasObject(By.clazz("android.widget.EditText")),5000))
@@ -90,16 +99,16 @@ class SmartHomeOverlayTest {
                 // Fixture TV only, on isolated emulator host; no real household device.
                 click("Philips TV IP")
                 textInput("10.0.2.2")
-                click("Continue")
-                click("Connect")
+                positive()
+                positive()
                 click("New shortcut / profile")
                 click("Name: Unnamed")
                 textInput("Reading")
-                click("OK")
+                positive()
                 click("Add action")
                 click("TV")
                 click("Volume")
-                click("OK")
+                positive()
                 click("Save profile")
                 runCatching { UiScrollable(UiSelector().scrollable(true)).scrollTextIntoView("Reading · 1 actions") }
                 assertTrue(device.wait(Until.hasObject(By.text("Reading · 1 actions")),5000))
