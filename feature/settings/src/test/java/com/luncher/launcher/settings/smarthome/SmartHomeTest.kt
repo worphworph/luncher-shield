@@ -54,6 +54,31 @@ class SmartHomeTest {
         assertEquals("Reading",targets.first().scenes.single().name)
         assertEquals(listOf("GET","POST","GET","GET","GET"),fake.calls.map { it.method })
     }
+    @Test fun hueCompactHierarchyUsesActualMembershipAndKeepsUngroupedLights() {
+        val fake=Fake { call ->
+            when(call.path) {
+                "/api/testtoken123/groups" -> """{"1":{"name":"Bedroom","type":"Room","lights":["2","2","3"],"state":{"any_on":true}},
+                    "2":{"name":"Bedroom","type":"Zone","lights":["2","4"]},"3":{"name":"Entertainment area","type":"Entertainment","lights":["3"]}}"""
+                "/api/testtoken123/lights" -> """{"2":{"name":"Lamp","state":{"on":true,"bri":70}},"3":{"name":"Lamp","state":{"on":false}},
+                    "4":{"name":"Desk lamp","state":{"on":true}},"5":{"name":"Spare lamp","state":{"on":false}}}"""
+                "/api/testtoken123/scenes" -> """{"reading":{"group":"1","name":"Reading"}}"""
+                else -> error("Unexpected call")
+            }
+        }
+        val inventory=HueClient(fake).inventory(config)
+        assertEquals(listOf("groups/1"),inventory.rooms.map { it.id })
+        assertEquals(setOf("groups/2","groups/3"),inventory.zonesAndGroups.map { it.id }.toSet())
+        val room=inventory.rooms.single()
+        assertEquals("Bedroom",room.name)
+        assertEquals(setOf("lights/2","lights/3"),inventory.members(room).map { it.id }.toSet())
+        assertEquals(2,inventory.members(room).size)
+        assertEquals(listOf("Reading"),room.scenes.map { it.name })
+        assertEquals(setOf("lights/2","lights/4"),inventory.members(inventory.zonesAndGroups.first { it.id=="groups/2" }).map { it.id }.toSet())
+        assertEquals(listOf("lights/5"),inventory.otherLights.map { it.id })
+        // Profile editing still sees all targets, not only the compact root groups.
+        assertEquals(7,inventory.targets.size)
+        assertEquals(listOf("GET","GET","GET"),fake.calls.map { it.method })
+    }
     @Test fun hueToggleReadsStateAndFadeUsesTransitionAcknowledgement() {
         val fake=Fake { call -> if(call.method=="GET") "{\"state\":{\"any_on\":true}}" else
             "[{\"success\":{\"/groups/1/action/on\":false}}]" }
