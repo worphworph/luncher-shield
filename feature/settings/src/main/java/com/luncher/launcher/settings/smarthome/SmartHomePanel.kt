@@ -39,6 +39,7 @@ internal class SmartHomePanel(
     private var active=Category.SHORTCUTS
     private var disposed=false
     private var busy=false
+    private var pendingCategory:Category?=null
     private var first:View?=null
     private var backPage:(()->Unit)?=null
     private var request=0
@@ -93,6 +94,11 @@ internal class SmartHomePanel(
                 setPadding(dp(1),dp(5),dp(1),dp(4));id=View.generateViewId();isFocusable=true
                 decorate(this,category.icon,true)
                 setOnClickListener { if(!busy) select(category) }
+                setOnFocusChangeListener { _,hasFocus ->
+                    if(hasFocus && !disposed && category!=active) {
+                        if(busy) pendingCategory=category else select(category)
+                    } else if(hasFocus && category==active) pendingCategory=null
+                }
             }
             tabs.add(tab);strip.addView(tab,LayoutParams(0,dp(62),1f).apply { marginEnd=dp(3) })
         }
@@ -118,6 +124,7 @@ internal class SmartHomePanel(
         if(back!=null) button("Back",R.drawable.smart_home_arrow_back,back)
     }
     private fun select(category:Category) {
+        pendingCategory=null
         active=category
         tabs.forEachIndexed { i,tab ->
             val selected=i==active.ordinal
@@ -143,8 +150,14 @@ internal class SmartHomePanel(
                 if(disposed || id!=request) return@post
                 busy=false
                 r.onSuccess(done).onFailure { status.text="Local device unavailable; check its connection." }
+                val next=pendingCategory
+                pendingCategory=null
+                if(next!=null && next!=active && tabs[next.ordinal].hasFocus()) select(next)
             }
         }
+    }
+    private fun focusOn(view:View?) {
+        if(view==null) requestFirstFocus() else post { if(!disposed && view.isAttachedToWindow) view.requestFocus() }
     }
     private fun shortcuts() {
         page("Your shortcuts and profiles",null)
@@ -162,34 +175,74 @@ internal class SmartHomePanel(
         if(!refresh && cached!=null) { showLights(cached);return }
         task({ HueClient().inventory(config) }) { inventory -> hueCache=inventory;showLights(inventory) }
     }
-    private fun showLights(inventory:HueInventory) {
-        page("Rooms · zones · lights",null)
-        if(inventory.targets.isEmpty()) label("No controllable lights reported.")
-        for(t in inventory.targets) button("${t.name} · ${t.kind} · ${if(t.on) "On" else "Off"}",R.drawable.smart_home_lightbulb) { target(t) }
+    private fun showLights(inventory:HueInventory,focusId:String?=null) {
+        page("Rooms · zones",null)
+        var restore:View?=null
+        fun groupRows(title:String,groups:List<HueTarget>) {
+            if(groups.isEmpty()) return
+            label(title)
+            for(group in groups) {
+                val entry=button(group.name,R.drawable.smart_home_lightbulb) {
+                    target(group,inventory,{ showLights(inventory,group.id) })
+                }
+                if(group.id==focusId) restore=entry
+            }
+        }
+        groupRows("Rooms",inventory.rooms)
+        groupRows("Zones and groups",inventory.zonesAndGroups)
+        if(inventory.otherLights.isNotEmpty()) {
+            val entry=button("Other lights · "+inventory.otherLights.size,R.drawable.smart_home_lightbulb) { otherLights(inventory) }
+            if(focusId=="other-lights") restore=entry
+        }
+        if(inventory.rooms.isEmpty() && inventory.zonesAndGroups.isEmpty() && inventory.otherLights.isEmpty())
+            label("No controllable lights reported.")
         button("Refresh",R.drawable.smart_home_refresh) { lighting(true) }
-        requestFirstFocus()
+        focusOn(restore)
     }
-    private fun target(t:HueTarget) {
-        page(t.name,{ lighting() })
+    private fun otherLights(inventory:HueInventory,focusId:String?=null) {
+        page("Other lights",{ showLights(inventory,"other-lights") })
+        var restore:View?=null
+        for(light in inventory.otherLights) {
+            val entry=button(light.name,R.drawable.smart_home_lightbulb) {
+                target(light,inventory,{ otherLights(inventory,light.id) })
+            }
+            if(light.id==focusId) restore=entry
+        }
+        focusOn(restore)
+    }
+    private fun target(t:HueTarget,inventory:HueInventory,back:()->Unit,memberFocus:String?=null) {
+        page(t.name,back)
+        label(if(t.on) "On" else "Off")
         fun action(kind:ActionKind,value:Int=0,detail:String="",name:String=t.name) =
             HomeAction(kind,t.id,value,fade,detail,name)
         button("On",R.drawable.smart_home_power_settings_new) { run(listOf(action(ActionKind.HUE_ON))) }
         button("Off",R.drawable.smart_home_power_settings_new) { run(listOf(action(ActionKind.HUE_OFF))) }
         button("Toggle",R.drawable.smart_home_power_settings_new) { run(listOf(action(ActionKind.HUE_TOGGLE))) }
         if(t.brightness!=null) button("Brightness",R.drawable.smart_home_brightness_6) {
-            page("Brightness · "+t.name,{ target(t) })
+            page("Brightness · "+t.name,{ target(t,inventory,back) })
             slider("Brightness",1,254,t.brightness) { run(listOf(action(ActionKind.HUE_BRIGHTNESS,it))) };requestFirstFocus()
         }
         button("Fade · ${fade/10.0} s",R.drawable.smart_home_timer) {
-            page("Fade · "+t.name,{ target(t) })
-            slider("Fade (0.1 seconds)",0,100,fade) { fade=it; target(t) };requestFirstFocus()
+            page("Fade · "+t.name,{ target(t,inventory,back) })
+            slider("Fade (0.1 seconds)",0,100,fade) { fade=it; target(t,inventory,back) };requestFirstFocus()
         }
         if(t.scenes.isNotEmpty()) button("Scenes",R.drawable.smart_home_scene) {
-            page("Scenes · "+t.name,{ target(t) })
-            for(s in t.scenes) button(s.name,R.drawable.smart_home_scene) { run(listOf(action(ActionKind.HUE_SCENE,detail=s.id,name=s.name))) }
+            page("Scenes · "+t.name,{ target(t,inventory,back) })
+            for(scene in t.scenes) button(scene.name,R.drawable.smart_home_scene) { run(listOf(action(ActionKind.HUE_SCENE,detail=scene.id,name=scene.name))) }
             requestFirstFocus()
         }
-        requestFirstFocus()
+        var restore:View?=null
+        val members=inventory.members(t)
+        if(members.isNotEmpty()) {
+            label("Lamps")
+            for(light in members) {
+                val entry=button(light.name,R.drawable.smart_home_lightbulb) {
+                    target(light,inventory,{ target(t,inventory,back,light.id) })
+                }
+                if(light.id==memberFocus) restore=entry
+            }
+        }
+        focusOn(restore)
     }
     private fun slider(title:String,min:Int,max:Int,current:Int,step:Int=1,apply:(Int)->Unit) {
         val value=TextView(context).apply { text="$title: $current";setTextColor(Color.WHITE) }
