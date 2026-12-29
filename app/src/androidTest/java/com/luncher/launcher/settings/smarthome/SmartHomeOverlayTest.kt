@@ -223,16 +223,16 @@ class SmartHomeOverlayTest {
             // View attachment precedes asynchronous WindowManager focus delivery.
             val focusDeadline=SystemClock.uptimeMillis()+5000
             var overlayWindowFocused=false
-            var attached=false
+            var overlayWindowAttached=false
             while(SystemClock.uptimeMillis()<focusDeadline && !overlayWindowFocused) {
                 instrumentation.runOnMainSync {
                     val panel=panelView(service)
-                    attached=panel?.isAttachedToWindow==true
+                    overlayWindowAttached=panel?.isAttachedToWindow==true
                     overlayWindowFocused=panel?.hasWindowFocus()==true
                 }
                 if(!overlayWindowFocused) SystemClock.sleep(100)
             }
-            assertTrue("Overlay must be attached to the real WindowManager",attached)
+            assertTrue("Overlay must be attached to the real WindowManager",overlayWindowAttached)
             assertTrue("Overlay must have input focus; "+command("dumpsys window windows").lineSequence().filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") || it.contains("Luncher Smart Home") }.take(12).joinToString("\n"),overlayWindowFocused)
             val shortBounds=panelBounds(service,"Shortcuts")
             val lightBounds=panelBounds(service,"Lighting")
