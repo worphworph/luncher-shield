@@ -176,6 +176,8 @@ class SmartHomeOverlayTest {
             while(service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS==0 && SystemClock.uptimeMillis()<filterDeadline) SystemClock.sleep(100)
             assertTrue("Key filtering not requested: "+diagnostic(service),service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS!=0)
             println("Before hardware key: "+diagnostic(service))
+            // The setup used touch clicks; a TV remote test must begin out of touch mode.
+            instrumentation.setInTouchMode(false)
             // Explicit stock TV launcher, since HOME may resolve to the test Luncher.
             command("am start -n com.google.android.tvlauncher/.MainActivity")
             fun waitExternal():String? {
@@ -240,8 +242,31 @@ class SmartHomeOverlayTest {
             val soundBounds=panelBounds(service,"Soundbar")
             assertEquals(shortBounds.top,lightBounds.top);assertEquals(lightBounds.top,tvBounds.top);assertEquals(tvBounds.top,soundBounds.top)
             assertTrue(shortBounds.right<=lightBounds.left && lightBounds.right<=tvBounds.left && tvBounds.right<=soundBounds.left)
-            device.pressDPadRight();device.pressDPadCenter()
-            assertTrue(waitPanel(service,"Connect and pair a Hue bridge",contains=true))
+            fun focusedChildDiagnostic():String {
+                var value=""
+                instrumentation.runOnMainSync {
+                    val overlay=panelView(service)
+                    val child=overlay?.findFocus()
+                    value="child="+((child as? android.widget.TextView)?.text ?: child?.javaClass?.simpleName)+"; touchMode="+overlay?.isInTouchMode+"; windowFocus="+overlay?.hasWindowFocus()
+                }
+                return value
+            }
+            fun waitFocusedChild(name:String):Boolean {
+                val childDeadline=SystemClock.uptimeMillis()+5000
+                while(SystemClock.uptimeMillis()<childDeadline) {
+                    if(focusedChildDiagnostic().startsWith("child=$name;")) return true
+                    SystemClock.sleep(100)
+                }
+                return false
+            }
+            println("OVERLAY_GLOBAL_KEY_RESULT physicalOpened=$physicalOpened; $physicalDiagnostic")
+            println("OVERLAY_INITIAL_CHILD "+focusedChildDiagnostic())
+            assertTrue("Expected initial Shortcuts focus; "+focusedChildDiagnostic(),waitFocusedChild("Shortcuts"))
+            assertTrue("D-pad Right injection failed",device.pressDPadRight())
+            assertTrue("D-pad Right must focus Lighting; "+focusedChildDiagnostic(),waitFocusedChild("Lighting"))
+            println("OVERLAY_DPAD_LIGHTING "+focusedChildDiagnostic())
+            assertTrue("D-pad Center injection failed",device.pressDPadCenter())
+            assertTrue("Lighting submenu did not open; "+focusedChildDiagnostic(),waitPanel(service,"Connect and pair a Hue bridge",contains=true))
             device.pressDPadRight();device.pressDPadCenter()
             assertTrue(waitPanel(service,"Screen · On"))
             assertTrue(panelHas(service,"Ambilight"));assertTrue(panelHas(service,"Sound"))
