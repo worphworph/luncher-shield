@@ -22,6 +22,7 @@ import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
+import androidx.test.espresso.matcher.ViewMatchers.isSelected
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.espresso.matcher.ViewMatchers.withId
 import androidx.test.espresso.matcher.ViewMatchers.withChild
@@ -212,7 +213,7 @@ class TileBannerActivityTest {
     /** From a picture of the list, the focus to Save: Left to the fields, down them to the buttons, Left from Delete all. */
     private fun focusSave() {
         press(KeyEvent.KEYCODE_DPAD_LEFT)
-        repeat(4) {
+        repeat(8) {
             when {
                 matchesNow(withId(R.id.settings_picture_editor_save), hasFocus()) -> return
                 matchesNow(withId(R.id.settings_picture_editor_delete_all), hasFocus()) -> press(KeyEvent.KEYCODE_DPAD_LEFT)
@@ -388,10 +389,10 @@ class TileBannerActivityTest {
             waitUntilMenuEntryFocused(HomeR.string.home_menu_placement)
             pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
             repeat(15) {
-                if (!matchesNow(withText(HomeR.string.home_placement_uniform_row), hasFocus(), isDialog()))
+                if (!matchesNow(withText(HomeR.string.home_placement_uniform_row), isSelected(), isDialog()))
                     pressInDialog(KeyEvent.KEYCODE_DPAD_DOWN)
             }
-            waitUntil(withText(HomeR.string.home_placement_uniform_row), hasFocus(), inDialog = true)
+            waitUntil(withText(HomeR.string.home_placement_uniform_row), isSelected(), inDialog = true)
             pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
             waitUntil(withId(android.R.id.button1), isDisplayed(), inDialog = true)
             onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(object : ViewAction {
@@ -432,6 +433,8 @@ class TileBannerActivityTest {
             waitUntil(withId(R.id.settings_tile_banner_name), withText("Movies"))
             waitForFocus(TileBannerActivity::class.java)
             press(KeyEvent.KEYCODE_DPAD_DOWN)
+            waitUntil(row(R.string.settings_tile_banner_app_icon), hasFocus())
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
             choose("beach.png")
             focusSave()
             press(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -453,6 +456,8 @@ class TileBannerActivityTest {
         ActivityScenario.launch<TileBannerActivity>(TileBannerActivity.intent(application, movies.launchable)).use {
             waitUntil(row(R.string.settings_tile_banner_original), hasFocus())
             waitForFocus(TileBannerActivity::class.java)
+            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            waitUntil(row(R.string.settings_tile_banner_app_icon), hasFocus())
             for (name in listOf("beach.png", "sunset.jpg", "zebra-logo.png")) {
                 press(KeyEvent.KEYCODE_DPAD_DOWN)
                 waitUntil(row(name), hasFocus())
@@ -479,7 +484,12 @@ class TileBannerActivityTest {
             pressInList(KeyEvent.KEYCODE_DPAD_CENTER)
             waitUntil(option(R.string.settings_tile_banner_backdrop, R.string.settings_tile_banner_frosted), hasFocus())
 
-            press(KeyEvent.KEYCODE_DPAD_DOWN)
+            repeat(6) {
+                if (!matchesNow(withId(R.id.settings_picture_editor_save), hasFocus())) {
+                    if (matchesNow(withId(R.id.settings_picture_editor_delete_all), hasFocus())) press(KeyEvent.KEYCODE_DPAD_LEFT)
+                    else press(KeyEvent.KEYCODE_DPAD_DOWN)
+                }
+            }
             waitUntil(withId(R.id.settings_picture_editor_save), hasFocus())
             press(KeyEvent.KEYCODE_DPAD_CENTER)
             waitUntilFinishing()

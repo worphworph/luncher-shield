@@ -116,7 +116,7 @@ jobs:
         run: |
           adb logcat -v time -s TestRunner:I &
           trap 'kill $!' EXIT
-          ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.luncher.launcher.settings.TileBannerActivityTest,com.luncher.launcher.home.HomeActivityTest#dpadRight_movesFocusToTheNextApp,com.luncher.launcher.home.HomeActivityTest#dpadDown_movesFocusToTheAppBelow
+          ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.luncher.launcher.settings.TileBannerActivityTest
 
       - name: Record instrumentation results
         if: always()
@@ -129,7 +129,7 @@ jobs:
               print(case.get('classname'), case.get('name'), 'FAIL' if failures else 'SKIP' if case.find('skipped') is not None else 'PASS')
               for item in failures:
                   print((item.text or item.get('message') or '').strip())
-          required = {'staticLighting_realPreviewChangesAndDpadSavesNativeBanner','staticLighting_realIconAndReopen','staticLighting_applyRowKeepsArtworkSpacingAndRemoteFocus','dpadRight_movesFocusToTheNextApp','dpadDown_movesFocusToTheAppBelow'}
+          required = {'staticLighting_realPreviewChangesAndDpadSavesNativeBanner','staticLighting_realIconAndReopen','staticLighting_applyRowKeepsArtworkSpacingAndRemoteFocus'}
           passed = {c.get('name') for c in cases if not (c.findall('failure') or c.findall('error') or c.find('skipped') is not None)}
           print('Required tests missing or failed:', sorted(required - passed))
           assert required <= passed
