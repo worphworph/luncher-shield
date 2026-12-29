@@ -21,6 +21,7 @@ import androidx.test.espresso.matcher.ViewMatchers.hasFocus
 import androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom
 import androidx.test.espresso.matcher.ViewMatchers.isDescendantOfA
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
+import androidx.test.espresso.matcher.ViewMatchers.isSelected
 import androidx.test.espresso.matcher.ViewMatchers.isRoot
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.espresso.matcher.ViewMatchers.withId
@@ -260,60 +261,147 @@ class TileBannerActivityTest {
     }
 
     @Test
-    fun staticLighting_realPreviewChangesAndDpadSavesNativeBanner() {
-        useTheTestsGraph()
-        ActivityScenario.launch<TileBannerActivity>(TileBannerActivity.intent(application, movies.launchable)).use { screen ->
+    fun staticLighting_realPreviewChangesAndDpadSavesNativeBanner() = realLighting(false)
+
+    @Test
+    fun staticLighting_realIconAndReopen() = realLighting(true)
+
+    private fun realLighting(icon: Boolean) {
+        val initial = if (icon) TileImage(null, useAppIcon = true) else TileImage(null)
+        useTheTestsGraph(mapOf(movies.launchable to AppCustomization(image = initial)))
+        val defaults=TileLighting().toggled(icon)
+        val expected=defaults.copy(direction=300,highlight=defaults.highlight+5,shadow=defaults.shadow+5,
+            softness=defaults.softness+5,depth=defaults.depth+40)
+        fun tagged(tag: String): Matcher<View> = withTagValue(equalTo<Any>(tag))
+        fun focus(matcher: Matcher<View>) {
+            onView(matcher).inRoot(isDialog()).perform(object : ViewAction {
+                override fun getConstraints(): Matcher<View> = isDisplayed()
+                override fun getDescription() = "focus lighting control for D-pad input"
+                override fun perform(ui: UiController, view: View) { check(view.requestFocus());ui.loopMainThreadUntilIdle() }
+            })
+        }
+        fun preview(): Bitmap {
+            var result: Bitmap? = null
+            onView(tagged("tile_lighting_preview")).inRoot(isDialog()).perform(object : ViewAction {
+                override fun getConstraints(): Matcher<View> = isDisplayed()
+                override fun getDescription() = "capture real neutral tile lighting preview"
+                override fun perform(ui: UiController, view: View) {
+                    result = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
+                }
+            })
+            return checkNotNull(result)
+        }
+        fun openLighting(screen:ActivityScenario<TileBannerActivity>) {
             waitForFocus(TileBannerActivity::class.java)
             screen.onActivity { activity ->
                 check(activity.window.decorView.findViewWithTag<View>("tile_lighting_entry").requestFocus())
             }
             press(KeyEvent.KEYCODE_DPAD_CENTER)
-
-            fun tagged(tag: String): Matcher<View> = withTagValue(equalTo<Any>(tag))
-            fun focus(matcher: Matcher<View>) {
-                onView(matcher).inRoot(isDialog()).perform(object : ViewAction {
-                    override fun getConstraints(): Matcher<View> = isDisplayed()
-                    override fun getDescription() = "focus lighting control for D-pad input"
-                    override fun perform(ui: UiController, view: View) {
-                        check(view.requestFocus())
-                        ui.loopMainThreadUntilIdle()
-                    }
-                })
-            }
-            fun preview(): Bitmap {
-                var result: Bitmap? = null
-                onView(tagged("tile_lighting_preview")).inRoot(isDialog()).perform(object : ViewAction {
-                    override fun getConstraints(): Matcher<View> = isDisplayed()
-                    override fun getDescription() = "capture real tile preview"
-                    override fun perform(ui: UiController, view: View) {
-                        check(view.width > 0 && view.height > 0)
-                        result = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
-                    }
-                })
-                return checkNotNull(result)
-            }
-
+        }
+        fun save(screen:ActivityScenario<TileBannerActivity>) {
+            focus(withId(android.R.id.button1));pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            screen.onActivity { activity -> check(activity.findViewById<View>(R.id.settings_picture_editor_save).requestFocus()) }
+            press(KeyEvent.KEYCODE_DPAD_CENTER);waitUntilFinishing()
+        }
+        ActivityScenario.launch<TileBannerActivity>(TileBannerActivity.intent(application, movies.launchable)).use { screen ->
+            openLighting(screen)
             waitUntil(tagged("tile_lighting_toggle"), isDisplayed(), inDialog = true)
-            val before = preview()
-            focus(tagged("tile_lighting_toggle"))
-            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
-            waitUntil(tagged("tile_lighting_slider"), isDisplayed(), inDialog = true)
-            val after = preview()
-            assertEquals(before.width, after.width)
-            assertEquals(before.height, after.height)
+            val before=preview()
+            val gray=0xff63676c.toInt()
+            val grayCount=(0 until before.height step 2).sumOf { y -> (0 until before.width step 2).count { x -> before.getPixel(x,y)==gray } }
+            check(grayCount>20) {"Neutral gray preview stage not visible"}
+            focus(tagged("tile_lighting_toggle"));pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntil(tagged("tile_lighting_slider_0"), isDisplayed(), inDialog = true)
+            val after=preview()
             check(!before.sameAs(after)) { "Static lighting did not change the actual preview" }
-            before.recycle()
-            after.recycle()
-            focus(tagged("tile_lighting_slider"))
-            pressInDialog(KeyEvent.KEYCODE_DPAD_LEFT)
-            focus(withId(android.R.id.button1))
-            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
-            screen.onActivity { activity ->
-                check(activity.findViewById<View>(R.id.settings_picture_editor_save).requestFocus())
+            before.recycle();after.recycle()
+            // No parameter popup: one Down reaches each next slider in the same dialog.
+            for(index in 0..4) {
+                pressInDialog(KeyEvent.KEYCODE_DPAD_DOWN)
+                val slider=tagged("tile_lighting_slider_$index")
+                waitUntil(slider,hasFocus(),inDialog=true)
+                onView(slider).inRoot(isDialog()).check { view,_ ->
+                    val seek=view as android.widget.SeekBar
+                    assertEquals(if(index==0) 359 else 100,seek.max)
+                    assertEquals(if(index==0) 15 else 5,seek.keyProgressIncrement)
+                }
+                if(index==4) {
+                    val beforeDepth=preview()
+                    repeat(8) { pressInDialog(KeyEvent.KEYCODE_DPAD_RIGHT) }
+                    val afterDepth=preview()
+                    check(!beforeDepth.sameAs(afterDepth)) {"Depth did not change the real preview"}
+                    var castChanges=0
+                    for(y in 0 until beforeDepth.height) for(x in 0 until beforeDepth.width) {
+                        val oldPixel=beforeDepth.getPixel(x,y);val newPixel=afterDepth.getPixel(x,y)
+                        if(oldPixel==gray && android.graphics.Color.red(newPixel)<android.graphics.Color.red(gray)-2 &&
+                            android.graphics.Color.green(newPixel)<android.graphics.Color.green(gray)-2) castChanges++
+                    }
+                    check(castChanges>0) {"Increasing depth produced no dark cast shadow on the gray stage"}
+                    beforeDepth.recycle();afterDepth.recycle()
+                } else pressInDialog(if(index==0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT)
             }
-            press(KeyEvent.KEYCODE_DPAD_CENTER)
-            waitUntilFinishing()
-            assertEquals(TileLighting(true, direction = 300), customizations.customizations.getValue(movies.launchable).image!!.lighting)
+            save(screen)
+            assertEquals(expected,customizations.customizations.getValue(movies.launchable).image!!.lighting)
+        }
+        ActivityScenario.launch<TileBannerActivity>(TileBannerActivity.intent(application, movies.launchable)).use { screen ->
+            openLighting(screen)
+            for((index,value) in listOf(expected.direction,expected.highlight,expected.shadow,expected.softness,expected.depth).withIndex()) {
+                onView(tagged("tile_lighting_slider_$index")).inRoot(isDialog()).check { view,_ ->
+                    assertEquals(value,(view as android.widget.SeekBar).progress)
+                }
+            }
+            focus(tagged("tile_lighting_toggle"));pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntil(withText(R.string.settings_tile_lighting_off), isDisplayed(), inDialog = true)
+            save(screen)
+            assertEquals(expected.copy(enabled=false),customizations.customizations.getValue(movies.launchable).image!!.lighting)
+        }
+    }
+
+    @Test
+    fun staticLighting_applyRowKeepsArtworkSpacingAndRemoteFocus() {
+        val lighting = TileLighting(true, direction = 120, highlight = 63, shadow = 80, softness = 32, depth = 50)
+        val placement = com.luncher.domain.apps.TilePlacement(1, 160, 90)
+        val music = app("music")
+        useTheTestsGraph(mapOf(
+            movies.launchable to AppCustomization(image = TileImage(null, lighting = lighting), placement = placement),
+            music.launchable to AppCustomization(image = TileImage(null, useAppIcon = true), placement = placement),
+        ))
+        ActivityScenario.launch(HomeActivity::class.java).use {
+            waitUntil(withContentDescription("Movies"), hasFocus())
+            waitForFocus(HomeActivity::class.java)
+            longPressOk()
+            repeat(15) {
+                if (!matchesNow(withText(HomeR.string.home_menu_placement), hasFocus(), isDialog()) &&
+                    !matchesNow(allOf(isAssignableFrom(ListEntry::class.java),
+                        hasDescendant(withText(HomeR.string.home_menu_placement))), hasFocus(), isDialog()))
+                    pressInDialog(KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+            waitUntilMenuEntryFocused(HomeR.string.home_menu_placement)
+            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            repeat(15) {
+                if (!matchesNow(withText(HomeR.string.home_placement_uniform_row), isSelected(), isDialog()))
+                    pressInDialog(KeyEvent.KEYCODE_DPAD_DOWN)
+            }
+            waitUntil(withText(HomeR.string.home_placement_uniform_row), isSelected(), inDialog = true)
+            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntil(withId(android.R.id.button1), isDisplayed(), inDialog = true)
+            onView(withId(android.R.id.button1)).inRoot(isDialog()).perform(object : ViewAction {
+                override fun getConstraints(): Matcher<View> = isDisplayed()
+                override fun getDescription() = "focus apply row confirmation"
+                override fun perform(ui: UiController, view: View) {
+                    check(view.requestFocus())
+                    ui.loopMainThreadUntilIdle()
+                }
+            })
+            pressInDialog(KeyEvent.KEYCODE_DPAD_CENTER)
+            waitUntil(withContentDescription("Movies"), hasFocus())
+            assertEquals(lighting, customizations.customizations.getValue(music.launchable).image!!.lighting)
+            check(customizations.customizations.getValue(music.launchable).image!!.useAppIcon)
+            assertEquals(placement, customizations.customizations.getValue(movies.launchable).placement)
+            press(KeyEvent.KEYCODE_DPAD_RIGHT)
+            waitUntil(withContentDescription("Music"), hasFocus())
+            press(KeyEvent.KEYCODE_DPAD_LEFT)
+            waitUntil(withContentDescription("Movies"), hasFocus())
         }
     }
 
