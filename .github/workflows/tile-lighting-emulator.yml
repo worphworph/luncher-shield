@@ -166,9 +166,9 @@ jobs:
           (
             while ! adb shell run-as com.luncher.launcher.shield test -f files/smart-home-key-request 2>/dev/null; do sleep 0.25; done
             adb shell run-as com.luncher.launcher.shield rm files/smart-home-key-request
-            adb emu event send EV_KEY:KEY_MENU:1 EV_SYN:0:0
+            adb emu event send EV_KEY:KEY_F9:1 EV_SYN:0:0
             sleep 0.15
-            adb emu event send EV_KEY:KEY_MENU:0 EV_SYN:0:0
+            adb emu event send EV_KEY:KEY_F9:0 EV_SYN:0:0
           ) &
           key_pid=$!
           adb logcat -v time -s TestRunner:I &

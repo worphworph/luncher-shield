@@ -23,6 +23,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private var waking=false
     // Transient, non-identifying state for diagnosing an unavailable overlay; no key/text logs.
     private var matchedToggles=0L
+    private var receivedAssignedEvents=0L
     private var lastOverlayFailure:String?=null
     private val windowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
     private val main=Handler(Looper.getMainLooper())
@@ -47,6 +48,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
 
     override fun onKeyEvent(event:KeyEvent):Boolean {
         if(configuring) return false
+        if(config.enabled && event.keyCode==config.key) receivedAssignedEvents++
         val result=keys.accept(event.keyCode,event.deviceId,event.action,event.repeatCount,
             config.enabled && SafeRemoteKeys.allowed(config.key),config.key,ownScreenOff)
         when(result) {
