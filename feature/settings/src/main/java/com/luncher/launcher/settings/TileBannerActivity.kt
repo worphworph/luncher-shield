@@ -439,15 +439,26 @@ class TileBannerActivity : Activity() {
         val panel = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
         val sample = TilePreviewView(this, null)
         sample.tag = "tile_lighting_preview"
-        val previewHeight = minOf((168 * resources.displayMetrics.density).toInt(),
-            (resources.displayMetrics.heightPixels * .28f).toInt()).coerceAtLeast(1)
+        val previewHeight = minOf((150 * resources.displayMetrics.density).toInt(),
+            (resources.displayMetrics.heightPixels * .25f).toInt()).coerceAtLeast(1)
         panel.addView(sample, android.widget.LinearLayout.LayoutParams(-1, previewHeight))
+        sample.useLightingStage()
         sample.drawWith(graph.appBanners, graph.preparedTiles, graph.wallpaper, graph.jobs, intent.place())
         sample.style(settings.read())
         sample.show(app, image)
         sample.start()
         val fields = TileLightingControls(this)
-        panel.addView(fields, android.widget.LinearLayout.LayoutParams(-1, -2))
+        // Keep the shared preview above the five sliders. Smaller displays can scroll only the
+        // controls in this same dialog, rather than opening a second parameter window.
+        val fieldScroll = object : android.widget.ScrollView(this) {
+            override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+                val cap = (resources.displayMetrics.heightPixels * .53f).toInt().coerceAtLeast(1)
+                val available = if (View.MeasureSpec.getMode(heightMeasureSpec) == View.MeasureSpec.UNSPECIFIED)
+                    cap else minOf(cap, View.MeasureSpec.getSize(heightMeasureSpec))
+                super.onMeasure(widthMeasureSpec, View.MeasureSpec.makeMeasureSpec(available, View.MeasureSpec.AT_MOST))
+            }
+        }.apply { isFillViewport = false; addView(fields) }
+        panel.addView(fieldScroll, android.widget.LinearLayout.LayoutParams(-1, -2))
         fields.show(selected, icon)
         fields.changed = {
             selected = it
