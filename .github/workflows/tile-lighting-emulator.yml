@@ -1,0 +1,199 @@
+# Isolated Android TV validation of the tile-lighting candidate only. No release, signing, or APK upload.
+name: Smart Home final grid Android TV validation
+on:
+  push:
+    branches: [shield-smart-home-final-grid-emulator]
+    paths:
+      - '.github/workflows/tile-lighting-emulator.yml'
+      - 'app/src/androidTest/**'
+      - 'feature/**'
+      - 'ui/**'
+      - 'domain/**'
+      - 'platform/**'
+permissions:
+  contents: read
+jobs:
+  connected-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      AVD: android_tv_api30
+    steps:
+      - uses: actions/checkout@v7                  # Luncher first: it empties the workspace
+      - uses: actions/checkout@v7
+        with:
+          repository: CVasilakis/android-tv-wsl-dev-tools
+          ref: v2.0.0
+          path: .android-tv-wsl-dev-tools
+      # adb too: the tools find it in the SDK by themselves, but the failure steps call it by name.
+      - name: Put the tools and adb on PATH
+        run: |
+          echo "$GITHUB_WORKSPACE/.android-tv-wsl-dev-tools/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Tell the system image from the AVD name
+        run: |
+          echo "API=${AVD##*_api}" >> "$GITHUB_ENV"
+          case "$AVD" in
+            google_tv_*) echo "TAG=google-tv" >> "$GITHUB_ENV" ;;
+            *)           echo "TAG=android-tv" >> "$GITHUB_ENV" ;;
+          esac
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic                    # see jvm-tests.yml
+          cache-read-only: true                    # the JVM tests workflow keeps the cache
+
+      # Built before the emulator boots, so compiling doesn't compete with the emulator's own
+      # post-boot work for the runner's 2 cores; connectedDebugAndroidTest then only installs
+      # and runs them.
+      # Once more after a minute when Gradle failed downloading a dependency or a plugin (a
+      # repository answering 5xx, a connection reset or timing out): Google's Maven repository
+      # answered 502 now and then, and API 34's job once failed so before any test ran. Any other
+      # failure fails at once.
+      - name: Build the app and the test APKs
+        run: |
+          gradle() { ./gradlew assembleDebug assembleDebugAndroidTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"; return "${PIPESTATUS[0]}"; }
+          gradle && exit 0
+          grep -qE 'Could not (resolve|GET|HEAD|download)|Received status code 5[0-9][0-9]|Connection reset|(Read|connect) timed out' \
+            "$RUNNER_TEMP/gradle.log" || exit 1
+          echo "::warning::Gradle failed to download something; running it once more in 60 s."
+          sleep 60
+          gradle
+
+      # The emulator needs ~7.2 GB free to create the AVD's data partition, and after installing a
+      # system image of 3 GB or more the runner has about that or less (API 26 and 27 were 65 MB
+      # short). These preinstalled toolchains aren't used here.
+      - name: Run Smart Home unit tests
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests com.luncher.launcher.settings.smarthome.SmartHomeTest
+      - name: Free disk space for the system image and the emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"
+          df -h /
+
+      - name: Let the runner user open /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # With a limit of its own: apt, which has none, stalled reading the package lists once, and API
+      # 33's job sat there until the job's limit cancelled it, 42 minutes later, on a step of seconds.
+      - name: Install the emulator's system library
+        timeout-minutes: 5
+        run: sudo apt-get update && sudo apt-get install -y libpulse0
+      # The TV images of API 26-30 (Android TV and Google TV) are under android-sdk-preview-license,
+      # which the runner image doesn't accept. sdkmanager's output is mostly progress bars, so it's shown only on failure.
+      # The system images aren't cached: together they would fill most of the repository's 10 GB
+      # Actions cache and evict the Gradle cache.
+      - name: Install the emulator and the system image
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes 2> /dev/null | "$sdkmanager" --licenses > /dev/null   # yes: "Broken pipe" once it's done
+          "$sdkmanager" "emulator" "platform-tools" "system-images;android-$API;$TAG;x86" \
+            > "$RUNNER_TEMP/sdkmanager.log" || { cat "$RUNNER_TEMP/sdkmanager.log"; exit 1; }
+
+      # --wait-for-home: Android has booted (sys.boot_completed) before the device has settled. On
+      # API 34 the tests once started while no window had the focus, and none ever got it. It also
+      # presses Back on "USB drive connected", which a new AVD's first boot opens on API 23, 28, 29.
+      # The tests wait for the home screen themselves too (docs/INSTRUMENTED-TESTS.md), for runs
+      # without the tools. Time limits: ADT_BOOT_TIMEOUT (900 s) for the boot, then ADT_HOME_TIMEOUT
+      # (600 s).
+      - name: Boot the emulator
+        run: |
+          google_tv=()
+          if [ "$TAG" = google-tv ]; then google_tv=(--google-tv); fi
+          tv-create-avd.sh --api "$API" "${google_tv[@]}" --if-missing "$AVD"
+          serial="$(tv-start-emulator.sh --wait-for-home "$AVD" -no-snapshot-save)"
+          echo "ANDROID_SERIAL=$serial" >> "$GITHUB_ENV"
+      # With each test as it starts, finishes or fails (the test runner's TestRunner lines in the
+      # device's log), so a job that hangs or is cancelled shows which test it was in: AGP writes
+      # the results only once the run ends. Read as they come, they can't be lost to a full log
+      # buffer. The AVD is new, so the log holds no earlier run's lines.
+      - name: Run the instrumented tests
+        run: |
+          # Isolated fixture: emulator 10.0.2.2 maps only to this runner's loopback.
+          cat > "$RUNNER_TEMP/smart-home-tv.py" <<'PY'
+          from http.server import BaseHTTPRequestHandler, HTTPServer
+          import json
+          state = {
+              '/6/screenstate': {'screenstate':'On'},
+              '/6/audio/volume': {'current':10,'min':0,'max':60,'muted':False},
+              '/6/ambilight/power': {'power':'On'},
+              '/6/ambilight/mode': {'current':'internal'},
+              '/6/ambilight/supportedstyles': {'supportedStyles':[{'styleName':'OFF'},{'styleName':'FOLLOW_VIDEO'}]},
+              '/6/ambilight/currentconfiguration': {'styleName':'FOLLOW_VIDEO','isExpert':False},
+              '/6/HueLamp/power': {'power':'Off'},
+              '/6/menuitems/settings/structure': {'children':[
+                {'node_id':910,'context':'ambilight_style','type':'MENU_NODE'},
+                {'node_id':920,'context':'ambilight_brightness','type':'SLIDER_NODE','data':{'slider_data':{'min':0,'max':10,'step_size':1}}},
+                {'node_id':930,'context':'ambilight_saturation','type':'SLIDER_NODE','data':{'slider_data':{'min':-2,'max':2,'step_size':1}}},
+                {'node_id':940,'context':'ambilight_follow_video','type':'LIST_NODE','data':{'enums':[{'enum_id':941,'string_id':'MLM_PHM_KEY_MAIN_AMBILIGHT_STANDARD'},{'enum_id':942,'string_id':'MLM_PHM_KEY_MAIN_AMBILIGHT_NATURAL'}]}},
+              ]},
+          }
+          menu = {910:{'activenode_id':940},920:{'value':5},930:{'value':0},940:{'selected_item':941,'enum_values':[
+            {'enum_id':941,'string_id':'MLM_PHM_KEY_MAIN_AMBILIGHT_STANDARD','controllable':True,'available':True},
+            {'enum_id':942,'string_id':'MLM_PHM_KEY_MAIN_AMBILIGHT_NATURAL','controllable':True,'available':True}
+          ]}}
+          class Handler(BaseHTTPRequestHandler):
+              def reply(self, obj):
+                  data=json.dumps(obj).encode()
+                  self.send_response(200); self.send_header('Content-Type','application/json')
+                  self.send_header('Content-Length',str(len(data))); self.end_headers(); self.wfile.write(data)
+              def do_GET(self):
+                  if self.path not in state: self.send_error(404); return
+                  self.reply(state[self.path])
+              def do_POST(self):
+                  data=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                  if self.path=='/6/menuitems/settings/current':
+                      self.reply({'values':[{'value':{'Nodeid':n['nodeid'],'Controllable':True,'Available':True,'data':menu[n['nodeid']]}} for n in data['nodes'] if n['nodeid'] in menu]}); return
+                  if self.path=='/6/menuitems/settings/update':
+                      for obj in data['values']:
+                          v=obj['value']; menu[v['Nodeid']].update(v['data'])
+                      self.reply({}); return
+                  if self.path not in ('/6/screenstate','/6/audio/volume','/6/ambilight/power','/6/ambilight/currentconfiguration','/6/HueLamp/power'):
+                      self.send_error(404); return
+                  state[self.path].update(data); self.reply({})
+          HTTPServer(('127.0.0.1',1925),Handler).serve_forever()
+          PY
+          python3 -u "$RUNNER_TEMP/smart-home-tv.py" &
+          tv_pid=$!
+          # Hardware key simulation, not UiAutomation injection (which can evade input filters).
+          (
+            while ! adb shell run-as com.luncher.launcher.shield test -f files/smart-home-key-request 2>/dev/null; do sleep 0.25; done
+            adb shell run-as com.luncher.launcher.shield rm files/smart-home-key-request
+            adb emu event send EV_KEY:KEY_F9:1 EV_SYN:0:0
+            sleep 0.15
+            adb emu event send EV_KEY:KEY_F9:0 EV_SYN:0:0
+          ) &
+          key_pid=$!
+          adb logcat -v time -s TestRunner:I &
+          log_pid=$!
+          trap 'kill "$tv_pid" "$key_pid" "$log_pid" 2>/dev/null || true' EXIT
+          ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.luncher.launcher.settings.smarthome.SmartHomeOverlayTest
+
+      - name: Record instrumentation results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          cases = [case for path in glob.glob('app/build/outputs/androidTest-results/connected/**/*.xml', recursive=True) for case in ET.parse(path).iter('testcase')]
+          for case in cases:
+              failures = case.findall('failure') + case.findall('error')
+              print(case.get('classname'), case.get('name'), 'FAIL' if failures else 'SKIP' if case.find('skipped') is not None else 'PASS')
+              for item in failures:
+                  print((item.text or item.get('message') or '').strip())
+          required = {'actualSettingsEntryAndGlobalOverlayReturnsToPreviousApp'}
+          passed = {c.get('name') for c in cases if not (c.findall('failure') or c.findall('error') or c.find('skipped') is not None)}
+          print('Required tests missing or failed:', sorted(required - passed))
+          assert required <= passed
+          PY
+      - name: Device diagnostics on failure
+        if: failure()
+        run: |
+          timeout 20 adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+          timeout 30 adb logcat -d -t 1000 | tail -n 500 || true
