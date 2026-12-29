@@ -92,9 +92,14 @@ class SmartHomeSettingsActivity:Activity() {
         button("Discover Philips TV") { discover("_philipstv_rpc._tcp.",::chooseTv) }
         button("Philips TV IP") { address("Philips TV IP",cfg.tvIp,::chooseTv) }
         if(cfg.tvEndpoint()!=null) button("Forget TV connection") { save { it.copy(tvIp="") };showMain() }
-        label("Soundbar · local IP Control")
-        button("Soundbar IP") { address("Soundbar IP",cfg.soundbarIp) { ip -> save { it.copy(soundbarIp=ip) };showMain() } }
-        label("Soundbar commands require a verified local IP Control endpoint. No cloud credentials are used.")
+        label("Soundbar · local IP Control: "+if(cfg.soundbarEndpoint()!=null) "Connected" else "Not connected")
+        button("Discover soundbar") { discover("_airplay._tcp.",::chooseSoundbar) }
+        button("Soundbar IP") { address("Soundbar IP",cfg.soundbarIp,::chooseSoundbar) }
+        if(cfg.soundbarEndpoint()!=null) button("Forget soundbar connection") {
+            SoundbarClient.forget(cfg.soundbarEndpoint())
+            save { it.copy(soundbarIp="",soundbarPin="") };showMain()
+        }
+        label("Local IP Control must be enabled on the soundbar. No cloud account or credentials are used.")
         label("Custom shortcuts and profiles")
         for((index,p) in cfg.profiles.withIndex()) button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) }
         button("New shortcut / profile") { editProfile(null,HomeProfile("",emptyList())) }
@@ -177,6 +182,20 @@ class SmartHomeSettingsActivity:Activity() {
                 .setNegativeButton("Cancel",null).show()
         })
     }
+    private fun chooseSoundbar(ip:String) {
+        task({ DirectLanTransport.certificate(ip,1516) },{ pin ->
+            AlertDialog.Builder(this).setTitle("Verify soundbar identity")
+                .setMessage("Local IP Control at $ip\nTLS SHA-256:\n$pin\nConfirm this is your soundbar before Luncher opens a local access session.")
+                .setPositiveButton("Trust and connect") { _,_->
+                    val candidate=store.read().copy(soundbarIp=ip,soundbarPin=pin)
+                    task({ SoundbarClient().identify(candidate) },{ identity->
+                        val previous=store.read().soundbarEndpoint()
+                        if(previous!=candidate.soundbarEndpoint()) SoundbarClient.forget(previous)
+                        save { it.copy(soundbarIp=ip,soundbarPin=pin) };showMain();toast("Connected: "+identity)
+                    },"Soundbar rejected the local IP Control session.")
+                }.setNegativeButton("Cancel",null).show()
+        },"Local IP Control unavailable. Check the selected soundbar and its IP Control setting.")
+    }
     private fun toast(text:String)=Toast.makeText(this,text,Toast.LENGTH_LONG).show()
     private fun editProfile(index:Int?,profile:HomeProfile) {
         draftIndex=index;draftName=profile.name;draftActions.clear();draftActions.addAll(profile.actions);editing=true;profileScreen()
@@ -198,7 +217,7 @@ class SmartHomeSettingsActivity:Activity() {
             }
         }
         if(draftActions.size<20) button("Add action") {
-            choices("Device",listOf("Lighting · Hue","TV","Soundbar")) { when(it) { 0->pickHueAction();1->pickTvAction();else->toast("Soundbar local controls not verified.") } }
+            choices("Device",listOf("Lighting · Hue","TV","Soundbar")) { when(it) { 0->pickHueAction();1->pickTvAction();else->pickSoundbarAction() } }
         }
         label("Screen Off is always executed last and skipped if an earlier command fails. A single-action profile is a shortcut.")
         button("Save profile") {
@@ -269,6 +288,26 @@ class SmartHomeSettingsActivity:Activity() {
                 when(k) {
                     ActionKind.TV_VOLUME -> number("Volume",t.min!!,t.max!!,t.volume!!) { add(HomeAction(k,value=it)) }
                     ActionKind.TV_AMBILIGHT_STYLE -> choices("Ambilight style",t.styles) { add(HomeAction(k,detail=t.styles[it],name=t.styles[it])) }
+                    else -> add(HomeAction(k))
+                }
+            }
+        })
+    }
+    private fun pickSoundbarAction() {
+        val c=store.read();if(c.soundbarEndpoint()==null) {toast("Connect the soundbar first.");return}
+        task({ SoundbarClient().snapshot(c) },{ t ->
+            val kinds=mutableListOf<ActionKind>()
+            if(t.power!=null) kinds.addAll(listOf(ActionKind.SOUNDBAR_POWER_ON,ActionKind.SOUNDBAR_POWER_OFF))
+            if(t.volume!=null) kinds.add(ActionKind.SOUNDBAR_VOLUME)
+            if(t.muted!=null) kinds.addAll(listOf(ActionKind.SOUNDBAR_MUTE,ActionKind.SOUNDBAR_UNMUTE))
+            if(t.input!=null) kinds.add(ActionKind.SOUNDBAR_INPUT)
+            if(t.mode!=null) kinds.add(ActionKind.SOUNDBAR_MODE)
+            choices("Soundbar local action",kinds.map { it.title }) { i ->
+                val k=kinds[i]
+                when(k) {
+                    ActionKind.SOUNDBAR_VOLUME -> number("Volume",0,100,t.volume!!) { add(HomeAction(k,value=it)) }
+                    ActionKind.SOUNDBAR_INPUT -> choices("Documented local inputs",SoundbarClient.inputs) { add(HomeAction(k,detail=SoundbarClient.inputs[it],name=SoundbarClient.inputs[it])) }
+                    ActionKind.SOUNDBAR_MODE -> choices("Documented local modes",SoundbarClient.modes) { add(HomeAction(k,detail=SoundbarClient.modes[it],name=SoundbarClient.modes[it])) }
                     else -> add(HomeAction(k))
                 }
             }

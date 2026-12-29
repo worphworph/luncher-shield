@@ -142,7 +142,23 @@ internal class SmartHomePanel(
     }
     private fun soundbar() {
         page("Soundbar",::home)
-        label("Local soundbar IP Control is not yet verified. No cloud control is used.")
+        val config=cfg
+        if(config.soundbarEndpoint()==null) { label("Connect the soundbar in Luncher settings. Local IP Control must be enabled.");requestFirstFocus();return }
+        task({ SoundbarClient().snapshot(config) }) { t ->
+            page("Soundbar",::home)
+            if(t.power!=null) button(if(t.power) "Power off" else "Power on") { run(listOf(HomeAction(if(t.power) ActionKind.SOUNDBAR_POWER_OFF else ActionKind.SOUNDBAR_POWER_ON))) }
+            if(t.volume!=null) slider("Volume",0,100,t.volume) { run(listOf(HomeAction(ActionKind.SOUNDBAR_VOLUME,value=it))) }
+            if(t.muted!=null) button(if(t.muted) "Unmute" else "Mute") { run(listOf(HomeAction(if(t.muted) ActionKind.SOUNDBAR_UNMUTE else ActionKind.SOUNDBAR_MUTE))) }
+            if(t.input!=null) button("Input: "+t.input) { soundbarValues("Input",SoundbarClient.inputs,ActionKind.SOUNDBAR_INPUT) }
+            if(t.mode!=null) button("Sound mode: "+t.mode) { soundbarValues("Sound mode",SoundbarClient.modes,ActionKind.SOUNDBAR_MODE) }
+            t.codec?.let { label("Audio format: "+it) }
+            label("Local controls only. Your soundbar may reject some listed inputs or modes; each change is checked against device readback.")
+            button("Refresh") { soundbar() };requestFirstFocus()
+        }
+    }
+    private fun soundbarValues(title:String,values:List<String>,kind:ActionKind) {
+        page(title,::soundbar)
+        for(value in values) button(value.replace('_',' ')) { run(listOf(HomeAction(kind,detail=value,name=value))) }
         requestFirstFocus()
     }
     private fun confirmScreenOff(actions:List<HomeAction>) {
