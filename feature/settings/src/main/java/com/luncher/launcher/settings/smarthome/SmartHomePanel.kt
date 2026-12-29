@@ -225,6 +225,7 @@ internal class SmartHomePanel(
         }
         val closeButton=button("Close",R.drawable.smart_home_close,close)
         for((index,tile) in tiles.withIndex()) {
+            val expected=profiles[index]
             fun targetFor(key:Int):View? {
                 val target=shortcutGridNeighbor(index,tiles.size,key)?.let { tiles[it] }
                 return target ?: when(key) {
@@ -250,14 +251,14 @@ internal class SmartHomePanel(
                             if(moveDraft==null && !busy) {
                                 val pending=Runnable {
                                     if(centerHeld && tile.hasFocus() && !disposed && !busy && moveDraft==null) {
-                                        moveStartedByHold=true;beginMove(index,profile)
+                                        moveStartedByHold=true;beginMove(index,expected)
                                     }
                                 }
                                 holdAction=pending;main.postDelayed(pending,ViewConfiguration.getLongPressTimeout().toLong())
                             }
                         } else if(event.action==KeyEvent.ACTION_DOWN && centerHeld && moveDraft==null && !busy &&
                             (event.isLongPress || (event.repeatCount>0 && event.eventTime-event.downTime>=ViewConfiguration.getLongPressTimeout()))) {
-                            cancelHold();moveStartedByHold=true;beginMove(index,profile)
+                            cancelHold();moveStartedByHold=true;beginMove(index,expected)
                         } else if(event.action==KeyEvent.ACTION_UP) {
                             val held=centerHeld;centerHeld=false;cancelHold()
                             if(moveStartedByHold) moveStartedByHold=false
