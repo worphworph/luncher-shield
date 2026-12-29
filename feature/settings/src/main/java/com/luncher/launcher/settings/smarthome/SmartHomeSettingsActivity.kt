@@ -34,6 +34,7 @@ class SmartHomeSettingsActivity:Activity() {
     private var draftIndex:Int?=null
     private var draftName=""
     private var draftIcon=ProfileIcon.STAR
+    private var draftFirstActionSelected=false
     private val draftActions=mutableListOf<HomeAction>()
     override fun onCreate(state:Bundle?) {
         super.onCreate(state)
@@ -201,7 +202,7 @@ class SmartHomeSettingsActivity:Activity() {
     }
     private fun toast(text:String)=Toast.makeText(this,text,Toast.LENGTH_LONG).show()
     private fun editProfile(index:Int?,profile:HomeProfile) {
-        draftIndex=index;draftName=profile.name;draftIcon=profile.icon;draftActions.clear();draftActions.addAll(profile.actions);editing=true;profileScreen()
+        draftIndex=index;draftName=profile.name;draftIcon=profile.icon;draftFirstActionSelected=profile.actions.isNotEmpty();draftActions.clear();draftActions.addAll(profile.actions);editing=true;profileScreen()
     }
     private fun profileScreen(focusIcon:Boolean=false) {
         screen("Custom shortcut / profile")
@@ -283,7 +284,11 @@ class SmartHomeSettingsActivity:Activity() {
         panel.addView(label);panel.addView(slider)
         AlertDialog.Builder(this).setTitle(title).setView(panel).setPositiveButton("OK") { _,_->result(slider.progress*step+min) }.setNegativeButton("Cancel",null).show()
     }
-    private fun add(a:HomeAction) { draftActions.add(a);profileScreen() }
+    private fun add(a:HomeAction) {
+        draftName=defaultNameOnFirstAction(draftName,draftIndex==null,!draftFirstActionSelected,a)
+        draftFirstActionSelected=true
+        draftActions.add(a);profileScreen()
+    }
     private fun pickHueAction() {
         val c=store.read();if(c.hueEndpoint()==null) { toast("Pair Hue first.");return }
         task({ HueClient().inventory(c) },{ inv ->
