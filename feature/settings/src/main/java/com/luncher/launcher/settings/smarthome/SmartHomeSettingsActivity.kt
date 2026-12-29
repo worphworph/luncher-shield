@@ -262,7 +262,7 @@ class SmartHomeSettingsActivity:Activity() {
     private fun chooseProfileIcon() {
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8)) }
         val input=EditText(this).apply { hint="Search Material icons";setSingleLine(true);id=View.generateViewId() }
-        val list=ListView(this).apply { id=View.generateViewId();isFocusable=true;dividerHeight=0 }
+        val list=ListView(this).apply { id=View.generateViewId();isFocusable=true;isFocusableInTouchMode=true;dividerHeight=0 }
         input.nextFocusDownId=list.id;list.nextFocusUpId=input.id
         data class Item(val title:String,val icon:ProfileIcon,val material:String)
         var rows=emptyList<Item>()
@@ -275,6 +275,22 @@ class SmartHomeSettingsActivity:Activity() {
             }
         }
         list.adapter=adapter
+        // AbsListView consumes Up at the top item instead of following nextFocusUpId.
+        // On TV the search box therefore needs an explicit handoff at the list boundary.
+        list.setOnKeyListener { _,key,event ->
+            if(key==KeyEvent.KEYCODE_DPAD_UP && list.selectedItemPosition<=0) {
+                if(event.action==KeyEvent.ACTION_DOWN) input.requestFocus()
+                true
+            } else false
+        }
+        input.setOnKeyListener { _,key,event ->
+            if(key==KeyEvent.KEYCODE_DPAD_DOWN && rows.isNotEmpty()) {
+                if(event.action==KeyEvent.ACTION_DOWN) {
+                    list.requestFocus();list.setSelection(0)
+                }
+                true
+            } else false
+        }
         fun filter(q:String) {
             val term=q.trim().lowercase(java.util.Locale.ROOT)
             val old=ProfileIcon.entries.filter { term.isBlank() || it.title.lowercase(java.util.Locale.ROOT).contains(term) }
