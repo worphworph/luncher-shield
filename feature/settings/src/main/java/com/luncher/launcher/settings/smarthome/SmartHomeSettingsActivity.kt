@@ -334,11 +334,11 @@ class SmartHomeSettingsActivity:Activity() {
         }
         dialog.show()
     }
-    private fun chooseColor(title:String,current:Int,allowDefault:Boolean=false,sliderCustom:Boolean=false,chosen:(Int?)->Unit) {
+    private fun chooseColor(title:String,current:Int,allowDefault:Boolean=false,chosen:(Int?)->Unit) {
         val colors=listOf("Graphite" to 0xff18212b.toInt(),"Slate" to 0xff242b36.toInt(),"Ice" to 0xffb1e6e4.toInt(),
             "Silver" to 0xffd3dce5.toInt(),"Amber" to 0xffffd47b.toInt(),"Lilac" to 0xffc8bdec.toInt(),
             "Blue" to 0xffa9b9f0.toInt(),"Mint" to 0xffa9d7ce.toInt(),"Coral" to 0xffd1aba8.toInt(),"White" to 0xffffffff.toInt())
-        val names=colors.map { it.first }+listOf(if(sliderCustom) "Custom color" else "Custom hex")+(if(allowDefault) listOf("Default") else emptyList())
+        val names=colors.map { it.first }+listOf("Custom hex")+(if(allowDefault) listOf("Default") else emptyList())
         val adapter=object:ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,names) {
             override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
                 val row=super.getView(position,convertView,parent) as TextView
@@ -350,9 +350,8 @@ class SmartHomeSettingsActivity:Activity() {
                 return row
             }
         }
-        val paletteDialog=AlertDialog.Builder(this).setTitle(title).setAdapter(adapter) { _,i ->
+        AlertDialog.Builder(this).setTitle(title).setAdapter(adapter) { _,i ->
             if(i<colors.size) chosen(colors[i].second)
-            else if(i==colors.size && sliderCustom) chooseHsvColor(title,current,chosen)
             else if(i==colors.size) {
                 val input=EditText(this).apply { setSingleLine(true);setText(String.format("#%06X",current and 0xffffff)) }
                 val dlg=AlertDialog.Builder(this).setTitle("Enter #RRGGBB").setView(input).setPositiveButton("OK",null).setNegativeButton("Cancel",null).create()
@@ -362,61 +361,81 @@ class SmartHomeSettingsActivity:Activity() {
                     else { dlg.dismiss();chosen(Color.parseColor(value)) }
                 } };dlg.show()
             } else if(allowDefault) chosen(null)
-        }.setNegativeButton("Cancel",null).create()
-        if(sliderCustom) paletteDialog.setOnShowListener {
-            val list=paletteDialog.listView
-            list.isFocusable=true;list.isFocusableInTouchMode=true
-            list.setSelection(colors.indexOfFirst { it.second==current }.takeIf { it>=0 } ?: colors.size)
-            list.requestFocus()
-        }
-        paletteDialog.show()
+        }.setNegativeButton("Cancel",null).show()
     }
-    private fun chooseHsvColor(title:String,current:Int,chosen:(Int?)->Unit) {
-        val hsv=FloatArray(3).also { Color.colorToHSV(current,it) }
+    /** Control Center only: local color/opacity draft, cancel never writes settings. */
+    private fun chooseCenterColor(title:String,current:Int?,opacity:Int?,chosen:(Int?,Int?)->Unit) {
+        val fallback=0xffd3dce5.toInt()
+        var baseColor=current
+        val hsv=FloatArray(3).also { Color.colorToHSV(current ?: fallback,it) }
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(10),dp(18),dp(10)) }
         val swatch=View(this)
         val rgb=TextView(this).apply { gravity=android.view.Gravity.CENTER }
         val sliders=mutableListOf<SeekBar>()
         val labels=mutableListOf<TextView>()
-        val names=listOf("Hue","Saturation","Brightness")
-        val initial=intArrayOf(hsv[0].toInt(),(hsv[1]*100+.5f).toInt(),(hsv[2]*100+.5f).toInt())
-        var changed=false
-        fun selectedColor()=if(!changed) current else Color.HSVToColor(floatArrayOf(sliders[0].progress.toFloat(),sliders[1].progress/100f,sliders[2].progress/100f))
+        val names=if(opacity!=null) listOf("Hue","Saturation","Brightness","Opacity") else listOf("Hue","Saturation","Brightness")
+        val initial=intArrayOf(hsv[0].toInt(),(hsv[1]*100+.5f).toInt(),(hsv[2]*100+.5f).toInt(),opacity ?: 100)
+        var colorChanged=false
+        fun selectedColor():Int?=if(!colorChanged) baseColor else Color.HSVToColor(floatArrayOf(sliders[0].progress.toFloat(),sliders[1].progress/100f,sliders[2].progress/100f))
         fun update() {
-            val color=selectedColor()
-            swatch.background=GradientDrawable().apply { setColor(color);cornerRadius=dp(6).toFloat();setStroke(dp(1),0xff8b929a.toInt()) }
-            rgb.text=String.format("#%06X",color and 0xffffff)
-            for(i in 0..2) labels[i].text=names[i]+" · "+sliders[i].progress+if(i==0) "°" else "%"
+            val selected=selectedColor();val color=selected ?: fallback
+            val alpha=if(opacity==null) 255 else sliders[3].progress*255/100
+            swatch.background=GradientDrawable().apply { setColor(Color.argb(alpha,Color.red(color),Color.green(color),Color.blue(color)));cornerRadius=dp(6).toFloat();setStroke(dp(1),0xff8b929a.toInt()) }
+            rgb.text=if(selected==null) "Default" else String.format("#%06X",color and 0xffffff)
+            for(i in names.indices) labels[i].text=names[i]+" · "+sliders[i].progress+(if(i==0) "°" else "%")
         }
-        panel.addView(swatch,LinearLayout.LayoutParams(-1,dp(48)))
-        panel.addView(rgb)
-        for(i in 0..2) {
+        panel.addView(swatch,LinearLayout.LayoutParams(-1,dp(48)));panel.addView(rgb)
+        for(i in names.indices) {
             val label=TextView(this)
             val bar=SeekBar(this).apply {
                 id=View.generateViewId();max=if(i==0) 359 else 100;progress=initial[i].coerceIn(0,max)
-                keyProgressIncrement=if(i==0) 5 else 1;isFocusable=true;isFocusableInTouchMode=true
-                contentDescription=names[i]
+                keyProgressIncrement=if(i==0) 5 else if(i==3) 5 else 1
+                isFocusable=true;isFocusableInTouchMode=true;contentDescription=names[i]
             }
             labels.add(label);sliders.add(bar);panel.addView(label);panel.addView(bar)
         }
         update()
-        for(bar in sliders) bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(b:SeekBar,p:Int,fromUser:Boolean) { if(fromUser) changed=true;update() }
+        for(i in sliders.indices) sliders[i].setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b:SeekBar,p:Int,fromUser:Boolean) { if(fromUser && i<3) colorChanged=true;update() }
             override fun onStartTrackingTouch(b:SeekBar)=Unit
             override fun onStopTrackingTouch(b:SeekBar)=Unit
         })
-        val dialog=AlertDialog.Builder(this).setTitle(title).setView(panel).setPositiveButton("OK") { _,_->chosen(selectedColor()) }.setNegativeButton("Cancel",null).create()
+        val dialog=AlertDialog.Builder(this).setTitle(title).setView(panel)
+            .setPositiveButton("OK") { _,_->chosen(selectedColor(),if(opacity!=null) sliders[3].progress else null) }
+            .setNegativeButton("Cancel",null).setNeutralButton("Presets",null).create()
         dialog.setOnShowListener {
             val ok=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
             val cancel=dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
-            if(ok.id==View.NO_ID) ok.id=View.generateViewId()
-            if(cancel.id==View.NO_ID) cancel.id=View.generateViewId()
+            val presets=dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
+            presets.setOnClickListener {
+                val colors=listOf<Pair<String,Int?>>("Graphite" to 0xff18212b.toInt(),"Slate" to 0xff242b36.toInt(),"Ice" to 0xffb1e6e4.toInt(),
+                    "Silver" to 0xffd3dce5.toInt(),"Amber" to 0xffffd47b.toInt(),"Lilac" to 0xffc8bdec.toInt(),
+                    "Blue" to 0xffa9b9f0.toInt(),"Mint" to 0xffa9d7ce.toInt(),"Coral" to 0xffd1aba8.toInt(),"White" to 0xffffffff.toInt())+
+                    (if(opacity==null) listOf("Default" to null) else emptyList())
+                val adapter=object:ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,colors.map { it.first }) {
+                    override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
+                        val row=super.getView(position,convertView,parent) as TextView
+                        val chip=colors[position].second?.let { color -> GradientDrawable().apply {setColor(color);cornerRadius=dp(6).toFloat();setBounds(0,0,dp(24),dp(24))} }
+                        row.setCompoundDrawablesRelative(chip,null,null,null);row.compoundDrawablePadding=dp(12)
+                        return row
+                    }
+                }
+                val picker=AlertDialog.Builder(this).setTitle("Color presets").setAdapter(adapter) { _,i ->
+                    baseColor=colors[i].second;colorChanged=false
+                    val v=FloatArray(3).also { Color.colorToHSV(baseColor ?: fallback,it) }
+                    sliders[0].progress=v[0].toInt().coerceIn(0,359);sliders[1].progress=(v[1]*100+.5f).toInt();sliders[2].progress=(v[2]*100+.5f).toInt()
+                    update();presets.requestFocus()
+                }.setNegativeButton("Back",null).create()
+                picker.setOnShowListener {picker.listView.isFocusable=true;picker.listView.setSelection(colors.indexOfFirst {it.second==selectedColor()}.coerceAtLeast(0));picker.listView.requestFocus()}
+                picker.show()
+            }
+            for(b in listOf(ok,cancel,presets)) if(b.id==View.NO_ID) b.id=View.generateViewId()
             for(i in sliders.indices) {
                 sliders[i].nextFocusUpId=if(i==0) sliders[0].id else sliders[i-1].id
                 sliders[i].nextFocusDownId=if(i==sliders.lastIndex) ok.id else sliders[i+1].id
             }
-            ok.nextFocusUpId=sliders.last().id;cancel.nextFocusUpId=sliders.last().id
-            ok.nextFocusLeftId=cancel.id;cancel.nextFocusRightId=ok.id
+            ok.nextFocusUpId=sliders.last().id;cancel.nextFocusUpId=sliders.last().id;presets.nextFocusUpId=sliders.last().id
+            ok.nextFocusLeftId=cancel.id;cancel.nextFocusRightId=ok.id;cancel.nextFocusLeftId=presets.id;presets.nextFocusRightId=cancel.id
             sliders.first().requestFocus()
         }
         dialog.show()
@@ -425,14 +444,14 @@ class SmartHomeSettingsActivity:Activity() {
         configuringCenter=true;screen("Control Center appearance")
         val a=store.read().appearance
         button("Corner radius · ${a.radius} dp") { number("Corner radius",0,24,a.radius) { v -> save { it.copy(appearance=it.appearance.copy(radius=v)) };centerAppearance() } }
-        button("Panel opacity · ${a.opacity}%") { number("Panel opacity",40,100,a.opacity) { v -> save { it.copy(appearance=it.appearance.copy(opacity=v)) };centerAppearance() } }
         button("Panel width · ${a.widthPercent}%") { number("Panel width (%)",18,28,a.widthPercent) { v -> save { it.copy(appearance=it.appearance.copy(widthPercent=v)) };centerAppearance() } }
         button("Shortcut text size · ${a.shortcutTextPercent}%") { number("Shortcut text size (%)",85,125,a.shortcutTextPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(shortcutTextPercent=v)) };centerAppearance() } }
         button("Shortcut icon size · ${a.shortcutIconPercent}%") { number("Shortcut icon size (%)",85,125,a.shortcutIconPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconPercent=v)) };centerAppearance() } }
         button("List text and icon size · ${a.listTextPercent}%") { number("List text and icon size (%)",85,125,a.listTextPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(listTextPercent=v)) };centerAppearance() } }
-        button("Panel color") { chooseColor("Panel color",a.panel,sliderCustom=true) { v -> if(v!=null) save { it.copy(appearance=it.appearance.copy(panel=v)) };centerAppearance() } }
-        button("Tile / row color") { chooseColor("Tile / row color",a.surface,sliderCustom=true) { v -> if(v!=null) save { it.copy(appearance=it.appearance.copy(surface=v)) };centerAppearance() } }
-        button("Focus color") { chooseColor("Focus color",a.accent,sliderCustom=true) { v -> if(v!=null) save { it.copy(appearance=it.appearance.copy(accent=v)) };centerAppearance() } }
+        button("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity ?: a.opacity)) };centerAppearance() } }
+        button("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity ?: a.surfaceOpacity)) };centerAppearance() } }
+        button("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity ?: a.focusOpacity)) };centerAppearance() } }
+        button("Text color") { chooseCenterColor("Text color",a.textColor,null) { v,_ -> save { it.copy(appearance=it.appearance.copy(textColor=v)) };centerAppearance() } }
         button("Reset appearance") { save { it.copy(appearance=ControlCenterAppearance()) };centerAppearance() }
         button("Back") { showMain() }
     }

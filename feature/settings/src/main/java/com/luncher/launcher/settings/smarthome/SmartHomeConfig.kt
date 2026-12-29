@@ -120,20 +120,24 @@ internal data class ControlCenterAppearance(
     val radius:Int=6,val opacity:Int=87,
     val panel:Int=0xff18212b.toInt(),val surface:Int=0xff242b36.toInt(),
     val accent:Int=0xffb1e6e4.toInt(),
-    val widthPercent:Int=22,val shortcutTextPercent:Int=100,val shortcutIconPercent:Int=100,val listTextPercent:Int=100
+    val widthPercent:Int=22,val shortcutTextPercent:Int=100,val shortcutIconPercent:Int=100,val listTextPercent:Int=100,
+    val surfaceOpacity:Int=100,val focusOpacity:Int=100,val textColor:Int?=null
 ) {
     fun encode()=obj("radius" to radius,"opacity" to opacity,"panel" to panel,"surface" to surface,"accent" to accent,
-        "widthPercent" to widthPercent,"shortcutTextPercent" to shortcutTextPercent,"shortcutIconPercent" to shortcutIconPercent,"listTextPercent" to listTextPercent)
+        "widthPercent" to widthPercent,"shortcutTextPercent" to shortcutTextPercent,"shortcutIconPercent" to shortcutIconPercent,"listTextPercent" to listTextPercent,"surfaceOpacity" to surfaceOpacity,"focusOpacity" to focusOpacity,"textColor" to textColor)
     companion object {
         fun decode(j:JSONObject?)=ControlCenterAppearance(
-            j?.optInt("radius",6)?.coerceIn(0,24) ?: 6,j?.optInt("opacity",87)?.coerceIn(40,100) ?: 87,
+            j?.optInt("radius",6)?.coerceIn(0,24) ?: 6,j?.optInt("opacity",87)?.coerceIn(0,100) ?: 87,
             (j?.optInt("panel",0xff18212b.toInt()) ?: 0xff18212b.toInt()) or 0xff000000.toInt(),
             (j?.optInt("surface",0xff242b36.toInt()) ?: 0xff242b36.toInt()) or 0xff000000.toInt(),
             (j?.optInt("accent",0xffb1e6e4.toInt()) ?: 0xffb1e6e4.toInt()) or 0xff000000.toInt(),
             j?.optInt("widthPercent",22)?.coerceIn(18,28) ?: 22,
             j?.optInt("shortcutTextPercent",100)?.coerceIn(85,125) ?: 100,
             j?.optInt("shortcutIconPercent",100)?.coerceIn(85,125) ?: 100,
-            j?.optInt("listTextPercent",100)?.coerceIn(85,125) ?: 100
+            j?.optInt("listTextPercent",100)?.coerceIn(85,125) ?: 100,
+            j?.optInt("surfaceOpacity",100)?.coerceIn(0,100) ?: 100,
+            j?.optInt("focusOpacity",100)?.coerceIn(0,100) ?: 100,
+            j?.takeIf { it.has("textColor") && !it.isNull("textColor") }?.optInt("textColor")?.or(0xff000000.toInt())
         )
     }
 }

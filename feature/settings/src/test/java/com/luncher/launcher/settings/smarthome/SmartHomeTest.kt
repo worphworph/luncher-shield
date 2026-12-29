@@ -17,6 +17,16 @@ class SmartHomeTest {
         override fun request(endpoint:LocalEndpoint,method:String,path:String,json:JSONObject?):String =
             handler(Call(endpoint,method,path,json?.toString()).also { calls.add(it) })
     }
+    @Test fun controlCenterIndependentOpacityAndTextMigration() {
+        val old=ControlCenterAppearance.decode(JSONObject().put("opacity",62))
+        assertEquals(62,old.opacity);assertEquals(100,old.surfaceOpacity);assertEquals(100,old.focusOpacity);assertNull(old.textColor)
+        val configured=old.copy(opacity=0,surfaceOpacity=23,focusOpacity=0,textColor=0xffb0c3d1.toInt())
+        assertEquals(configured,ControlCenterAppearance.decode(configured.encode()))
+        assertEquals(old,ControlCenterAppearance.decode(old.encode()))
+        val bad=ControlCenterAppearance.decode(JSONObject().put("opacity",-1).put("surfaceOpacity",110).put("focusOpacity",-9))
+        assertEquals(0,bad.opacity);assertEquals(100,bad.surfaceOpacity);assertEquals(0,bad.focusOpacity)
+    }
+
     @Test fun localOnlyAndDefaultOff() {
         assertFalse(SmartHomeConfig().enabled)
         assertEquals(199,SafeRemoteKeys.defaultForDevice("NVIDIA","SHIELD Android TV"))

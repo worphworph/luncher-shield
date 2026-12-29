@@ -430,22 +430,22 @@ class SmartHomeOverlayTest {
                 waitForFocus(SmartHomeSettingsActivity::class.java)
                 click("Control Center appearance")
                 assertTrue(device.hasObject(By.text("Corner radius · 6 dp")))
-                assertTrue(device.hasObject(By.text("Panel opacity · 87%")))
+                assertFalse(device.hasObject(By.text("Panel opacity · 87%")))
                 click("Corner radius · 6 dp");focusSlider()
                 assertTrue("Live radius starts at 6: "+hierarchy(),device.hasObject(By.text("6")))
                 assertTrue(device.pressDPadRight())
                 assertTrue("D-pad right must visibly change radius before confirming: "+hierarchy(),device.wait(Until.hasObject(By.text("7")),5000))
                 positive()
                 waitSaved("Radius") { readConfig().getJSONObject("appearance").optInt("radius") in 7..24 }
-                click("Panel opacity · 87%");focusSlider()
-                assertTrue("Live opacity starts at 87: "+hierarchy(),device.hasObject(By.text("87")))
-                assertEquals("Exact focus before left key","android.widget.SeekBar",device.findObject(By.focused(true))?.className)
+                click("Panel color");assertEquals("Hue",device.findObject(By.focused(true))?.contentDescription)
+                repeat(3) { assertTrue(device.pressDPadDown()) }
+                assertEquals("Opacity",device.findObject(By.focused(true))?.contentDescription)
                 assertTrue(device.pressDPadLeft())
-                assertTrue("D-pad left must visibly change opacity before confirming: "+hierarchy(),device.wait(Until.hasObject(By.text("86")),5000))
-                assertEquals("Exact focus after left key","android.widget.SeekBar",device.findObject(By.focused(true))?.className)
+                assertTrue(device.wait(Until.hasObject(By.text("Opacity · 82%")),5000))
                 positive()
-                waitSaved("Opacity") { readConfig().getJSONObject("appearance").optInt("opacity") in 40..86 }
-                click("Panel color");click("Slate");waitSaved("Panel color") { readConfig().getJSONObject("appearance").optInt("panel")==0xff242b36.toInt() }
+                waitSaved("Opacity") { readConfig().getJSONObject("appearance").optInt("opacity")==82 }
+                click("Panel color");click("Presets");click("Slate");positive()
+                waitSaved("Panel color") { val ap=readConfig().getJSONObject("appearance");ap.optInt("panel")==0xff242b36.toInt() && ap.optInt("opacity")==82 }
                 click("Reset appearance");waitSaved("Appearance reset") { val c=readConfig().getJSONObject("appearance");c.optInt("radius")==6 && c.optInt("opacity")==87 && c.optInt("panel")==0xff18212b.toInt() }
                 click("Back")
             }
@@ -507,7 +507,7 @@ class SmartHomeOverlayTest {
             var pass=0
             for((width,size) in listOf(22 to 100,18 to 100,28 to 100,18 to 85,28 to 125,18 to 125,22 to 100)) {
                 pass++
-                configure(width,size);instrumentation.runOnMainSync {service.reload()}
+                configure(width,size);instrumentation.runOnMainSync { SmartHomeHotkeyService::class.java.declaredMethods.single {it.name.startsWith("reload") && it.parameterCount==0}.apply {isAccessible=true}.invoke(service) }
                 toggle()
                 assertTrue(waitPanel(service,"Standard",10000))
                 capture("control-center-${width}-${size}")
@@ -515,7 +515,7 @@ class SmartHomeOverlayTest {
                     val panel=checkNotNull(panelView(service));val bounds=android.graphics.Rect()
                     assertTrue(panel.getGlobalVisibleRect(bounds))
                     val screen=panel.resources.displayMetrics.widthPixels
-                    val desired=smartHomePanelWidthPx(screen,panel.resources.displayMetrics.density,width)
+                    val desired=(screen*width/100f).toInt()
                     assertEquals("Width $width",desired,bounds.width())
                     val header=panel.findViewWithTag<View>("control_center_header_separator")
                     val divider=panel.findViewWithTag<View>("control_center_quick_separator")
@@ -597,18 +597,19 @@ class SmartHomeOverlayTest {
                 val saved=readConfig().getJSONObject("appearance")
                 assertEquals(6,saved.optInt("radius"));assertEquals(87,saved.optInt("opacity"))
                 assertEquals(0xff18212b.toInt(),saved.optInt("panel"))
-                click("Panel color");click("Custom color")
+                click("Panel color")
                 assertFalse(device.hasObject(By.clazz("android.widget.EditText")))
                 fun focusedDescription()=device.findObject(By.focused(true))?.contentDescription
                 assertEquals("Hue",focusedDescription())
                 assertTrue(device.pressDPadDown());assertEquals("Saturation",focusedDescription())
                 assertTrue(device.pressDPadDown());assertEquals("Brightness",focusedDescription())
                 assertTrue(device.pressDPadRight())
+                assertTrue(device.pressDPadDown());assertEquals("Opacity",focusedDescription())
                 assertTrue(device.pressDPadDown())
                 assertEquals("OK",device.findObject(By.focused(true))?.text)
                 assertTrue(device.pressDPadCenter())
                 waitSaved("Custom panel color") {readConfig().getJSONObject("appearance").optInt("panel")!=0xff18212b.toInt()}
-                click("Tile / row color");click("Custom color")
+                click("Tile / row color")
                 assertEquals("Hue",focusedDescription())
                 assertTrue(device.pressDPadRight());device.pressBack()
                 assertEquals(0xff242b36.toInt(),readConfig().getJSONObject("appearance").optInt("surface"))
@@ -617,6 +618,93 @@ class SmartHomeOverlayTest {
         } finally {
             java.io.File(context.noBackupFilesDir,"smart-home.json").delete()
             configurator.setUiAutomationFlags(previousFlags)
+        }
+    }
+
+    @Test fun controlCenterColorOpacityAndTextPersist() {
+        val configurator=Configurator.getInstance()
+        val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)
+        val fixtureFile=java.io.File(context.noBackupFilesDir,"smart-home.json")
+        val store=android.util.AtomicFile(fixtureFile)
+        val priorServices=command("settings get secure enabled_accessibility_services")
+        val priorEnabled=command("settings get secure accessibility_enabled")
+        val component=context.packageName+"/"+SmartHomeHotkeyService::class.java.name
+        fun read()=org.json.JSONObject(store.readFully().toString(Charsets.UTF_8))
+        fun await(label:String,condition:()->Boolean) {
+            val until=SystemClock.uptimeMillis()+5000
+            while(SystemClock.uptimeMillis()<until) { if(runCatching(condition).getOrDefault(false)) return;SystemClock.sleep(80) }
+            assertTrue("Not persisted: $label "+hierarchy(),runCatching(condition).getOrDefault(false))
+        }
+        fun focusedDescription()=device.findObject(By.focused(true))?.contentDescription
+        try {
+            val fixture=org.json.JSONObject().put("enabled",true).put("key",KeyEvent.KEYCODE_F9)
+                .put("profiles",org.json.JSONArray().put(org.json.JSONObject().put("name","Preview tile").put("icon","star")
+                    .put("actions",org.json.JSONArray().put(org.json.JSONObject().put("kind","TV_SCREEN_OFF")))))
+            val stream=store.startWrite();stream.write(fixture.toString().toByteArray(Charsets.UTF_8));store.finishWrite(stream)
+            device.pressHome();waitForHomeScreen()
+            ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use {
+                waitForFocus(SmartHomeSettingsActivity::class.java)
+                click("Control Center appearance")
+                assertFalse(device.hasObject(By.text("Panel opacity · 87%")))
+                for((label,field,rgb) in listOf(Triple("Panel color","opacity","panel"),Triple("Tile / row color","surfaceOpacity","surface"),Triple("Focus color","focusOpacity","accent"))) {
+                    click(label);assertEquals("Hue",focusedDescription())
+                    repeat(3){assertTrue(device.pressDPadDown())}
+                    assertEquals("Opacity",focusedDescription())
+                    repeat(21){device.pressDPadLeft()}
+                    assertTrue(device.wait(Until.hasObject(By.text("Opacity · 0%")),5000))
+                    assertTrue(device.pressDPadDown());assertEquals("OK",device.findObject(By.focused(true))?.text)
+                    assertTrue(device.pressDPadCenter())
+                    await(field) {read().getJSONObject("appearance").optInt(field,-1)==0}
+                    val expected=when(rgb) {"panel"->0xff18212b.toInt();"surface"->0xff242b36.toInt();else->0xffb1e6e4.toInt()}
+                    assertEquals("Opacity-only change keeps RGB",expected,read().getJSONObject("appearance").optInt(rgb))
+                }
+                click("Text color");assertEquals("Hue",focusedDescription())
+                assertFalse(device.hasObject(By.text("Opacity · 100%")))
+                click("Presets");click("Amber");positive()
+                await("Text color") {read().getJSONObject("appearance").optInt("textColor")==0xffffd47b.toInt()}
+                click("Back")
+            }
+            val existing=priorServices.takeUnless {it=="null" || it.isBlank()}
+            command("settings put secure enabled_accessibility_services "+listOfNotNull(existing,component).joinToString(":"))
+            command("settings put secure accessibility_enabled 1")
+            val deadline=SystemClock.uptimeMillis()+10000
+            while(boundService()==null && SystemClock.uptimeMillis()<deadline) SystemClock.sleep(100)
+            val service=boundService() ?: error("Service not bound")
+            instrumentation.runOnMainSync {
+                SmartHomeHotkeyService::class.java.declaredMethods.single {it.name.startsWith("reload") && it.parameterCount==0}.apply {isAccessible=true}.invoke(service)
+                val cb=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply {isAccessible=true}
+                val now=SystemClock.uptimeMillis()
+                assertEquals(true,cb.invoke(service,KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_F9,0)))
+                assertEquals(true,cb.invoke(service,KeyEvent(now,now+100,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_F9,0)))
+            }
+            assertTrue(waitPanel(service,"Preview tile",5000));SystemClock.sleep(350)
+            instrumentation.getUiAutomation(flags).takeScreenshot()?.let { shot ->
+                java.io.File(context.filesDir,"control-center-transparent.jpg").outputStream().use {shot.compress(android.graphics.Bitmap.CompressFormat.JPEG,82,it)};shot.recycle()
+            }
+            instrumentation.runOnMainSync {
+                val panel=checkNotNull(panelView(service))
+                val tile=panelTexts(panel).first {it.text.toString()=="Preview tile"}
+                val row=panelTexts(panel).first {it.text.toString()=="System Settings"}
+                fun alphaSamples(view:View):Pair<Int,Int> {
+                    val bmp=android.graphics.Bitmap.createBitmap(view.width,view.height,android.graphics.Bitmap.Config.ARGB_8888)
+                    view.background.draw(android.graphics.Canvas(bmp))
+                    val center=android.graphics.Color.alpha(bmp.getPixel(view.width/2,view.height/2))
+                    val edge=(0..minOf(4,view.height-1)).maxOf { android.graphics.Color.alpha(bmp.getPixel(view.width/2,it)) }
+                    bmp.recycle();return center to edge
+                }
+                assertEquals(0,alphaSamples(panel).first)
+                assertEquals("Unfocused surface clear",0,alphaSamples(row).first)
+                assertTrue(tile.requestFocus())
+                assertEquals("Focused fill clear",0,alphaSamples(tile).first)
+                assertTrue("Independent visible focus outline",alphaSamples(tile).second>0)
+                assertEquals(0xffffd47b.toInt(),tile.currentTextColor)
+                assertNotNull(tile.compoundDrawables[1])
+            }
+            assertTrue(device.pressDPadDown())
+        } finally {
+            command("settings put secure enabled_accessibility_services "+priorServices)
+            command("settings put secure accessibility_enabled "+priorEnabled)
+            fixtureFile.delete();configurator.setUiAutomationFlags(previousFlags)
         }
     }
 

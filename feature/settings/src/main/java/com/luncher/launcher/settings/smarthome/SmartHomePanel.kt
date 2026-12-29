@@ -10,6 +10,7 @@ import com.luncher.launcher.settings.HideAppsActivity
 import com.luncher.launcher.ui.R as UiR
 import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.StateListDrawable
 import android.graphics.Typeface
 import android.os.Handler
@@ -144,30 +145,38 @@ internal class SmartHomePanel(
         (Color.green(a)*(1-f)+Color.green(b)*f).toInt(),(Color.blue(a)*(1-f)+Color.blue(b)*f).toInt())
     private val focusTop=mix(rowColor,accent,.24f)
     private val focusBottom=mix(rowColor,accent,.12f)
-    private val rowText=adaptiveForeground(rowColor)
-    private val focusText=adaptiveForeground(focusTop)
+    private val rowText=appearance.textColor ?: adaptiveForeground(rowColor)
+    private val focusText=appearance.textColor ?: adaptiveForeground(focusTop)
+    private fun opacityColor(color:Int,percent:Int)=Color.argb((percent.coerceIn(0,100)*255/100),Color.red(color),Color.green(color),Color.blue(color))
+    private fun surfaceDrawable()=rounded(opacityColor(mix(rowColor,0xff10151b.toInt(),.25f),appearance.surfaceOpacity),top=opacityColor(rowColor,appearance.surfaceOpacity))
+    private fun focusDrawable():android.graphics.drawable.Drawable {
+        val a=appearance.focusOpacity
+        val layer=rounded(opacityColor(focusBottom,a),stroke=if(a==100) accent else mix(0xffd3dce5.toInt(),accent,a/100f),top=opacityColor(focusTop,a))
+        return if(a==100) layer else LayerDrawable(arrayOf(surfaceDrawable(),layer))
+    }
     private fun rounded(color:Int,radius:Int=appearance.radius,stroke:Int?=null,top:Int=color)=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(top,color)).apply {
         cornerRadius=radius*resources.displayMetrics.density;if(stroke!=null) setStroke(dp(1),stroke)
     }
     private fun decorate(button:Button,icon:Int,tab:Boolean=false,tile:Boolean=false,moving:Boolean=false,profile:HomeProfile?=null) {
         val colors=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused),intArrayOf()),
-            if(moving) intArrayOf(adaptiveForeground(accent),adaptiveForeground(accent)) else intArrayOf(focusText,rowText))
+            if(moving) intArrayOf(appearance.textColor ?: adaptiveForeground(accent),appearance.textColor ?: adaptiveForeground(accent)) else intArrayOf(if(appearance.focusOpacity<35) rowText else focusText,rowText))
         button.setTextColor(colors);button.backgroundTintList=null
         button.background=StateListDrawable().apply {
             if(moving) {
                 addState(intArrayOf(android.R.attr.state_focused),rounded(accent,stroke=0xffffffff.toInt()))
                 addState(intArrayOf(),rounded(accent))
             } else {
-                addState(intArrayOf(android.R.attr.state_focused),rounded(focusBottom,stroke=accent,top=focusTop))
-                addState(intArrayOf(),rounded(mix(rowColor,0xff10151b.toInt(),.25f),top=rowColor))
+                addState(intArrayOf(android.R.attr.state_focused),focusDrawable())
+                addState(intArrayOf(),surfaceDrawable())
             }
         }
-        button.stateListAnimator=null;button.elevation=dp(2).toFloat()
+        button.stateListAnimator=null;button.elevation=if(appearance.surfaceOpacity==0 && !moving) 0f else dp(2).toFloat()
+        if(appearance.surfaceOpacity<35 && !moving) button.setShadowLayer(dp(2).toFloat(),0f,0f,if(Color.red(rowText)>128) Color.BLACK else Color.WHITE)
         val size=px(if(tile) 34f*appearance.shortcutIconPercent/100f else if(tab)26f else 24f*appearance.listTextPercent/100f)
         val custom=profile?.let { MaterialIconCatalog.drawable(context,it.materialIcon,it.iconColor ?: profileColor(it.icon)) }
         val graphic=(custom ?: (if(icon!=0) context.getDrawable(icon)?.mutate() else null))?.apply {
             setBounds(0,0,size,size)
-            if(custom==null) setTint(profile?.let { it.iconColor ?: profileColor(it.icon) } ?: rowText)
+            if(custom==null) setTint(profile?.let { it.iconColor ?: profileColor(it.icon) } ?: adaptiveForeground(rowColor))
         }
         if(tab || tile) {
             button.setCompoundDrawables(null,graphic,null,null);button.compoundDrawablePadding=dp(if(tile)3 else 0)
@@ -183,11 +192,10 @@ internal class SmartHomePanel(
     }
     init {
         orientation=VERTICAL;setPadding(dp(7),dp(7),dp(7),dp(7))
-        val alpha=(appearance.opacity*255/100).coerceIn(0,255)
-        fun translucent(c:Int)=Color.argb(alpha,Color.red(c),Color.green(c),Color.blue(c))
-        background=rounded(translucent(panelColor),stroke=0x507f8b97,top=translucent(mix(panelColor,0xff4b5c69.toInt(),.17f)))
+        val border=Color.argb((0x50*appearance.opacity/87).coerceIn(0,0x50),0x7f,0x8b,0x97)
+        background=rounded(opacityColor(panelColor,appearance.opacity),stroke=border,top=opacityColor(mix(panelColor,0xff4b5c69.toInt(),.17f),appearance.opacity))
         clipToOutline=true;isFocusable=false
-        status.setTextColor(adaptiveForeground(panelColor))
+        status.setTextColor(appearance.textColor ?: adaptiveForeground(panelColor))
         decorate(sectionTitle,0)
         sectionTitle.setCompoundDrawables(null,null,null,null)
         sectionTitle.gravity=Gravity.CENTER;sectionTitle.visualText(23f)
@@ -230,7 +238,7 @@ internal class SmartHomePanel(
         rootGridRows.forEach { update(it,m.tile) };rootActionRows.forEach { update(it,m.action) }
     }
     private fun TextView.visualText(size:Float) { setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size*visualScale) }
-    private fun label(text:String) { contents.addView(TextView(context).apply { this.text=text;visualText(16f);setTextColor(adaptiveForeground(panelColor));setPadding(0,dp(5),0,dp(5)) }) }
+    private fun label(text:String) { contents.addView(TextView(context).apply { this.text=text;visualText(16f);setTextColor(appearance.textColor ?: adaptiveForeground(panelColor));setPadding(0,dp(5),0,dp(5)) }) }
     private fun button(text:String, icon:Int=R.drawable.smart_home_tune, action:()->Unit):Button=Button(context).apply {
         this.text=text;isAllCaps=false;isFocusable=true;id=View.generateViewId();setOnClickListener { if(!busy) action() }
         decorate(this,icon,false)
@@ -572,7 +580,7 @@ internal class SmartHomePanel(
         focusOn(restore)
     }
     private fun slider(title:String,min:Int,max:Int,current:Int,step:Int=1,apply:(Int)->Unit) {
-        val value=TextView(context).apply { text="$title: $current";setTextColor(adaptiveForeground(panelColor)) }
+        val value=TextView(context).apply { text="$title: $current";setTextColor(appearance.textColor ?: adaptiveForeground(panelColor)) }
         contents.addView(value)
         val seek=SeekBar(context).apply {
             this.max=(max-min)/step;progress=((current-min)/step).coerceIn(0,this.max);keyProgressIncrement=if(this.max>100) 10 else 1
