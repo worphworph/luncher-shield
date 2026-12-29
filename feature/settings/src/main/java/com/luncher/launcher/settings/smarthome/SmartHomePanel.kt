@@ -163,7 +163,8 @@ internal class SmartHomePanel(
         page("Your shortcuts and profiles",null)
         val profiles=cfg.profiles
         if(profiles.isEmpty()) label("Create your own shortcuts or profiles in Luncher settings.")
-        for(profile in profiles) button(profile.name,R.drawable.smart_home_star) { run(profile.actions) }
+        // Saved shortcuts/profiles are already an explicit user-selected action. Short OK runs them directly.
+        for(profile in profiles) button(profile.name,R.drawable.smart_home_star) { runNow(profile.actions) }
         button("Close",R.drawable.smart_home_close,close)
         requestFirstFocus()
     }
