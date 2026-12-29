@@ -364,7 +364,7 @@ class SmartHomeSettingsActivity:Activity() {
         }
         val available=available()
         if(available.isNotEmpty()) button("Add quick action") { choices("Add quick action",available.map { it.title }) { edit(actions+available[it]) } }
-        button("Reset quick actions") { edit(QuickAction.defaults) }
+        button("Reset quick actions") { save { c -> c.copy(quickActions=QuickAction.defaults) };quickActions() }
         button("Back") { showMain() }
     }
     private fun choices(title:String,labels:List<String>,choose:(Int)->Unit) {
