@@ -65,7 +65,7 @@ internal class SoundbarClient(private val transport:LanTransport=DirectLanTransp
     private fun nextMode(c:SmartHomeConfig):String=synchronized(lock) {
         // One fresh read, one documented write, one readback. No persistent counter, guessing,
         // polling, or replay. Hold the existing session lock for the entire read/write sequence.
-        val current=text(call(c,"soundModeControl"),"soundMode")
+        val current=requireNotNull(text(call(c,"soundModeControl"),"soundMode")) {"Unknown current sound mode; no change made."}
         val index=modes.indexOf(current)
         require(index>=0) {"Unknown current sound mode; no change made."}
         val next=modes[(index+1)%modes.size]
