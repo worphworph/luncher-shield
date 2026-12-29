@@ -212,7 +212,7 @@ internal class SmartHomePanel(
                         if(!busy && moveDraft==null) runNow(profile.actions,{ shortcuts(index) })
                         else if(!busy && movingIndex==index) commitMove()
                     }
-                    setOnLongClickListener { if(!busy && moveDraft==null) { beginMove(index);true } else false }
+                    setOnLongClickListener { if(!busy && moveDraft==null) { beginMove(index,profile);true } else false }
                 }
                 tiles.add(tile)
                 row.addView(tile,LayoutParams(0,dp(96),1f).apply { marginStart=dp(2);marginEnd=dp(2);bottomMargin=dp(2) })
@@ -250,7 +250,7 @@ internal class SmartHomePanel(
                             if(moveDraft==null && !busy) {
                                 val pending=Runnable {
                                     if(centerHeld && tile.hasFocus() && !disposed && !busy && moveDraft==null) {
-                                        moveStartedByHold=true;beginMove(index)
+                                        moveStartedByHold=true;beginMove(index,profile)
                                     }
                                 }
                                 holdAction=pending;main.postDelayed(pending,ViewConfiguration.getLongPressTimeout().toLong())
@@ -277,9 +277,10 @@ internal class SmartHomePanel(
         focusOn(focusIndex?.let { tiles.getOrNull(it) })
     }
     private fun cancelHold() { holdAction?.let(main::removeCallbacks);holdAction=null }
-    private fun beginMove(index:Int) {
+    private fun beginMove(index:Int,expected:HomeProfile) {
         val original=cfg.profiles
-        if(index !in original.indices || moveDraft!=null) return
+        if(moveDraft!=null) return
+        if(original.getOrNull(index)!=expected) { shortcuts();status.text="Profiles changed. Select the shortcut again.";return }
         moveOriginal=original;moveDraft=original.toMutableList();movingIndex=index;moveOriginalIndex=index
         shortcuts(index)
     }
