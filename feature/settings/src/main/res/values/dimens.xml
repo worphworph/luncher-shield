@@ -7,6 +7,7 @@
          less than 450 dp tall (720p at the 1080p density), so the settings panel's entries fit it;
          values-h450dp has them for every other screen. -->
     <dimen name="settings_sheet_width">360dp</dimen>
+    <dimen name="settings_menu_sheet_width">320dp</dimen>
     <dimen name="settings_sheet_margin">16dp</dimen>
     <dimen name="settings_sheet_padding_horizontal">14dp</dimen>
     <dimen name="settings_sheet_padding_top">20dp</dimen>
