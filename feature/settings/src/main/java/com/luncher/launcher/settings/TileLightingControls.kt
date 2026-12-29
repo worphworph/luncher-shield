@@ -1,67 +1,75 @@
 package com.luncher.launcher.settings
 
 import android.content.Context
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
 import com.luncher.domain.apps.TileLighting
-import com.luncher.launcher.ui.LuncherAlertDialogBuilder
 
-/** One compact, remote-friendly adjustable field at a time, leaving room for the real tile preview. */
+/** All five existing controls share one compact dialog and one live preview. */
 internal class TileLightingControls(context: Context) : LinearLayout(context) {
     private val parameters = intArrayOf(R.string.settings_tile_light_direction, R.string.settings_tile_light_highlight,
         R.string.settings_tile_light_shadow, R.string.settings_tile_light_softness, R.string.settings_tile_light_depth)
-    private var selected = 0
     private var value = TileLighting()
     private var icon = false
     var changed: (TileLighting) -> Unit = {}
 
     private val toggle = Button(context).apply {
         tag = "tile_lighting_toggle"
+        id = View.generateViewId()
         isFocusable = true
         setOnClickListener { changed(value.toggled(icon)) }
     }
-    private val parameter = Button(context).apply {
-        tag = "tile_lighting_parameter"
-        isFocusable = true
-        setOnClickListener {
-            val labels = parameters.map { context.getString(it) }.toTypedArray()
-            LuncherAlertDialogBuilder(context).setTitle(R.string.settings_tile_lighting_title)
-                .setItems(labels) { _, index ->
-                    selected = index
-                    redraw()
-                }.setNegativeButton(android.R.string.cancel, null).show()
-        }
-    }
-    private val label = TextView(context)
-    private val slider = SeekBar(context).apply {
-        tag = "tile_lighting_slider"
-        isFocusable = true
-        isFocusableInTouchMode = true
-        setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                val next = when (selected) {
-                    0 -> value.copy(direction = progress)
-                    1 -> value.copy(highlight = progress)
-                    2 -> value.copy(shadow = progress)
-                    3 -> value.copy(softness = progress)
-                    else -> value.copy(depth = progress)
-                }
-                changed(next)
-            }
-            override fun onStartTrackingTouch(bar: SeekBar) = Unit
-            override fun onStopTrackingTouch(bar: SeekBar) = Unit
-        })
-    }
+    private val rows = mutableListOf<LinearLayout>()
+    private val labels = mutableListOf<TextView>()
+    private val sliders = mutableListOf<SeekBar>()
 
     init {
         orientation = VERTICAL
         addView(toggle, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(parameter, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(slider, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        for (index in parameters.indices) {
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = (42 * resources.displayMetrics.density + .5f).toInt()
+            }
+            val label = TextView(context).apply { tag = "tile_lighting_value_$index" }
+            val slider = SeekBar(context).apply {
+                tag = "tile_lighting_slider_$index"
+                id = View.generateViewId()
+                isFocusable = true
+                isFocusableInTouchMode = true
+                contentDescription = context.getString(parameters[index])
+                max = if (index == 0) 359 else 100
+                keyProgressIncrement = if (index == 0) 15 else 5
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                        if (!fromUser) return
+                        val next = when (index) {
+                            0 -> value.copy(direction = progress)
+                            1 -> value.copy(highlight = progress)
+                            2 -> value.copy(shadow = progress)
+                            3 -> value.copy(softness = progress)
+                            else -> value.copy(depth = progress)
+                        }
+                        changed(next)
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar) = Unit
+                    override fun onStopTrackingTouch(bar: SeekBar) = Unit
+                })
+            }
+            row.addView(label, LayoutParams(0, LayoutParams.WRAP_CONTENT, .44f))
+            row.addView(slider, LayoutParams(0, LayoutParams.WRAP_CONTENT, .56f))
+            addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            rows.add(row); labels.add(label); sliders.add(slider)
+        }
+        toggle.nextFocusDownId = sliders.first().id
+        for (index in sliders.indices) {
+            sliders[index].nextFocusUpId = if (index == 0) toggle.id else sliders[index - 1].id
+            if (index < sliders.lastIndex) sliders[index].nextFocusDownId = sliders[index + 1].id
+        }
         redraw()
     }
 
@@ -74,23 +82,14 @@ internal class TileLightingControls(context: Context) : LinearLayout(context) {
     private fun redraw() {
         toggle.setText(if (value.enabled) R.string.settings_tile_lighting_on else R.string.settings_tile_lighting_off)
         val visibility = if (value.enabled) VISIBLE else GONE
-        parameter.visibility = visibility
-        label.visibility = visibility
-        slider.visibility = visibility
-        parameter.setText(parameters[selected])
-        slider.contentDescription = context.getString(parameters[selected])
-        val progress = when (selected) {
-            0 -> value.direction
-            1 -> value.highlight
-            2 -> value.shadow
-            3 -> value.softness
-            else -> value.depth
+        val progress = listOf(value.direction, value.highlight, value.shadow, value.softness, value.depth)
+        for (index in sliders.indices) {
+            rows[index].visibility = visibility
+            val slider = sliders[index]
+            if (slider.progress != progress[index]) slider.progress = progress[index]
+            val formatted = context.getString(
+                if (index == 0) R.string.settings_tile_light_degrees else R.string.settings_tile_light_percent, progress[index])
+            labels[index].text = context.getString(parameters[index]) + ": " + formatted
         }
-        val max = if (selected == 0) 359 else 100
-        if (slider.max != max) slider.max = max
-        slider.keyProgressIncrement = if (selected == 0) 15 else 5
-        if (slider.progress != progress) slider.progress = progress
-        label.text = context.getString(
-            if (selected == 0) R.string.settings_tile_light_degrees else R.string.settings_tile_light_percent, progress)
     }
 }
