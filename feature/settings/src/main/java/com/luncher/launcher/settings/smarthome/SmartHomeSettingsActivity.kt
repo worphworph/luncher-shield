@@ -261,9 +261,19 @@ class SmartHomeSettingsActivity:Activity() {
     }
     private fun chooseProfileIcon() {
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(8),dp(12),dp(8)) }
-        val input=EditText(this).apply { hint="Search Material icons";setSingleLine(true);id=View.generateViewId() }
+        val input=EditText(this).apply { hint="Search Material icons";setSingleLine(true);id=View.generateViewId();showSoftInputOnFocus=false }
         val list=ListView(this).apply { id=View.generateViewId();isFocusable=true;isFocusableInTouchMode=true;dividerHeight=0 }
         input.nextFocusDownId=list.id;list.nextFocusUpId=input.id
+        val keyboard=getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        fun openSearchKeyboard() {
+            input.requestFocus()
+            input.post {
+                input.showSoftInputOnFocus=true
+                keyboard.showSoftInput(input,android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                input.showSoftInputOnFocus=false
+            }
+        }
+        input.setOnClickListener { openSearchKeyboard() }
         data class Item(val title:String,val icon:ProfileIcon,val material:String)
         var rows=emptyList<Item>()
         val adapter=object:ArrayAdapter<Item>(this,android.R.layout.simple_list_item_1,mutableListOf<Item>()) {
@@ -284,12 +294,20 @@ class SmartHomeSettingsActivity:Activity() {
             } else false
         }
         input.setOnKeyListener { _,key,event ->
-            if(key==KeyEvent.KEYCODE_DPAD_DOWN && rows.isNotEmpty()) {
-                if(event.action==KeyEvent.ACTION_DOWN) {
-                    list.requestFocus();list.setSelection(0)
+            when {
+                key==KeyEvent.KEYCODE_DPAD_CENTER || key==KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                    if(event.action==KeyEvent.ACTION_UP) openSearchKeyboard()
+                    true
                 }
-                true
-            } else false
+                key==KeyEvent.KEYCODE_DPAD_DOWN && rows.isNotEmpty() -> {
+                    if(event.action==KeyEvent.ACTION_DOWN) {
+                        keyboard.hideSoftInputFromWindow(input.windowToken,0)
+                        list.requestFocus();list.setSelection(0)
+                    }
+                    true
+                }
+                else->false
+            }
         }
         fun filter(q:String) {
             val term=q.trim().lowercase(java.util.Locale.ROOT)
@@ -312,7 +330,7 @@ class SmartHomeSettingsActivity:Activity() {
         dialog.setOnShowListener {
             dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
             val i=rows.indexOfFirst { it.icon==draftIcon && it.material==draftMaterialIcon }
-            list.setSelection(i.coerceAtLeast(0));list.requestFocus()
+            list.setSelection(i.coerceAtLeast(0));input.requestFocus()
         }
         dialog.show()
     }
