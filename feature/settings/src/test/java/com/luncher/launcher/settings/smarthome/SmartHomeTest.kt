@@ -32,6 +32,29 @@ class SmartHomeTest {
         assertEquals("testtoken123",roundtrip.hueToken)
         assertEquals(77,roundtrip.profiles.single().actions.single().value)
     }
+    @Test fun compactPanelWidthPaletteAndSevenTileGridAreDeterministic() {
+        assertEquals(512,smartHomePanelWidthPx(1920,2f)) // readable min; 26.7% of 1080p HD TV
+        assertEquals(480,smartHomePanelWidthPx(1920,1.5f))
+        assertEquals(840,smartHomePanelWidthPx(3840,2f))
+        assertEquals(180,smartHomePanelWidthPx(180,1f)) // never clip beyond actual screen
+        assertEquals(0xffff7043.toInt(),com.luncher.domain.appearance.colorRoles(com.luncher.domain.appearance.ThemeAppearance()).homeAccent)
+        val left=KeyEvent.KEYCODE_DPAD_LEFT;val right=KeyEvent.KEYCODE_DPAD_RIGHT
+        val up=KeyEvent.KEYCODE_DPAD_UP;val down=KeyEvent.KEYCODE_DPAD_DOWN
+        assertEquals(1,shortcutGridNeighbor(0,7,right))
+        assertEquals(0,shortcutGridNeighbor(1,7,left))
+        assertNull(shortcutGridNeighbor(1,7,right))
+        assertNull(shortcutGridNeighbor(0,7,left))
+        assertEquals(3,shortcutGridNeighbor(1,7,down))
+        assertEquals(6,shortcutGridNeighbor(5,7,down))
+        assertEquals(4,shortcutGridNeighbor(6,7,up))
+        assertNull(shortcutGridNeighbor(6,7,down));assertNull(shortcutGridNeighbor(6,7,right))
+        val profiles=(0 until 7).map { HomeProfile("Profile $it",listOf(HomeAction(ActionKind.TV_VOLUME,value=it)),ProfileIcon.entries[it]) }
+        val draft=profiles.toMutableList()
+        java.util.Collections.swap(draft,5,6)
+        assertEquals("Profile 5",draft.last().name)
+        assertEquals(profiles,config.copy(profiles=profiles).profiles) // cancel does not change original
+        assertEquals(draft,SmartHomeConfig.decode(config.copy(profiles=draft).encode()).profiles)
+    }
     @Test fun unnamedShortcutGetsNativeFirstActionNameAndNeverOverwritesUserText() {
         val scene=HomeAction(ActionKind.HUE_SCENE,"groups/1",detail="bright",name="Bright")
         val screen=HomeAction(ActionKind.TV_SCREEN_OFF)
