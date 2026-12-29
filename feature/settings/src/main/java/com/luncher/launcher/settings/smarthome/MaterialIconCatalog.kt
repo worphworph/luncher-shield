@@ -52,6 +52,6 @@ internal object MaterialIconCatalog {
         }
         override fun setAlpha(alpha:Int) { paint.alpha=alpha;invalidateSelf() }
         override fun setColorFilter(filter:ColorFilter?) { paint.colorFilter=filter;invalidateSelf() }
-        @Suppress("DEPRECATION") override fun getOpacity()=PixelFormat.TRANSLUCENT
+        @Suppress("DEPRECATION","OVERRIDE_DEPRECATION") override fun getOpacity()=PixelFormat.TRANSLUCENT
     }
 }
