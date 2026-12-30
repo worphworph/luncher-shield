@@ -21,7 +21,7 @@ internal fun ControlCenterAppearance.brightnessFor(mode:PanelPlaybackMode):Int=w
 }
 
 internal fun brightnessMatrix(percent:Int):FloatArray {
-    val factor=percent.coerceIn(20,200)/100f
+    val factor=percent.coerceIn(10,200)/100f
     // RGB multiplier only. Alpha stays precisely unchanged, including a transparent panel.
     return floatArrayOf(factor,0f,0f,0f,0f, 0f,factor,0f,0f,0f, 0f,0f,factor,0f,0f, 0f,0f,0f,1f,0f)
 }

@@ -139,9 +139,9 @@ internal data class ControlCenterAppearance(
             j?.optInt("surfaceOpacity",100)?.coerceIn(0,100) ?: 100,
             j?.optInt("focusOpacity",100)?.coerceIn(0,100) ?: 100,
             j?.takeIf { it.has("textColor") && !it.isNull("textColor") }?.optInt("textColor")?.or(0xff000000.toInt()),
-            j?.optInt("sdrBrightness",100)?.coerceIn(20,200) ?: 100,
-            j?.optInt("hdr10Brightness",100)?.coerceIn(20,200) ?: 100,
-            j?.optInt("dolbyBrightness",100)?.coerceIn(20,200) ?: 100
+            j?.optInt("sdrBrightness",100)?.coerceIn(10,200) ?: 100,
+            j?.optInt("hdr10Brightness",100)?.coerceIn(10,200) ?: 100,
+            j?.optInt("dolbyBrightness",100)?.coerceIn(10,200) ?: 100
         )
     }
 }
