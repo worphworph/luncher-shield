@@ -62,7 +62,8 @@ internal fun cycleModeTitle(mode:String?):String?=when(mode) {
 }
 /** Verified actions and expected asynchronous Hue scene/fade requests are quiet.
  * Readback mismatches and genuine failures remain visible; no protocol semantics change. */
-internal fun ActionResult.needsUserFeedback():Boolean = !success ||
+internal fun ActionResult.needsUserFeedback():Boolean =
+    if(action.kind==ActionKind.HUE_TOGGLE && message=="Partial · unavailable lights skipped") false else !success ||
     !(message=="Verified" || message.startsWith("Verified · ") ||
         (action.kind.area==DeviceArea.LIGHTING && (message=="Accepted · scene recall" || message=="Accepted · transition requested")))
 internal fun HomeProfile.isSingleModeCycle()=actions.size==1 && actions[0].kind==ActionKind.SOUNDBAR_NEXT_MODE
@@ -415,8 +416,8 @@ internal class SmartHomePanel(
         requestFirstFocus()
     }
     private fun toggleDrawable(state:HueToggleState,size:Int,profile:HomeProfile):android.graphics.drawable.Drawable? =
-        (MaterialIconCatalog.drawable(context,state.glyph,rgb(state.colorFor(profile)))
-            ?: context.getDrawable(R.drawable.smart_home_lightbulb)?.mutate()?.apply { setTint(rgb(state.colorFor(profile))) })
+        (MaterialIconCatalog.drawable(context,profile.materialIcon,rgb(state.colorFor(profile)))
+            ?: context.getDrawable(profile.icon.drawable)?.mutate()?.apply { setTint(rgb(state.colorFor(profile))) })
             ?.apply { setBounds(0,0,size,size) }
     private fun updateToggleTile(tile:Button,profile:HomeProfile) {
         val target=profile.singleHueToggleTarget() ?: return

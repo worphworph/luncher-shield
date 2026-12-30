@@ -8,15 +8,12 @@ import org.robolectric.RuntimeEnvironment
 
 @RunWith(RobolectricTestRunner::class)
 class HueToggleStatusTest {
-    @Test fun onlySingleToggleProfilesGetActualDistinctAccessibleGlyphs() {
+    @Test fun singleToggleUsesConfiguredPaletteAndDistinctAccessibleState() {
         val toggle=HomeAction(ActionKind.HUE_TOGGLE,"groups/82",fade=15)
         val profile=HomeProfile("Toggle lights",listOf(toggle),materialIcon="star",iconColor=0xffabcdef.toInt())
         assertEquals("groups/82",profile.singleHueToggleTarget())
         assertNull(profile.copy(actions=listOf(toggle,HomeAction(ActionKind.HUE_ON,"groups/82"))).singleHueToggleTarget())
         assertNull(profile.copy(actions=listOf(HomeAction(ActionKind.HUE_ON,"groups/82"))).singleHueToggleTarget())
-        assertEquals("toggle_on",HueToggleState.ON.glyph)
-        assertEquals("toggle_off",HueToggleState.OFF.glyph)
-        assertEquals("lightbulb",HueToggleState.UNKNOWN.glyph)
         assertEquals(3,HueToggleState.entries.map { it.description }.distinct().size)
         assertEquals("star",profile.materialIcon)
         assertEquals(0xffabcdef.toInt(),profile.iconColor)
@@ -25,14 +22,21 @@ class HueToggleStatusTest {
         assertEquals(HueToggleState.OFF.color,HueToggleState.OFF.colorFor(profile))
         assertEquals(HueToggleState.UNKNOWN.color,HueToggleState.UNKNOWN.colorFor(profile))
         val context=RuntimeEnvironment.getApplication()
-        val icons=MaterialIconCatalog.entries(context).associateBy { it.name }
-        val codes=HueToggleState.entries.map { checkNotNull(icons[it.glyph]).codepoint }
-        assertEquals(3,codes.distinct().size)
         for(state in HueToggleState.entries) {
-            val icon=checkNotNull(MaterialIconCatalog.drawable(context,state.glyph,state.color))
+            val icon=checkNotNull(MaterialIconCatalog.drawable(context,profile.materialIcon,state.colorFor(profile)))
             icon.setBounds(0,0,34,34)
             assertEquals(34,icon.bounds.width());assertEquals(34,icon.bounds.height())
         }
+    }
+
+    @Test fun onlyRoutinePartialToggleIsQuietWithoutClaimingCompleteSuccess() {
+        val action=HomeAction(ActionKind.HUE_TOGGLE,"groups/82",fade=15)
+        val partial=ActionResult(action,"Partial · unavailable lights skipped",false)
+        assertFalse(partial.success)
+        assertFalse(partial.needsUserFeedback())
+        assertTrue(ActionResult(action,"Local command failed; check connection or capability.",false).needsUserFeedback())
+        assertTrue(ActionResult(action,"Other failure",false).needsUserFeedback())
+        assertTrue(partial.copy(action=HomeAction(ActionKind.HUE_OFF,"groups/82")).needsUserFeedback())
     }
 
     @Test fun staleSnapshotsAndPartialOverlapsCannotReplaceNewerActualState() {

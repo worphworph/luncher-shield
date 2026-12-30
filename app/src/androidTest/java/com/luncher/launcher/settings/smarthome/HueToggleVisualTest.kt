@@ -55,7 +55,7 @@ class HueToggleVisualTest {
         return Ink(mask,count,w,h)
     }
 
-    @Test fun actualToggleGlyphChangesKnobColorAndKeepsTileFocusAndCustomProfile() {
+    @Test fun actualToggleGlyphIsIdenticalAcrossStatesAndKeepsTileFocusAndCustomProfile() {
         val file=AtomicFile(File(context.noBackupFilesDir,"smart-home.json"))
         val previous=runCatching {file.readFully()}.getOrNull()
         val pin="b".repeat(64)
@@ -104,8 +104,8 @@ class HueToggleVisualTest {
                     val off=set("OFF",3L,0xff9e9e9e.toInt())
                     assertTrue(tile.contentDescription.toString().contains("Lights off"))
                     assertEquals(on.width,off.width);assertEquals(on.height,off.height)
-                    assertNotEquals("Actual knob shape changes, not merely its tint",on.mask,off.mask)
-                    assertNotEquals(unknown.mask,on.mask);assertNotEquals(unknown.mask,off.mask)
+                    assertEquals("Configured glyph mask stays identical across states",on.mask,off.mask)
+                    assertEquals(unknown.mask,on.mask);assertEquals(unknown.mask,off.mask)
                     assertArrayEquals("Saved shortcut configuration unchanged",fixture,file.readFully())
                 }
             }
