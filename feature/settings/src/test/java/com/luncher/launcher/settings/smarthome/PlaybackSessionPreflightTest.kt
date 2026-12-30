@@ -53,6 +53,44 @@ class PlaybackSessionPreflightTest {
         cache.remember(stamp,reading(PanelPlaybackMode.UNKNOWN),4)
         assertNull(cache.cached(4))
     }
+    @Test fun interactiveCacheRetainsNeutralUnknownAndCorroboratedKnownModeWithoutMediaSession() {
+        val cache=PlaybackModeCache()
+        cache.select("interactive")
+        val start=checkNotNull(cache.stamp())
+        cache.rememberSnapshot(start,reading(PanelPlaybackMode.UNKNOWN,false),1)
+        repeat(10000) {assertEquals(PanelPlaybackMode.UNKNOWN,cache.cached(1))}
+        assertNull(cache.cached(2))
+        cache.invalidate() // foreground, display, decoder, or session transition
+        cache.rememberSnapshot(start,reading(PanelPlaybackMode.DOLBY_VISION,false),2)
+        assertNull(cache.cached(2))
+        cache.rememberSnapshot(checkNotNull(cache.stamp()),reading(PanelPlaybackMode.DOLBY_VISION,false),2)
+        assertEquals(PanelPlaybackMode.DOLBY_VISION,cache.cached(2))
+        cache.invalidate()
+        cache.rememberSnapshot(checkNotNull(cache.stamp()),reading(PanelPlaybackMode.HDR10,false),3)
+        assertEquals(PanelPlaybackMode.HDR10,cache.cached(3))
+        assertNull(cache.cached(null)) // stream disconnected
+        cache.select(null) // screen off/disabled
+        assertNull(cache.cached(3))
+        cache.select("new interactive")
+        assertNull(cache.cached(3))
+    }
+    @Test fun panelOpeningOnlySamplesCacheAndNeutralSettingsBypassIt() {
+        var reads=0
+        val neutral=ControlCenterAppearance()
+        assertEquals(PanelPlaybackMode.UNKNOWN,neutral.openingPlaybackMode {reads++;error("neutral must not sample cache")})
+        assertEquals(0,reads)
+        val settings=ControlCenterAppearance(sdrBrightness=90,hdr10Brightness=40,dolbyBrightness=50)
+        assertEquals(PanelPlaybackMode.UNKNOWN,settings.openingPlaybackMode {reads++;null})
+        assertEquals(1,reads)
+        val opened=settings.openingPlaybackMode {reads++;PanelPlaybackMode.DOLBY_VISION}
+        assertEquals(50,settings.brightnessFor(opened))
+        assertEquals(2,reads)
+        val next=settings.openingPlaybackMode {reads++;PanelPlaybackMode.HDR10}
+        assertEquals(40,settings.brightnessFor(next))
+        assertEquals(50,settings.brightnessFor(opened)) // previous instance's value frozen
+        assertEquals(100,settings.brightnessFor(settings.openingPlaybackMode {reads++;PanelPlaybackMode.UNKNOWN}))
+        assertEquals(4,reads)
+    }
     @Test fun onlyRelevantShieldLifecycleLinesInvalidate() {
         fun line(tag:String,message:String)="1798580000.123 3385 3385 I $tag: $message"
         for(message in listOf("HDR: Flip new SMPTE 2086 metadata","HDR: Flip new Luminance Level metadata","HDR: Clear cached SMPTE 2086 metadata"))
@@ -62,6 +100,10 @@ class PlaybackSessionPreflightTest {
         assertTrue(PlaybackEventFilter.invalidates(line("ACodec","Setting Dolby Vision Specific attributes to Video Decoder"),5836))
         assertTrue(PlaybackEventFilter.invalidates(line("ResourceManagerService","removeResource(pid 5836, clientId 123)"),5836))
         assertFalse(PlaybackEventFilter.invalidates(line("ResourceManagerService","removeResource(pid 12, clientId 123)"),5836))
+        assertFalse(PlaybackEventFilter.invalidates(line("ResourceManagerService","removeResource(pid 12, clientId 123)"),null))
+        assertTrue(PlaybackEventFilter.invalidates(line("ResourceManagerService","removeResource(pid 12, clientId 123)"),null,true))
+        assertTrue(PlaybackEventFilter.invalidates(line("ResourceManagerService","addResource(pid 12, clientId 123, resources non-secure-codec/video-codec:[]:1)"),null))
+        assertFalse(PlaybackEventFilter.invalidates(line("ResourceManagerService","addResource(pid 12, clientId 123, resources non-secure-codec/audio-codec:[]:1)"),null,true))
         assertFalse(PlaybackEventFilter.invalidates(line("hwcomposer","generic composition event"),5836))
         assertFalse(PlaybackEventFilter.invalidates(line("Other","HDR: Clear cached SMPTE 2086 metadata"),5836))
     }
