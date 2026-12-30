@@ -75,3 +75,30 @@ internal object MenuOrder {
         return result
     }
 }
+
+/** Local draft only: no store or device action until a fresh complete OK press. */
+internal class MenuRowMoveSession(val selected:String,val original:List<String>,initialUp:Boolean) {
+    init { require(selected in original && original.distinct().size==original.size) }
+    var draft:List<String> = original.toList()
+        private set
+    private var waitingInitialUp=initialUp
+    private var confirmDown=false
+    fun shift(delta:Int):Boolean {
+        if(delta!=1 && delta!=-1) return false
+        val from=draft.indexOf(selected);val to=from+delta
+        if(to !in draft.indices) return false
+        draft=draft.toMutableList().apply {java.util.Collections.swap(this,from,to)}
+        return true
+    }
+    fun centerDown(repeatCount:Int) {
+        if(!waitingInitialUp && repeatCount==0) confirmDown=true
+    }
+    /** Initial long-press UP is never a click/commit. Canceled confirmation is discarded. */
+    fun centerUp(canceled:Boolean):Boolean {
+        if(waitingInitialUp) {waitingInitialUp=false;return false}
+        val commit=confirmDown && !canceled
+        confirmDown=false
+        return commit
+    }
+    fun cancel():List<String> = original
+}
