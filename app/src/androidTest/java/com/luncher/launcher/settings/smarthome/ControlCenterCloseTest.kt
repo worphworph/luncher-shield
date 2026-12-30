@@ -177,7 +177,7 @@ class ControlCenterCloseTest {
         assertTrue(until { main { servicePanel(bound)==null } })
     }
 
-    @Test fun wakeTvSingleDialogCapturesPhysicalKeyAndPersistsGestureHoldScreenOnClear() = fixture(false) {
+    @Test fun wakeTvSingleDialogCapturesPhysicalKeyAndPersistsGestureHoldScreenOnClear() = fixture(true) {
         val file=AtomicFile(File(context.noBackupFilesDir,"smart-home.json"))
         fun saved()=JSONObject(file.readFully().toString(Charsets.UTF_8))
         fun text(label:String)=androidx.test.uiautomator.By.text(label)
@@ -205,6 +205,25 @@ class ControlCenterCloseTest {
             device.pressDPadCenter()
             await("Assign key: Not assigned")
             assertTrue("Assign is focused after D-pad dialog open",device.findObject(text("Assign key: Not assigned")).isFocused)
+            device.pressDPadCenter()
+            await("Press the desired remote key. Back cancels assignment.")
+            // The actual bound accessibility handler must consume Shield's vendor key,
+            // not hand it to the system app or the old Activity-only capture listener.
+            val bound=checkNotNull(main {service()})
+            val handler=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply {isAccessible=true}
+            val netflix=199
+            main {
+                val now=SystemClock.uptimeMillis()
+                assertEquals(true,handler.invoke(bound,KeyEvent(now,now,KeyEvent.ACTION_DOWN,netflix,0)))
+                assertEquals(true,handler.invoke(bound,KeyEvent(now,now+5,KeyEvent.ACTION_DOWN,netflix,1)))
+                assertEquals(true,handler.invoke(bound,KeyEvent(now,now+10,KeyEvent.ACTION_UP,netflix,0)))
+                assertNull(servicePanel(bound))
+            }
+            await("Assign key: "+KeyEvent.keyCodeToString(netflix))
+            device.pressDPadCenter()
+            await("Press the desired remote key. Back cancels assignment.")
+            device.pressBack();await("Key assignment cancelled.")
+            await("Assign key: "+KeyEvent.keyCodeToString(netflix))
             device.pressDPadCenter()
             await("Press the desired remote key. Back cancels assignment.")
             device.pressKeyCode(KeyEvent.KEYCODE_F9)
