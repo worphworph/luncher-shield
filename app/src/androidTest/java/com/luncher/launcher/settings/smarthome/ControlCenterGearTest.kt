@@ -10,6 +10,8 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -39,7 +41,7 @@ class ControlCenterGearTest {
     private fun focusedText(text:String) {
         val timeout=SystemClock.uptimeMillis()+5000
         while(SystemClock.uptimeMillis()<timeout) {
-            if(device.findObject(By.text(text))?.isFocused==true) return
+            if(runCatching { device.findObject(By.text(text))?.isFocused==true }.getOrDefault(false)) return
             SystemClock.sleep(50)
         }
         fail("Focus did not reach $text")
@@ -54,11 +56,13 @@ class ControlCenterGearTest {
         write(file,config.toString().toByteArray(Charsets.UTF_8))
         try {
             device.pressHome();waitForHomeScreen()
-            ActivityScenario.launch(HomeActivity::class.java).use { home ->
-                waitForFocus(HomeActivity::class.java)
-                home.onActivity { activity ->
-                    assertTrue(activity.findViewById<View>(com.luncher.launcher.home.R.id.home_settings).requestFocus())
-                }
+            waitForFocus(HomeActivity::class.java)
+            instrumentation.runOnMainSync {
+                val activity=ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<HomeActivity>().single()
+                assertTrue(activity.findViewById<View>(com.luncher.launcher.home.R.id.home_settings).requestFocus())
+            }
+            run {
                 device.pressDPadCenter();waitForFocus(SettingsActivity::class.java)
                 awaitText("Control Center");awaitText("Appearance");awaitText("Launcher setup")
                 assertFalse(device.hasObject(By.res(context.packageName,"settings_entries")))
@@ -103,7 +107,7 @@ class ControlCenterGearTest {
                 assertTrue(icon.requestFocus())
             }
             device.pressDPadRight()
-            assertTrue(device.findObject(By.desc("Search apps and processes"))?.isFocused==true)
+            assertTrue(device.wait(Until.hasObject(By.desc("Search apps and processes").focused(true)),5000))
         }
     }
 }
