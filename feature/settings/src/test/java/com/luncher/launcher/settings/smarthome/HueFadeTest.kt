@@ -1,0 +1,170 @@
+package com.luncher.launcher.settings.smarthome
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class HueFadeTest {
+    private val config=SmartHomeConfig(hueIp="192.168.10.11",huePin="b".repeat(64),hueToken="testtoken123")
+    private data class Lamp(var on:Boolean,var bri:Int,var reachable:Boolean=true,val ct:Int=310)
+    private data class Write(val id:String,val body:JSONObject,val time:Long)
+    private data class Deferred(val delay:Long,val run:()->Unit,var canceled:Boolean=false)
+    private class Clock:HueFadeTimer {
+        var time=0L
+        val tasks=mutableListOf<Deferred>()
+        override fun after(milliseconds:Long,work:()->Unit):()->Unit {
+            val task=Deferred(milliseconds,work)
+            tasks.add(task)
+            return { task.canceled=true }
+        }
+        fun fireEvenCanceled(index:Int=0) { tasks[index].run() }
+    }
+    private class Bridge(private val clock:Clock):LanTransport {
+        val lamps=linkedMapOf("1" to Lamp(true,90),"2" to Lamp(true,180),"3" to Lamp(false,75))
+        val writes=mutableListOf<Write>()
+        var reject:(Write)->Boolean={false}
+        var failRead=false
+        fun state(id:String)=lamps.getValue(id).let {
+            JSONObject().put("state",JSONObject().put("on",it.on).put("bri",it.bri).put("reachable",it.reachable).put("ct",it.ct))
+        }
+        override fun request(endpoint:LocalEndpoint,method:String,path:String,json:JSONObject?):String {
+            val target=path.removePrefix("/api/testtoken123/")
+            if(method=="GET") {
+                if(failRead) error("read unavailable")
+                if(target=="lights") return JSONObject().also { obj->lamps.keys.forEach { obj.put(it,state(it)) } }.toString()
+                if(target.startsWith("lights/")) return state(target.substringAfter('/')).toString()
+                if(target.startsWith("groups/")) {
+                    val ids=if(target=="groups/2") listOf("3") else listOf("1","2","3")
+                    return JSONObject().put("lights",JSONArray(ids)).put("state",JSONObject().put("any_on",ids.any { lamps.getValue(it).on })).toString()
+                }
+            }
+            check(method=="PUT" && json!=null)
+            val id=target.split('/')[1]
+            val cmd=Write(id,JSONObject(json.toString()),clock.time)
+            writes.add(cmd)
+            if(reject(cmd)) return "[{\"error\":{\"type\":201}}]"
+            val targets=if(target.startsWith("groups/")) if(id=="2") listOf("3") else listOf("1","2","3") else listOf(id)
+            for(lampId in targets) lamps.getValue(lampId).apply {
+                if(json.has("on")) on=json.getBoolean("on")
+                if(json.has("bri")) bri=json.getInt("bri")
+            }
+            return "[{\"success\":{\"command\":true}}]"
+        }
+    }
+    private class Rig {
+        val clock=Clock()
+        val bridge=Bridge(clock)
+        var snapshot=emptyMap<String,Int>()
+        var failures=0
+        fun coordinator()=HueFadeCoordinator(HueFadeMemory({snapshot},{snapshot=it}),clock,{clock.time},{clock.time+=it},{failures++})
+        val coordinator=coordinator()
+        fun hue()=HueClient(bridge,coordinator)
+    }
+    private val toggle=HomeAction(ActionKind.HUE_TOGGLE,"groups/1",fade=15)
+
+    @Test fun nativeFadeStartsImmediatelyAndRestoresEveryLampAfterNewClientAndProcessState() {
+        val r=Rig()
+        val result=ProfileRunner(r.hue()).run(config,listOf(toggle)).single()
+        assertTrue(result.success)
+        assertEquals("Accepted · transition requested",result.message)
+        assertEquals(listOf("1","2"),r.bridge.writes.map { it.id })
+        assertEquals(0L,r.bridge.writes.first().time)
+        assertTrue(r.bridge.writes.all { !it.body.has("on") && it.body.getInt("bri")==1 && it.body.getInt("transitiontime")==15 })
+        assertEquals(1550L,r.clock.tasks.single().delay)
+        assertTrue(r.bridge.lamps.getValue("1").on)
+        assertTrue(r.bridge.lamps.getValue("2").on)
+        assertFalse(r.bridge.lamps.getValue("3").on)
+        r.clock.fireEvenCanceled()
+        assertTrue(r.bridge.lamps.values.none { it.on })
+        assertEquals(listOf("1","2"),r.bridge.writes.drop(2).map { it.id })
+        assertTrue(r.bridge.writes.drop(2).all { !it.body.getBoolean("on") && it.body.getInt("transitiontime")==0 })
+        assertEquals(setOf(90,180),r.snapshot.values.toSet())
+        val before=r.bridge.writes.size
+        // New coordinator reloads only saved lamp brightness, as after process restart.
+        HueClient(r.bridge,r.coordinator()).apply(config,toggle)
+        val restored=r.bridge.writes.drop(before)
+        assertEquals(6,restored.size)
+        assertTrue(restored.filterIndexed { i,_->i%2==0 }.all { it.body.getBoolean("on") && it.body.getInt("bri")==1 && it.body.getInt("transitiontime")==0 })
+        assertEquals(listOf(90,180,75),restored.filterIndexed { i,_->i%2==1 }.map { it.body.getInt("bri") })
+        assertTrue(restored.filterIndexed { i,_->i%2==1 }.all { !it.body.has("on") && it.body.getInt("transitiontime")==15 })
+        assertTrue(r.bridge.lamps.values.all { it.on && it.ct==310 })
+        assertTrue(r.snapshot.isEmpty())
+    }
+
+    @Test fun rapidReverseCancelsScheduledOffEvenIfCallbackAlreadyQueued() {
+        val r=Rig()
+        r.hue().apply(config,toggle)
+        assertEquals(1,r.clock.tasks.size)
+        r.hue().apply(config,toggle)
+        assertTrue(r.clock.tasks.single().canceled)
+        val count=r.bridge.writes.size
+        r.clock.fireEvenCanceled()
+        assertEquals(count,r.bridge.writes.size)
+        assertTrue(r.bridge.lamps.values.all { it.on })
+        assertEquals(listOf(90,180,75),r.bridge.lamps.values.map { it.bri })
+        assertFalse(r.bridge.writes.any { it.body.has("on") && !it.body.getBoolean("on") })
+    }
+
+    @Test fun overlappingExplicitOnCancelsOnlyThatLampAndExternalBrightnessIsRespected() {
+        val r=Rig()
+        r.hue().apply(config,toggle)
+        r.hue().apply(config,HomeAction(ActionKind.HUE_ON,"lights/1"))
+        assertEquals(90,r.bridge.lamps.getValue("1").bri)
+        assertFalse(r.clock.tasks.single().canceled)
+        r.clock.fireEvenCanceled()
+        assertTrue(r.bridge.lamps.getValue("1").on)
+        assertFalse(r.bridge.lamps.getValue("2").on)
+        val q=Rig()
+        q.hue().apply(config,toggle)
+        q.bridge.lamps.getValue("1").bri=120
+        q.clock.fireEvenCanceled()
+        assertTrue(q.bridge.lamps.getValue("1").on)
+        assertEquals(120,q.bridge.lamps.getValue("1").bri)
+        assertFalse(q.bridge.lamps.getValue("2").on)
+    }
+
+    @Test fun errorsNeverScheduleUnacknowledgedDimOrOverrideUncertainState() {
+        val r=Rig()
+        r.bridge.reject={ it.id=="2" && it.body.optInt("bri")==1 }
+        assertFalse(ProfileRunner(r.hue()).run(config,listOf(toggle)).single().success)
+        assertEquals(1,r.clock.tasks.size)
+        r.clock.fireEvenCanceled()
+        assertFalse(r.bridge.lamps.getValue("1").on)
+        assertTrue(r.bridge.lamps.getValue("2").on)
+        assertFalse(r.bridge.writes.any { it.id=="2" && it.body.has("on") && !it.body.getBoolean("on") })
+        val unknown=Rig()
+        unknown.bridge.lamps.getValue("2").reachable=false
+        assertFalse(ProfileRunner(unknown.hue()).run(config,listOf(toggle)).single().success)
+        assertTrue(unknown.bridge.writes.isEmpty())
+        assertTrue(unknown.clock.tasks.isEmpty())
+        val later=Rig()
+        later.hue().apply(config,toggle)
+        later.bridge.failRead=true
+        later.clock.fireEvenCanceled()
+        assertEquals(1,later.failures)
+        assertTrue(later.bridge.lamps.getValue("1").on)
+        assertFalse(later.bridge.writes.any { it.body.has("on") && !it.body.getBoolean("on") })
+        val lateWrite=Rig()
+        lateWrite.hue().apply(config,toggle)
+        lateWrite.bridge.reject={ it.id=="1" && it.body.has("on") && !it.body.getBoolean("on") }
+        lateWrite.clock.fireEvenCanceled()
+        assertEquals(1,lateWrite.failures)
+        assertTrue(lateWrite.bridge.lamps.getValue("1").on)
+        assertFalse(lateWrite.bridge.lamps.getValue("2").on)
+    }
+
+    @Test fun zeroFadeOnRestoresOnlyOwnMinimumAndLeavesExternalBrightnessUntouched() {
+        val r=Rig()
+        r.hue().apply(config,toggle)
+        r.clock.fireEvenCanceled()
+        r.bridge.lamps.getValue("2").bri=140 // another controller chose a new value while off
+        r.hue().apply(config,toggle.copy(fade=0))
+        assertEquals(listOf(90,140,75),r.bridge.lamps.values.map { it.bri })
+        assertTrue(r.bridge.lamps.values.all { it.on })
+        assertTrue(r.snapshot.isEmpty())
+    }
+}

@@ -792,7 +792,7 @@ internal class SmartHomePanel(
         val modeChange=actions.any { it.kind==ActionKind.SOUNDBAR_NEXT_MODE || it.kind==ActionKind.SOUNDBAR_MODE }
         if(modeChange) modeReadGeneration++
         task({
-            val results=ProfileRunner().run(config,actions).also { results ->
+            val results=ProfileRunner(hue=HueClient(fadeCoordinator=HueFadeCoordinator.app(context))).run(config,actions).also { results ->
                 val off=results.any { it.action.kind==ActionKind.TV_SCREEN_OFF && it.message=="Verified" }
                 val on=results.any { it.action.kind==ActionKind.TV_SCREEN_ON && it.message=="Verified" }
                 if(off || on) main.post { screenState(off) }

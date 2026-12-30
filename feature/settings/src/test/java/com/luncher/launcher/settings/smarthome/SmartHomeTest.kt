@@ -242,15 +242,25 @@ class SmartHomeTest {
         assertEquals(7,inventory.targets.size)
         assertEquals(listOf("GET","GET","GET"),fake.calls.map { it.method })
     }
-    @Test fun hueToggleReadsStateAndFadeUsesTransitionAcknowledgement() {
-        val fake=Fake { call -> if(call.method=="GET") "{\"state\":{\"any_on\":true}}" else
-            "[{\"success\":{\"/groups/1/action/on\":false}}]" }
-        assertEquals("Accepted · transition requested",HueClient(fake).apply(config,HomeAction(ActionKind.HUE_TOGGLE,"groups/1",fade=20)))
-        assertEquals(listOf("GET","PUT"),fake.calls.map { it.method })
-        val body=JSONObject(fake.calls.last().body!!)
-        assertFalse(body.getBoolean("on"));assertEquals(20,body.getInt("transitiontime"))
+    @Test fun hueZeroFadeToggleReadsStateAndDirectBrightnessKeepsNativeTransition() {
+        var on=true
+        val fake=Fake { call ->
+            if(call.method=="GET") "{\"state\":{\"any_on\":$on}}"
+            else {
+                JSONObject(call.body!!).takeIf { it.has("on") }?.let { on=it.getBoolean("on") }
+                "[{\"success\":{\"/groups/1/action/on\":$on}}]"
+            }
+        }
+        val hue=HueClient(fake)
+        assertEquals("Verified",hue.apply(config,HomeAction(ActionKind.HUE_TOGGLE,"groups/1")))
+        assertEquals(listOf("GET","PUT","GET"),fake.calls.map { it.method })
+        val body=JSONObject(fake.calls[1].body!!)
+        assertFalse(body.getBoolean("on"));assertEquals(0,body.getInt("transitiontime"))
+        assertEquals("Accepted · transition requested",hue.apply(config,HomeAction(ActionKind.HUE_BRIGHTNESS,"groups/1",80,20)))
+        val brightness=JSONObject(fake.calls.last().body!!)
+        assertEquals(80,brightness.getInt("bri"));assertEquals(20,brightness.getInt("transitiontime"))
         assertThrows(IllegalArgumentException::class.java) {
-            HueClient(fake).apply(config,HomeAction(ActionKind.HUE_ON,"groups/../../config"))
+            hue.apply(config,HomeAction(ActionKind.HUE_ON,"groups/../../config"))
         }
     }
     @Test fun profilesScreenOffLastAndNeverOnEarlierFailure() {

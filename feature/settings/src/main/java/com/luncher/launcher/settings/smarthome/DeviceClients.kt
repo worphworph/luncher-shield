@@ -16,7 +16,8 @@ internal data class HueInventory(val targets:List<HueTarget>) {
         return targets.filter { it.kind=="Light" && it.id !in grouped }.distinctBy { it.id }
     }
 }
-internal class HueClient(private val transport:LanTransport=DirectLanTransport()) {
+internal class HueClient(private val transport:LanTransport=DirectLanTransport(),
+    private val fadeCoordinator:HueFadeCoordinator=HueFadeCoordinator.transient) {
     fun identify(ip:String,pin:String):JSONObject = json(transport.request(LocalEndpoint(ip,443,pin),"GET","/api/config"))
     /** POST occurs only after the user has selected a pinned bridge and pressed its physical link button. */
     fun pair(ip:String,pin:String):String {
@@ -62,9 +63,50 @@ internal class HueClient(private val transport:LanTransport=DirectLanTransport()
         }
         return HueInventory(targets.sortedWith(compareBy<HueTarget>{ it.kind=="Light" }.thenBy { it.name.lowercase() }))
     }
+    private fun fadeIo(config:SmartHomeConfig)=object:HueFadeIo {
+        override val bridge=config.huePin
+        private fun light(id:String,item:JSONObject):FadeLight {
+            val state=item.getJSONObject("state")
+            return FadeLight(id,state.getBoolean("on"),state.optInt("bri",-1),state.optBoolean("reachable",false))
+        }
+        override fun lights(target:String):List<FadeLight> {
+            if(target.startsWith("lights/")) {
+                val id=target.substringAfter('/')
+                return listOf(light(id,get(config,"/lights/$id")))
+            }
+            val group=get(config,"/$target")
+            val ids=group.getJSONArray("lights")
+            val all=get(config,"/lights")
+            require(ids.length() in 1..100) {"Hue room membership unavailable."}
+            return (0 until ids.length()).map { i ->
+                val id=ids.getString(i)
+                require(validId(id)) {"Invalid Hue light."}
+                light(id,all.getJSONObject(id))
+            }.distinctBy { it.id }
+        }
+        override fun write(id:String,on:Boolean?,brightness:Int?,transition:Int) {
+            require(validId(id))
+            val body=JSONObject()
+            if(on!=null) body.put("on",on)
+            if(brightness!=null) body.put("bri",brightness)
+            body.put("transitiontime",transition)
+            put(config,"/lights/$id/state",body)
+        }
+    }
+    private fun put(config:SmartHomeConfig,path:String,body:JSONObject) {
+        val result=JSONArray(transport.request(checkNotNull(config.hueEndpoint()),"PUT",base(config)+path,body))
+        require(result.length()>0) { "No Hue acknowledgement" }
+        for(i in 0 until result.length()) if(result.getJSONObject(i).has("error")) throw IllegalStateException("Hue rejected part of the command.")
+    }
     fun apply(config:SmartHomeConfig,a:HomeAction):String {
         val pair=a.target.split('/')
         require(pair.size==2 && pair[0] in listOf("groups","lights") && validId(pair[1])) {"Choose a Hue light or group."}
+        val io=fadeIo(config)
+        val fade=a.fade.coerceIn(0,300)
+        if(a.kind==ActionKind.HUE_TOGGLE && fade>0) return fadeCoordinator.toggle(io,a.target,fade)
+        return fadeCoordinator.ordinary(io,a.target,a.kind,fade) { applyOrdinary(config,a,pair) }
+    }
+    private fun applyOrdinary(config:SmartHomeConfig,a:HomeAction,pair:List<String>):String {
         val group=pair[0]=="groups"; val path="/"+a.target
         val body=JSONObject()
         val expectedOn=when(a.kind) {
@@ -86,9 +128,7 @@ internal class HueClient(private val transport:LanTransport=DirectLanTransport()
         require(body.length()>0)
         // Transitions are supported by v1 light/group state commands; 1 unit = 100 ms.
         if(a.kind!=ActionKind.HUE_SCENE) body.put("transitiontime",a.fade.coerceIn(0,300))
-        val result=JSONArray(transport.request(checkNotNull(config.hueEndpoint()),"PUT",base(config)+path+if(group) "/action" else "/state",body))
-        require(result.length()>0) { "No Hue acknowledgement" }
-        for(i in 0 until result.length()) if(result.getJSONObject(i).has("error")) throw IllegalStateException("Hue rejected part of the command.")
+        put(config,path+if(group) "/action" else "/state",body)
         if(a.kind==ActionKind.HUE_SCENE) return "Accepted · scene recall"
         // Avoid polling or delaying a profile for a long fade. When a fade is requested, report
         // acknowledgement rather than claiming that the eventual physical result was verified.
