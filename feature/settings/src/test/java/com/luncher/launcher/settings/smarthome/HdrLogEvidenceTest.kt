@@ -118,4 +118,22 @@ class HdrLogEvidenceTest {
         val cleared=HdrLogEvidence.inspect((oldDv+flip(120_000)+clear(100)).asSequence(),now,6L*60*60*1000)
         assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(cleared,true,currentHdr,false))
     }
+    @Test fun observedLuminanceOnlyStartRequiresActiveClientAndDefersToMatchedDolbyDecoder() {
+        // Real Shield observation: client allocation precedes sole luminance Flip by ~3.3s.
+        val luminance=e(20_000,3385,"hwcomposer","HDR: Flip new Luminance Level metadata")
+        val active=ActiveVideoSnapshot(listOf(ActiveVideoClient(5836,156869127008,1)),false,
+            listOf(VideoResourceEvent(5836,156869127008,now-23_319)))
+        val snapshot=HdrLogEvidence.inspect(sequenceOf(luminance),now,6L*60*60*1000)
+        assertEquals(HdrComposerMarker.LUMINANCE,snapshot.composerMarker)
+        assertEquals(PanelPlaybackMode.HDR10,corroboratedPlaybackMode(snapshot,true,active,false))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(snapshot,true,active.copy(events=emptyList()),false))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(snapshot,true,null,false))
+        val stopped=HdrLogEvidence.inspect(sequenceOf(luminance,clear(100,3385),flip(98,3385),
+            e(97,3385,"hwcomposer","HDR: Flip new Luminance Level metadata"),clear(90,3385)),now,6L*60*60*1000)
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(stopped,true,active,false))
+        val activeDv=ActiveVideoSnapshot(listOf(ActiveVideoClient(8463,11,1)),false,
+            listOf(VideoResourceEvent(8463,11,now-25_000)))
+        val dvWithLuminance=HdrLogEvidence.inspect((dv(25_000)+luminance).asSequence(),now,6L*60*60*1000)
+        assertEquals(PanelPlaybackMode.DOLBY_VISION,corroboratedPlaybackMode(dvWithLuminance,true,activeDv,false))
+    }
 }

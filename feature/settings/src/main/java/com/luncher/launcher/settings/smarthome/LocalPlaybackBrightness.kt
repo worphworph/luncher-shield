@@ -37,9 +37,10 @@ internal fun corroboratedPlaybackMode(snapshot:HdrSnapshot,displaySupportsHdr:Bo
     if(displaySupportsHdr==true && active!=null) {
         val dv=ActivePlaybackEvidence.corroboratesDolby(snapshot,active)
         val hdr=ActivePlaybackEvidence.corroboratesHdr10(snapshot,active)
-        // If both signals belong to this same active client, neither identifies its output mode
-        // uniquely. A stale decoder or stale metadata can be ignored only after ID correlation.
-        if(dv && hdr) return PanelPlaybackMode.UNKNOWN
+        // A luminance-only marker does not distinguish Dolby Vision. A uniquely matched DV
+        // decoder is stronger evidence in that case. A positive SMPTE/DV conflict remains unknown.
+        // A stale decoder or stale metadata can be ignored only after active ID correlation.
+        if(dv && hdr) return if(snapshot.composerMarker==HdrComposerMarker.LUMINANCE) PanelPlaybackMode.DOLBY_VISION else PanelPlaybackMode.UNKNOWN
         if(dv) return PanelPlaybackMode.DOLBY_VISION
         if(hdr) return PanelPlaybackMode.HDR10
     }
