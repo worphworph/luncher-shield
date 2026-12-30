@@ -75,6 +75,26 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
     }
     fun inventory():List<DeviceInventory.Package>?=call { decodeInventory(it.readInventory()) }
     fun forceStop(packageName:String):Boolean?=call { it.forceStopPackage(packageName) }
+
+    data class StopBatchResult(val outcomes:Map<String,CachedStopBatch.Outcome>,val after:AdvancedDiagnostics.Result?)
+
+    /** One authorized, non-daemon Shizuku binding for the entire confirmed selection.
+     * The shell service revalidates and verifies each package separately. */
+    fun stopCachedBatch(approved:Map<String,Set<Int>>,eligible:(String)->Boolean):StopBatchResult =
+        call { binder ->
+            fun ready()=active.get()?.let { !it.closed.get() && it.service.get()===binder }==true &&
+                !Thread.currentThread().isInterrupted && status()==Status.AUTHORIZED
+            val outcomes=CachedStopBatch.run(approved,
+                read={ if(ready()) diagnosticOrNull("cached batch snapshot") { decodeCachedStopSnapshot(binder.readCachedStopSnapshot()) } else null },
+                eligible={ name -> runCatching { eligible(name) }.getOrDefault(false) },
+                stop={ name,pids ->
+                    if(!ready()) CachedStopBatch.Outcome.UNAVAILABLE
+                    else CachedStopBatch.Outcome.decode(diagnosticOrNull("cached batch stop") { binder.stopCachedPackage(name,pids.toIntArray()) })
+                })
+            val after=if(ready()) diagnosticOrNull("cached batch refresh") { decode(binder.readDiagnostics(true)) } else null
+            StopBatchResult(outcomes,after)
+        } ?: StopBatchResult(approved.mapValues { CachedStopBatch.Outcome.UNAVAILABLE },null)
+
     fun movePackage(packageName:String,target:String):Bundle?=call { it.movePackage(packageName,target) }
     fun rebootShield():Boolean?=call { it.rebootShield() }
 
@@ -104,7 +124,7 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
         val service=AtomicReference<IShieldDiagnosticsService?>()
         private var bound=false // main-thread only
         private val args=Shizuku.UserServiceArgs(ComponentName(appContext.packageName,ShieldDiagnosticsUserService::class.java.name))
-            .daemon(false).processNameSuffix("shield_diagnostics").tag("shield-diagnostics").version(5)
+            .daemon(false).processNameSuffix("shield_diagnostics").tag("shield-diagnostics").version(6)
 
         fun bind() { main.post {
             if(closed.get() || status()!=Status.AUTHORIZED) { ready.countDown(); return@post }
@@ -140,6 +160,16 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
 
     companion object {
         private const val REQUEST=1443
+        internal fun decodeCachedStopSnapshot(bundle:Bundle):CachedStopBatch.Snapshot? {
+            if(!bundle.getBoolean("ok")) return null
+            val groups=bundle.getStringArrayList("groups") ?: return null
+            val pids=bundle.getIntArray("pids") ?: return null
+            val cached=bundle.getStringArrayList("cached") ?: return null
+            if(groups.isEmpty() || groups.size>4096 || groups.size!=pids.size ||
+                pids.any { it<=0 } || pids.distinct().size!=pids.size || cached.any { it !in groups }) return null
+            val grouped=groups.zip(pids.asList()).groupBy({it.first},{it.second}).mapValues { it.value.toSet() }
+            return CachedStopBatch.Snapshot(grouped,cached.toSet())
+        }
         internal fun decodeInventory(bundle:Bundle):List<DeviceInventory.Package>? {
             if(!bundle.getBoolean("ok")) return null
             val names=bundle.getStringArrayList("names") ?: return null

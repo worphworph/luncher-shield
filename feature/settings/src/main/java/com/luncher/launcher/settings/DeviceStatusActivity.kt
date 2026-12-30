@@ -1478,8 +1478,7 @@ class DeviceStatusActivity : Activity() {
 
     /** Resolve only real, visible, ordinary app packages. The active keyboard is also
      * offered when PSS is unavailable, explicitly without a measured size. */
-    private fun readProcessReport():ProcessReport {
-        val details=readAdvanced(includeCpu=true)
+    private fun readProcessReport(details:AdvancedDiagnostics.Result=readAdvanced(includeCpu=true)):ProcessReport {
         val keyboard=runCatching { Settings.Secure.getString(contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
             ?.let(ComponentName::unflattenFromString)?.packageName }.getOrNull()
         val vpn=runCatching { graph.vpnShortcut.read()?.packageName }.getOrNull()
@@ -1869,12 +1868,16 @@ class DeviceStatusActivity : Activity() {
 
     private fun confirmPlaybackStop(all:Boolean=false) {
         if(busy || shizuku?.status()!=DeviceShizukuClient.Status.AUTHORIZED) return
-        val selected=processReport?.apps.orEmpty().filter { it.cachedCandidate && (all || it.packageName in playbackSelected) }
+        val report=processReport ?: return
+        val selected=report.apps.filter { it.cachedCandidate && (all || it.packageName in playbackSelected) }
         if(selected.isEmpty()) return
+        val approved=selected.associate { app -> app.packageName to (report.groups.firstOrNull { it.key==app.packageName }
+            ?.samples.orEmpty().map { it.pid }.toSet()) }
+        val labels=selected.associate { it.packageName to it.label }
         LuncherAlertDialogBuilder(this).setTitle(if(all) "Free RAM · stop "+selected.size+" cached apps?" else "Stop "+selected.size+" selected apps?")
             .setMessage(selected.joinToString("\n") { it.label }+"\nOnly apps still cached on a fresh check will be stopped. Android may restart them.")
             .setNegativeButton(android.R.string.cancel,null)
-            .setPositiveButton(if(all) "Free RAM" else "Stop selected") { _,_ -> stopPlayback(selected.map { it.packageName }.toSet()) }.show()
+            .setPositiveButton(if(all) "Free RAM" else "Stop selected") { _,_ -> stopPlayback(approved,labels) }.show()
     }
 
     private fun availableRam():Long?=diagnosticOrNull("available RAM") {
@@ -1882,7 +1885,16 @@ class DeviceStatusActivity : Activity() {
         ActivityManager.MemoryInfo().also(manager::getMemoryInfo).availMem.takeIf { it>=0 }
     }
 
-    private fun stopPlayback(selected:Set<String>) {
+    /** Re-read the app-specific guards at each dispatch. The shell service must also
+     * independently confirm the exact cached PIDs immediately before stopping. */
+    private fun cachedBatchEligible(name:String):Boolean=runCatching {
+        val keyboard=Settings.Secure.getString(contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.let(ComponentName::unflattenFromString)?.packageName
+        val vpn=graph.vpnShortcut.read()?.packageName
+        ProcessManagement.playbackState(true,ordinaryApp(name)!=null,name,packageName,keyboard,vpn,isDefaultHome(name)).eligible
+    }.getOrDefault(false)
+
+    private fun stopPlayback(approved:Map<String,Set<Int>>,labels:Map<String,String>) {
         val service=pool ?: return
         val client=shizuku ?: return
         if(busy || client.status()!=DeviceShizukuClient.Status.AUTHORIZED) return
@@ -1892,16 +1904,11 @@ class DeviceStatusActivity : Activity() {
         busy=true
         render()
         task=service.submit(Runnable {
-            val fresh=diagnosticOrNull("prepare playback validation") { readProcessReport() }
-            val approved=ProcessManagement.eligibleSelection(selected,fresh?.apps.orEmpty().filter { it.cachedCandidate }.map { it.packageName }.toSet())
-            val eligible=fresh?.apps.orEmpty().filter { it.packageName in approved }
             val beforeRam=availableRam()
-            var stopped=0
-            for(app in eligible) {
-                if(Thread.currentThread().isInterrupted) return@Runnable
-                if(client.forceStop(app.packageName)==true) stopped++
+            val batch=client.stopCachedBatch(approved,::cachedBatchEligible)
+            val after=batch.after?.takeIf { it.processes!=null }?.let { details ->
+                diagnosticOrNull("prepare playback refresh") { readProcessReport(details) }
             }
-            val after=diagnosticOrNull("prepare playback refresh") { readProcessReport() }
             val afterRam=availableRam()
             if(Thread.currentThread().isInterrupted) return@Runnable
             runOnUiThread {
@@ -1912,7 +1919,15 @@ class DeviceStatusActivity : Activity() {
                 if(after!=null) { processReport=after; advancedResult=after.details }
                 render()
                 val ram=if(beforeRam!=null && afterRam!=null) " Available RAM: "+bytes(beforeRam)+" → "+bytes(afterRam)+"." else ""
-                Toast.makeText(this,"Stopped "+stopped+" of "+selected.size+" approved; others skipped or unavailable."+ram,Toast.LENGTH_LONG).show()
+                val stopped=batch.outcomes.count { it.value==CachedStopBatch.Outcome.STOPPED }
+                val summary="Stopped "+stopped+" of "+approved.size+" approved."+ram+
+                    (if(after==null) " Refresh to update the list." else "")
+                val issues=batch.outcomes.filterValues { it!=CachedStopBatch.Outcome.STOPPED }
+                if(issues.isEmpty()) Toast.makeText(this,summary,Toast.LENGTH_LONG).show()
+                else LuncherAlertDialogBuilder(this).setTitle("Free RAM result")
+                    .setMessage(summary+"\n\n"+issues.entries.joinToString("\n") { (name,outcome) ->
+                        (labels[name] ?: name)+": "+outcome.description
+                    }).setPositiveButton(android.R.string.ok,null).show()
             }
         })
     }

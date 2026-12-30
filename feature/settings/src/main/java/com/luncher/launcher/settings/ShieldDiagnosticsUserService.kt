@@ -91,6 +91,51 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
         return runFixed(listOf("/system/bin/am","force-stop","--user","current",name))!=null
     }
 
+    /** Narrow methods for a single user-approved cached-app batch. Never expose arbitrary commands. */
+    override fun readCachedStopSnapshot():Bundle {
+        if(!isOwner()) return Bundle()
+        val snapshot=AdvancedDiagnostics.readCachedStopSnapshotViaShell() ?: return Bundle()
+        val rows=snapshot.pids.flatMap { (name,pids) -> pids.map { name to it } }
+        return Bundle().apply {
+            putBoolean("ok",true)
+            putStringArrayList("groups",ArrayList(rows.map { it.first }))
+            putIntArray("pids",rows.map { it.second }.toIntArray())
+            putStringArrayList("cached",ArrayList(snapshot.cached))
+        }
+    }
+
+    override fun stopCachedPackage(packageName:String?,expectedPids:IntArray?):String {
+        fun outcome(value:CachedStopBatch.Outcome)=value.name
+        val name=packageName ?: return outcome(CachedStopBatch.Outcome.NO_LONGER_ELIGIBLE)
+        val pids=expectedPids?.takeIf { it.isNotEmpty() && it.size<=4096 && it.all { pid -> pid>0 } }
+            ?.toSet() ?: return outcome(CachedStopBatch.Outcome.UNAVAILABLE)
+        if(!isOwner() || !ProcessManagement.validPackage(name,ownerPackage) ||
+            name=="com.luncher.launcher" || name=="com.luncher.launcher.shield" ||
+            !ProcessManagement.playbackState(true,true,name,ownerPackage,null,null).eligible)
+            return outcome(CachedStopBatch.Outcome.NO_LONGER_ELIGIBLE)
+        val installed=runFixed(listOf("/system/bin/pm","list","packages","-3","-e","--user","current"))
+            ?: return outcome(CachedStopBatch.Outcome.UNAVAILABLE)
+        if(installed.lineSequence().none { it.trim()=="package:"+name })
+            return outcome(CachedStopBatch.Outcome.NO_LONGER_ELIGIBLE)
+        val input=runFixed(listOf("/system/bin/settings","get","secure","default_input_method"))
+            ?.trim()?.substringBefore('/') ?: return outcome(CachedStopBatch.Outcome.UNAVAILABLE)
+        val home=runFixed(listOf("/system/bin/cmd","package","resolve-activity","--brief","-a","android.intent.action.MAIN","-c","android.intent.category.HOME"))
+            ?.lineSequence()?.lastOrNull { '/' in it }?.substringBefore('/')
+            ?: return outcome(CachedStopBatch.Outcome.UNAVAILABLE)
+        if(!ProcessManagement.playbackState(true,true,name,ownerPackage,input,null,name==home).eligible)
+            return outcome(CachedStopBatch.Outcome.NO_LONGER_ELIGIBLE)
+        // The client also checks its current configured VPN and app eligibility. This
+        // independently checks fresh cached process state after the shell-level guards.
+        return outcome(CachedStopBatch.stopOne(name,pids,AdvancedDiagnostics::readCachedStopSnapshotViaShell) {
+            val result=runFixedResult(listOf("/system/bin/am","force-stop","--user","current",name))
+            when(result?.exitCode) {
+                0 -> CachedStopBatch.Command.COMPLETED
+                null -> CachedStopBatch.Command.UNAVAILABLE
+                else -> CachedStopBatch.Command.FAILED
+            }
+        })
+    }
+
     /** Fixed Android PackageManager move action. Android owns the migration, not our process. */
     override fun movePackage(packageName:String?,target:String?):Bundle {
         fun result(status:String,location:String?=null)=Bundle().apply { putString("status",status); location?.let { putString("location",it) } }
@@ -144,9 +189,13 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
         finally { runCatching { process.destroy() }; task.cancel(true) }
     }
 
-    private fun runFixed(argv:List<String>,timeoutSeconds:Long=6,acceptFailure:Boolean=false):String? {
+    private data class FixedResult(val output:String,val exitCode:Int)
+    private fun runFixed(argv:List<String>,timeoutSeconds:Long=6,acceptFailure:Boolean=false):String? =
+        runFixedResult(argv,timeoutSeconds)?.takeIf { it.exitCode==0 || acceptFailure }?.output
+
+    private fun runFixedResult(argv:List<String>,timeoutSeconds:Long=6):FixedResult? {
         val process=diagnosticOrNull("Shizuku fixed action") { ProcessBuilder(argv).redirectErrorStream(true).start() } ?: return null
-        val task=FutureTask<String?> {
+        val task=FutureTask<FixedResult?> {
             process.inputStream.bufferedReader().use { reader ->
                 val buffer=CharArray(2048)
                 val output=StringBuilder()
@@ -156,7 +205,7 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
                     if(output.length+count>256*1024) return@FutureTask null
                     output.append(buffer,0,count)
                 }
-                if(process.waitFor()==0 || acceptFailure) output.toString() else null
+                FixedResult(output.toString(),process.waitFor())
             }
         }
         Thread(task,"shield-selected-action").apply { isDaemon=true; start() }

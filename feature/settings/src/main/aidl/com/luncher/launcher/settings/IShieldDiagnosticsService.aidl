@@ -8,5 +8,7 @@ interface IShieldDiagnosticsService {
     Bundle movePackage(String packageName, String target) = 4;
     boolean rebootShield() = 5;
     Bundle readPssOnly() = 6;
+    Bundle readCachedStopSnapshot() = 7;
+    String stopCachedPackage(String packageName, in int[] expectedPids) = 8;
     void destroy() = 16777114;
 }

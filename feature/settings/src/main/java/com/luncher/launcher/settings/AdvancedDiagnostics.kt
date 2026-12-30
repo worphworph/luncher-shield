@@ -177,6 +177,43 @@ internal object AdvancedDiagnostics {
         return if(complete) states.filterValues { it }.keys.toSet() else emptySet()
     }
 
+    /** Strict, bounded meminfo-only evidence for stopping cached apps. Unlike the UI's
+     * best-effort PSS parser, an incomplete list must never prove a process absent. */
+    fun readCachedStopSnapshotViaShell():CachedStopBatch.Snapshot? =
+        if(android.os.Process.myUid()==2000) dump(Service.MEMORY)?.let(::parseCachedStopSnapshot) else null
+
+    fun parseCachedStopSnapshot(output:String):CachedStopBatch.Snapshot? {
+        val pattern=diagnosticOrNull("cached stop PID pattern") { Regex("""^\s*([0-9,]+)K:\s+(.+?)\s+\(pid\s+(\d+)\b.*$""") } ?: return null
+        val namePattern=packageProcess ?: return null
+        val statesPattern=stateLine ?: return null
+        val groups=linkedMapOf<String,MutableSet<Int>>()
+        val states=linkedMapOf<String,Boolean>()
+        val seen=mutableSetOf<Int>()
+        var reading=false
+        var complete=false
+        for(line in output.lineSequence()) {
+            val trimmed=line.trim()
+            if(!reading) {
+                if(trimmed=="Total PSS by process:") reading=true
+                continue
+            }
+            if(trimmed=="Total PSS by OOM adjustment:") { complete=true; break }
+            if(trimmed.isEmpty()) continue
+            val parsed=pattern.matchEntire(line) ?: return null
+            val pid=parsed.groupValues[3].toIntOrNull()?.takeIf { it>0 } ?: return null
+            if(!seen.add(pid) || seen.size>4096) return null
+            val name=parsed.groupValues[2]
+            val group=if(namePattern.matches(name)) name.substringBefore(':') else name
+            val state=statesPattern.find(line)
+            val cached=(state?.groupValues?.get(1)?.toIntOrNull() ?: -1) in 16..19 &&
+                (state?.groupValues?.get(2)?.toIntOrNull() ?: -1) in 900..999
+            groups.getOrPut(group) { linkedSetOf() }.add(pid)
+            states[group]=(states[group] ?: true) && cached
+        }
+        if(!complete || seen.isEmpty()) return null
+        return CachedStopBatch.Snapshot(groups.mapValues { it.value.toSet() },states.filterValues { it }.keys.toSet())
+    }
+
     /** Prefer live HAL values, fall back to cached values only if live section is absent. */
     fun parseTemperatures(output: String): Temperatures? {
         val marker = "Current temperatures from HAL:"
