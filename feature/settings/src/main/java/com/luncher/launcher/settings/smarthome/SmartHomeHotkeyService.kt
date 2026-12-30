@@ -276,6 +276,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         private var active:WeakReference<SmartHomeHotkeyService>?=null
         internal fun startKeyCapture(callback:(Int?)->Unit):Boolean {
             val service=active?.get() ?: return false
+            if(service.serviceInfo==null) return false
             service.beginKeyCapture(callback)
             return true
         }
