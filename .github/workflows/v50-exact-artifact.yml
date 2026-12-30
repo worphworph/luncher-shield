@@ -1,0 +1,32 @@
+name: Exact tested 1.0.50 APK
+on:
+  push:
+    branches: [artifact-v50-exact]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: 2eb20817ebbe6603062270c82673d7ff2d5f5092
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Assemble exact previously tested source
+        run: |
+          test "$(git rev-parse HEAD)" = 2eb20817ebbe6603062270c82673d7ff2d5f5092
+          ./gradlew :app:assembleDebug
+      - uses: actions/upload-artifact@v7
+        with:
+          name: luncher-shield-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
