@@ -35,7 +35,6 @@ class SmartHomeSettingsActivity:Activity() {
     private var working=false
     private var capture=false
     private var wakeTvDialog:AlertDialog?=null
-    private var keyDown=0
     private var editing=false
     private var draftIndex:Int?=null
     private var draftName=""
@@ -94,8 +93,19 @@ class SmartHomeSettingsActivity:Activity() {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
         button("Remote key: "+if(cfg.key==0) "Not assigned" else SafeRemoteKeys.title(cfg.key)) {
-            capture=true;keyDown=0;SmartHomeHotkeyService.configuring=true
-            status.text="Press the desired remote key (Netflix on Shield, Menu, colour, function or spare button). Back cancels."
+            capture=SmartHomeHotkeyService.startKeyCapture { key ->
+                stopCapture()
+                if(key==null) status.text="Key assignment cancelled."
+                else {
+                    val wake=store.read().wakeTv
+                    if(wake.key==key && wake.gesture!=WakeTvGesture.LONG)
+                        toast("The Control Center key can only share Wake TV as Long press.")
+                    else save { it.copy(key=key) }
+                    showMain()
+                }
+            }
+            status.text=if(capture) "Press the desired remote key (Netflix on Shield, Menu, colour, function or spare button). Back cancels."
+                else "Enable Smart Home Accessibility permission before assigning a remote key."
         }
         if(cfg.key!=0) button("Clear remote key") { save { it.copy(key=0) };showMain() }
         button("Wake TV") { configureWakeTv() }
@@ -120,27 +130,11 @@ class SmartHomeSettingsActivity:Activity() {
         }
         label("Local IP Control must be enabled on the soundbar. No cloud account or credentials are used.")
     }
-    private fun stopCapture() { capture=false;keyDown=0;SmartHomeHotkeyService.configuring=false }
+    private fun stopCapture() { capture=false;SmartHomeHotkeyService.stopKeyCapture() }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
-        if(capture) {
-            if(event.keyCode==KeyEvent.KEYCODE_BACK) {
-                if(event.action==KeyEvent.ACTION_UP) { stopCapture();status.text="Key assignment cancelled." }
-                return true
-            }
-            if(SafeRemoteKeys.allowed(event.keyCode)) {
-                if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) keyDown=event.keyCode
-                if(event.action==KeyEvent.ACTION_UP && keyDown==event.keyCode) {
-                    val key=event.keyCode;stopCapture()
-                    if(!event.isCanceled) {
-                        val wake=store.read().wakeTv
-                        if(wake.key==key && wake.gesture!=WakeTvGesture.LONG)
-                            toast("The Control Center key can only share Wake TV as Long press.")
-                        else save { it.copy(key=key) }
-                    }
-                    showMain()
-                }
-                return true
-            }
+        if(capture && event.keyCode==KeyEvent.KEYCODE_BACK) {
+            if(event.action==KeyEvent.ACTION_UP) { stopCapture();status.text="Key assignment cancelled." }
+            return true
         }
         return super.dispatchKeyEvent(event)
     }
@@ -148,7 +142,6 @@ class SmartHomeSettingsActivity:Activity() {
     private fun configureWakeTv() {
         var draft=store.read().wakeTv
         var assigning=false
-        var down=0
         val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(8)) }
         fun row(text:String,action:()->Unit)=Button(this).apply {
             this.text=text;isAllCaps=false;isFocusable=true;setOnClickListener { action() };box.addView(this)
@@ -169,11 +162,20 @@ class SmartHomeSettingsActivity:Activity() {
             holdLabel.visibility=visible;hold.visibility=visible
         }
         fun endAssignment() {
-            assigning=false;down=0;SmartHomeHotkeyService.configuring=false
+            assigning=false;SmartHomeHotkeyService.stopKeyCapture()
         }
         assign=row("Assign key") {
-            assigning=true;down=0;SmartHomeHotkeyService.configuring=true
-            notice.text="Press the desired remote key. Back cancels assignment."
+            assigning=SmartHomeHotkeyService.startKeyCapture { key ->
+                endAssignment()
+                if(key==null) notice.text="Key assignment cancelled."
+                else {
+                    val candidate=draft.copy(key=key)
+                    if(!candidate.validFor(store.read().key)) notice.text="A shared Control Center key requires Long press."
+                    else { draft=candidate;notice.text="";render() }
+                }
+            }
+            notice.text=if(assigning) "Press the desired remote key. Back cancels assignment."
+                else "Enable Smart Home Accessibility permission before assigning a remote key."
         }
         gesture=row("Gesture") {
             val values=WakeTvGesture.entries
@@ -204,15 +206,6 @@ class SmartHomeSettingsActivity:Activity() {
             else {
                 if(key==KeyEvent.KEYCODE_BACK && event.action==KeyEvent.ACTION_UP) {
                     endAssignment();notice.text="Key assignment cancelled."
-                } else if(SafeRemoteKeys.allowed(key)) {
-                    if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) down=key
-                    if(event.action==KeyEvent.ACTION_UP && down==key) {
-                        endAssignment()
-                        val candidate=draft.copy(key=key)
-                        if(event.isCanceled) notice.text="Key assignment cancelled."
-                        else if(!candidate.validFor(store.read().key)) notice.text="A shared Control Center key requires Long press."
-                        else { draft=candidate;notice.text="";render() }
-                    }
                 }
                 true
             }
