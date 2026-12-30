@@ -47,10 +47,6 @@ jobs:
           cache-provider: basic                    # see jvm-tests.yml
           cache-read-only: true                    # the JVM tests workflow keeps the cache
 
-      - name: Verify targeted playback, account header and launcher access logic
-        run: |
-          ./gradlew :feature:settings:testDebugUnitTest --tests '*PlaybackSessionPreflightTest' --tests '*PendingPanelOpenTest' --tests '*RealDebridHeaderTextTest' --tests '*LauncherAccessTest'
-
       # Built before the emulator boots, so compiling doesn't compete with the emulator's own
       # post-boot work for the runner's 2 cores; connectedDebugAndroidTest then only installs
       # and runs them.
