@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- This isolated emulator test must survive the death of the main app PID. -->
+    <instrumentation android:name="androidx.test.runner.AndroidJUnitRunner"
+        android:targetPackage="com.luncher.launcher.shield"
+        android:targetProcesses="com.luncher.launcher.shield:control_center" />
+
     <!-- Another app's pictures, as a gallery shares them: the test package's own provider, in its
          own process, serving the sample files in assets/pictures/ (SamplePictures). Exported, as
          the app under test reads it without a grant (the tests send the share from its process). -->
