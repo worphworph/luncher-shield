@@ -41,6 +41,7 @@ class SmartHomeSettingsActivity:Activity() {
     private var draftIcon=ProfileIcon.STAR
     private var draftMaterialIcon=""
     private var draftIconColor:Int?=null
+    private var draftIconOpacity:Int=100
     private var configuringCenter=false
     private var draftFirstActionSelected=false
     private val draftActions=mutableListOf<HomeAction>()
@@ -86,7 +87,7 @@ class SmartHomeSettingsActivity:Activity() {
         button("Control Center appearance") { centerAppearance() }
         button("Control Center quick actions") { quickActions() }
         label("Custom shortcuts and profiles")
-        for((index,p) in cfg.profiles.withIndex()) showIcon(button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) },p.icon,p.materialIcon,p.iconColor)
+        for((index,p) in cfg.profiles.withIndex()) showIcon(button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) },p.icon,p.materialIcon,p.iconColor,p.iconOpacity)
         button("New shortcut / profile") { editProfile(null,HomeProfile("",emptyList())) }
         label("Optional local control. No background polling. The global hotkey needs Android Accessibility permission; it observes only the assigned non-text remote key and does not read screen content. Other hotkey accessibility services may take precedence.")
         button("Accessibility permission: "+if(accessibilityEnabled()) "Granted" else "Not granted") {
@@ -302,7 +303,7 @@ class SmartHomeSettingsActivity:Activity() {
     }
     private fun toast(text:String)=Toast.makeText(this,text,Toast.LENGTH_LONG).show()
     private fun editProfile(index:Int?,profile:HomeProfile) {
-        draftIndex=index;draftName=profile.name;draftIcon=profile.icon;draftMaterialIcon=profile.materialIcon;draftIconColor=profile.iconColor;draftFirstActionSelected=profile.actions.isNotEmpty();draftActions.clear();draftActions.addAll(profile.actions);editing=true;profileScreen()
+        draftIndex=index;draftName=profile.name;draftIcon=profile.icon;draftMaterialIcon=profile.materialIcon;draftIconColor=profile.iconColor;draftIconOpacity=profile.iconOpacity;draftFirstActionSelected=profile.actions.isNotEmpty();draftActions.clear();draftActions.addAll(profile.actions);editing=true;profileScreen()
     }
     private fun profileScreen(focusIcon:Boolean=false) {
         screen("Custom shortcut / profile")
@@ -312,8 +313,8 @@ class SmartHomeSettingsActivity:Activity() {
                 .setNegativeButton("Cancel",null).show()
         }
         val iconButton=button("Icon: "+draftMaterialIcon.ifBlank { draftIcon.title }.replace('_',' ')) { chooseProfileIcon() }
-        showIcon(iconButton,draftIcon,draftMaterialIcon,draftIconColor)
-        button("Icon color") { chooseColor("Icon color",draftIconColor ?: profileColor(draftIcon),true) { color -> draftIconColor=color;profileScreen(true) } }
+        showIcon(iconButton,draftIcon,draftMaterialIcon,draftIconColor,draftIconOpacity)
+        button("Icon color") { chooseCenterColor("Icon color",draftIconColor,draftIconOpacity,true,profileColor(draftIcon)) { color,alpha -> draftIconColor=color;draftIconOpacity=alpha;profileScreen(true) } }
         if(focusIcon) iconButton.post { iconButton.requestFocus() }
         for((i,a) in draftActions.withIndex()) button("${i+1}. ${a.pretty()}") {
             choices("Action",listOf("Remove","Move up","Move down")) { choice ->
@@ -330,7 +331,7 @@ class SmartHomeSettingsActivity:Activity() {
         label("Screen Off is always executed last and skipped if an earlier command fails. A single-action profile is a shortcut.")
         button("Save profile") {
             if(draftName.isBlank() || draftActions.isEmpty()) { toast("Enter a name and at least one action.");return@button }
-            val p=HomeProfile(draftName,draftActions.toList(),draftIcon,draftMaterialIcon,draftIconColor)
+            val p=HomeProfile(draftName,draftActions.toList(),draftIcon,draftMaterialIcon,draftIconColor,draftIconOpacity)
             save { c -> val all=c.profiles.toMutableList();val i=draftIndex;if(i!=null && i in all.indices) all[i]=p else if(all.size<100) all.add(p);c.copy(profiles=all) }
             showMain()
         }
@@ -341,10 +342,11 @@ class SmartHomeSettingsActivity:Activity() {
         }
         button("Cancel") { showMain() }
     }
-    private fun showIcon(view:TextView,icon:ProfileIcon,material:String="",color:Int?=null) {
+    private fun showIcon(view:TextView,icon:ProfileIcon,material:String="",color:Int?=null,opacity:Int=100) {
         val custom=MaterialIconCatalog.drawable(this,material,color ?: profileColor(icon))
         val graphic=(custom ?: getDrawable(icon.drawable)?.mutate())?.apply {
             setBounds(0,0,dp(24),dp(24))
+            alpha=opacity.coerceIn(0,100)*255/100
             if(custom==null) { setTint(color ?: profileColor(icon)) }
         }
         view.setCompoundDrawablesRelative(graphic,null,null,null);view.compoundDrawablePadding=dp(12)
@@ -370,7 +372,7 @@ class SmartHomeSettingsActivity:Activity() {
             override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
                 val row=super.getView(position,convertView,parent) as TextView
                 val item=getItem(position)!!
-                row.text=item.title;showIcon(row,item.icon,item.material,draftIconColor)
+                row.text=item.title;showIcon(row,item.icon,item.material,draftIconColor,draftIconOpacity)
                 return row
             }
         }
@@ -424,62 +426,32 @@ class SmartHomeSettingsActivity:Activity() {
         }
         dialog.show()
     }
-    private fun chooseColor(title:String,current:Int,allowDefault:Boolean=false,chosen:(Int?)->Unit) {
-        val colors=listOf("Graphite" to 0xff18212b.toInt(),"Slate" to 0xff242b36.toInt(),"Ice" to 0xffb1e6e4.toInt(),
-            "Silver" to 0xffd3dce5.toInt(),"Amber" to 0xffffd47b.toInt(),"Lilac" to 0xffc8bdec.toInt(),
-            "Blue" to 0xffa9b9f0.toInt(),"Mint" to 0xffa9d7ce.toInt(),"Coral" to 0xffd1aba8.toInt(),"White" to 0xffffffff.toInt())
-        val names=colors.map { it.first }+listOf("Custom hex")+(if(allowDefault) listOf("Default") else emptyList())
-        val adapter=object:ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,names) {
-            override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
-                val row=super.getView(position,convertView,parent) as TextView
-                row.text=names[position]
-                val swatch=colors.getOrNull(position)?.second?.let { c ->
-                    GradientDrawable().apply { setColor(c);cornerRadius=dp(6).toFloat();setBounds(0,0,dp(24),dp(24)) }
-                }
-                row.setCompoundDrawablesRelative(swatch,null,null,null);row.compoundDrawablePadding=dp(12)
-                return row
-            }
-        }
-        AlertDialog.Builder(this).setTitle(title).setAdapter(adapter) { _,i ->
-            if(i<colors.size) chosen(colors[i].second)
-            else if(i==colors.size) {
-                val input=EditText(this).apply { setSingleLine(true);setText(String.format("#%06X",current and 0xffffff)) }
-                val dlg=AlertDialog.Builder(this).setTitle("Enter #RRGGBB").setView(input).setPositiveButton("OK",null).setNegativeButton("Cancel",null).create()
-                dlg.setOnShowListener { dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-                    val value=input.text.toString().trim()
-                    if(!value.matches(Regex("#[0-9a-fA-F]{6}"))) input.error="Use #RRGGBB"
-                    else { dlg.dismiss();chosen(Color.parseColor(value)) }
-                } };dlg.show()
-            } else if(allowDefault) chosen(null)
-        }.setNegativeButton("Cancel",null).show()
-    }
     /** Control Center only: local color/opacity draft, cancel never writes settings. */
-    private fun chooseCenterColor(title:String,current:Int?,opacity:Int?,chosen:(Int?,Int?)->Unit) {
-        val fallback=0xffd3dce5.toInt()
+    private fun chooseCenterColor(title:String,current:Int?,opacity:Int,allowDefault:Boolean=false,fallback:Int=0xffd3dce5.toInt(),chosen:(Int?,Int)->Unit) {
         var baseColor=current
-        val hsv=FloatArray(3).also { Color.colorToHSV(current ?: fallback,it) }
+        val initialColor=current ?: fallback
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(10),dp(18),dp(10)) }
         val swatch=View(this)
         val rgb=TextView(this).apply { gravity=android.view.Gravity.CENTER }
         val sliders=mutableListOf<SeekBar>()
         val labels=mutableListOf<TextView>()
-        val names=if(opacity!=null) listOf("Hue","Saturation","Brightness","Opacity") else listOf("Hue","Saturation","Brightness")
-        val initial=intArrayOf(hsv[0].toInt(),(hsv[1]*100+.5f).toInt(),(hsv[2]*100+.5f).toInt(),opacity ?: 100)
+        val names=listOf("Red","Green","Blue","Opacity")
+        val initial=intArrayOf(Color.red(initialColor),Color.green(initialColor),Color.blue(initialColor),opacity)
         var colorChanged=false
-        fun selectedColor():Int?=if(!colorChanged) baseColor else Color.HSVToColor(floatArrayOf(sliders[0].progress.toFloat(),sliders[1].progress/100f,sliders[2].progress/100f))
+        fun selectedColor():Int?=if(!colorChanged) baseColor else Color.rgb(sliders[0].progress,sliders[1].progress,sliders[2].progress)
         fun update() {
             val selected=selectedColor();val color=selected ?: fallback
-            val alpha=if(opacity==null) 255 else sliders[3].progress*255/100
+            val alpha=sliders[3].progress*255/100
             swatch.background=GradientDrawable().apply { setColor(Color.argb(alpha,Color.red(color),Color.green(color),Color.blue(color)));cornerRadius=dp(6).toFloat();setStroke(dp(1),0xff8b929a.toInt()) }
             rgb.text=if(selected==null) "Default" else String.format("#%06X",color and 0xffffff)
-            for(i in names.indices) labels[i].text=names[i]+" · "+sliders[i].progress+(if(i==0) "°" else "%")
+            for(i in names.indices) labels[i].text=names[i]+" · "+sliders[i].progress+(if(i==3) "%" else "")
         }
         panel.addView(swatch,LinearLayout.LayoutParams(-1,dp(48)));panel.addView(rgb)
         for(i in names.indices) {
             val label=TextView(this)
             val bar=SeekBar(this).apply {
-                id=View.generateViewId();max=if(i==0) 359 else 100;progress=initial[i].coerceIn(0,max)
-                keyProgressIncrement=if(i==0) 5 else if(i==3) 5 else 1
+                id=View.generateViewId();max=if(i<3) 255 else 100;progress=initial[i].coerceIn(0,max)
+                keyProgressIncrement=if(i==3) 5 else 1
                 isFocusable=true;isFocusableInTouchMode=true;contentDescription=names[i]
             }
             labels.add(label);sliders.add(bar);panel.addView(label);panel.addView(bar)
@@ -491,7 +463,7 @@ class SmartHomeSettingsActivity:Activity() {
             override fun onStopTrackingTouch(b:SeekBar)=Unit
         })
         val dialog=AlertDialog.Builder(this).setTitle(title).setView(panel)
-            .setPositiveButton("OK") { _,_->chosen(selectedColor(),if(opacity!=null) sliders[3].progress else null) }
+            .setPositiveButton("OK") { _,_->chosen(selectedColor(),sliders[3].progress) }
             .setNegativeButton("Cancel",null).setNeutralButton("Presets",null).create()
         dialog.setOnShowListener {
             val ok=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -501,7 +473,7 @@ class SmartHomeSettingsActivity:Activity() {
                 val colors=listOf<Pair<String,Int?>>("Graphite" to 0xff18212b.toInt(),"Slate" to 0xff242b36.toInt(),"Ice" to 0xffb1e6e4.toInt(),
                     "Silver" to 0xffd3dce5.toInt(),"Amber" to 0xffffd47b.toInt(),"Lilac" to 0xffc8bdec.toInt(),
                     "Blue" to 0xffa9b9f0.toInt(),"Mint" to 0xffa9d7ce.toInt(),"Coral" to 0xffd1aba8.toInt(),"White" to 0xffffffff.toInt())+
-                    (if(opacity==null) listOf("Default" to null) else emptyList())
+                    (if(allowDefault) listOf("Default" to null) else emptyList())
                 val adapter=object:ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,colors.map { it.first }) {
                     override fun getView(position:Int,convertView:View?,parent:ViewGroup):View {
                         val row=super.getView(position,convertView,parent) as TextView
@@ -512,8 +484,8 @@ class SmartHomeSettingsActivity:Activity() {
                 }
                 val picker=AlertDialog.Builder(this).setTitle("Color presets").setAdapter(adapter) { _,i ->
                     baseColor=colors[i].second;colorChanged=false
-                    val v=FloatArray(3).also { Color.colorToHSV(baseColor ?: fallback,it) }
-                    sliders[0].progress=v[0].toInt().coerceIn(0,359);sliders[1].progress=(v[1]*100+.5f).toInt();sliders[2].progress=(v[2]*100+.5f).toInt()
+                    val v=baseColor ?: fallback
+                    sliders[0].progress=Color.red(v);sliders[1].progress=Color.green(v);sliders[2].progress=Color.blue(v)
                     update();presets.requestFocus()
                 }.setNegativeButton("Back",null).create()
                 picker.setOnShowListener {picker.listView.isFocusable=true;picker.listView.setSelection(colors.indexOfFirst {it.second==selectedColor()}.coerceAtLeast(0));picker.listView.requestFocus()}
@@ -548,11 +520,12 @@ class SmartHomeSettingsActivity:Activity() {
         button("Shortcut vertical padding · ${a.shortcutVerticalPadding} dp") { number("Shortcut vertical padding (dp)",0,50,a.shortcutVerticalPadding,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutVerticalPadding=v)) };centerAppearance() } }
         button("Shortcut icon / label spacing · ${a.shortcutIconLabelGap} dp") { number("Shortcut icon / label spacing (dp)",0,50,a.shortcutIconLabelGap,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconLabelGap=v)) };centerAppearance() } }
         button("List text and icon size · ${a.listTextPercent}%") { number("List text and icon size (%)",25,200,a.listTextPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(listTextPercent=v)) };centerAppearance() } }
-        button("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity ?: a.opacity)) };centerAppearance() } }
-        button("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity ?: a.surfaceOpacity)) };centerAppearance() } }
-        button("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity ?: a.focusOpacity)) };centerAppearance() } }
-        button("Move focus color") { chooseCenterColor("Move focus color",a.moveFocusColor,null) { v,_ -> save { it.copy(appearance=it.appearance.copy(moveFocusColor=(v ?: 0xffffffff.toInt()) or 0xff000000.toInt())) };centerAppearance() } }
-        button("Text color") { chooseCenterColor("Text color",a.textColor,null) { v,_ -> save { it.copy(appearance=it.appearance.copy(textColor=v)) };centerAppearance() } }
+        button("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity)) };centerAppearance() } }
+        button("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity)) };centerAppearance() } }
+        button("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity)) };centerAppearance() } }
+        button("Frame focus color") { chooseCenterColor("Frame focus color",a.frameFocusColor,a.frameFocusOpacity) { v,opacity -> save { c -> val old=c.appearance;val color=v ?: old.frameFocusColor;c.copy(appearance=old.copy(frameFocusColor=color,frameFocusOpacity=opacity,moveFocusColor=if(color!=a.frameFocusColor) color else old.moveFocusColor)) };centerAppearance() } }
+        button("Moving item color") { chooseCenterColor("Moving item color",a.movingItemColor,a.movingItemOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(movingItemColor=v ?: a.movingItemColor,movingItemOpacity=opacity)) };centerAppearance() } }
+        button("Text color") { chooseCenterColor("Text color",a.textColor,a.textOpacity,true,com.luncher.domain.appearance.adaptiveForeground(a.surface)) { v,opacity -> save { it.copy(appearance=it.appearance.copy(textColor=v,textOpacity=opacity)) };centerAppearance() } }
         button("SDR brightness · ${a.sdrBrightness}%") { number("SDR brightness (%)",10,200,a.sdrBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(sdrBrightness=v)) };centerAppearance() } }
         button("HDR10 brightness · ${a.hdr10Brightness}%") { number("HDR10 brightness (%)",10,200,a.hdr10Brightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(hdr10Brightness=v)) };centerAppearance() } }
         button("Dolby Vision brightness · ${a.dolbyBrightness}%") { number("Dolby Vision brightness (%)",10,200,a.dolbyBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(dolbyBrightness=v)) };centerAppearance() } }
