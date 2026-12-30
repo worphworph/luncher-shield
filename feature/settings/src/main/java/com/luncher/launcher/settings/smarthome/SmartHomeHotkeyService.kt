@@ -12,6 +12,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
 
 /** Width 20 is the exact installed 1.0.38 geometry (387px on a 1920px display).
  * Custom width does not change the independent icon/text metrics. */
@@ -37,6 +38,9 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private lateinit var store:SmartHomeStore
     private var config=SmartHomeConfig()
     private var panel:SmartHomePanel?=null
+    private val opening=PendingPanelOpen()
+    private var openingWorker:ExecutorService?=null
+    private var openingTimeout:Runnable?=null
     private var keys=HotkeySequence()
     private var ownScreenOff=false
     private var waking=false
@@ -53,7 +57,9 @@ class SmartHomeHotkeyService:AccessibilityService() {
     }
     internal fun reload() {
         if(!::store.isInitialized) return
+        val previous=config
         config=store.read()
+        if(opening.pending && previous!=config) cancelPendingOpen()
         val info=serviceInfo ?: return
         info.eventTypes=0
         val enabled=config.enabled && SafeRemoteKeys.allowed(config.key)
@@ -73,7 +79,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         when(result) {
             HotkeySequence.Result.PASS -> return false
             HotkeySequence.Result.CONSUME -> return true
-            HotkeySequence.Result.TOGGLE -> { matchedToggles++;if(panel==null) openPanel() else closePanel(); return true }
+            HotkeySequence.Result.TOGGLE -> { matchedToggles++;if(panel==null && !opening.pending) openPanel() else closePanel(); return true }
             HotkeySequence.Result.WAKE -> { wakeScreen(); return true }
         }
     }
@@ -92,13 +98,46 @@ class SmartHomeHotkeyService:AccessibilityService() {
         }
     }
     private fun openPanel() {
+        if(panel!=null || opening.pending || !config.enabled) return
+        if(!config.appearance.needsPlaybackBrightnessDetection()) {
+            attachPanel(PanelPlaybackMode.UNKNOWN)
+            return
+        }
+        val request=opening.begin() ?: return
+        val worker=Executors.newSingleThreadExecutor()
+        openingWorker=worker
+        val timeout=Runnable {
+            if(opening.complete(request)) {
+                openingTimeout=null;openingWorker?.shutdownNow();openingWorker=null
+                if(config.enabled) attachPanel(PanelPlaybackMode.UNKNOWN)
+            }
+        }
+        openingTimeout=timeout;main.postDelayed(timeout,3000)
+        worker.execute {
+            val mode=runCatching {LocalPlaybackBrightness.detect(this)}.getOrDefault(PanelPlaybackMode.UNKNOWN)
+            main.post {
+                if(!opening.complete(request)) return@post
+                openingTimeout?.let(main::removeCallbacks);openingTimeout=null
+                openingWorker=null
+                if(config.enabled) attachPanel(mode)
+            }
+            worker.shutdown()
+        }
+    }
+    private fun cancelPendingOpen() {
+        opening.cancel()
+        openingTimeout?.let(main::removeCallbacks);openingTimeout=null
+        openingWorker?.shutdownNow()
+        openingWorker=null
+    }
+    private fun attachPanel(mode:PanelPlaybackMode) {
         if(panel!=null || !config.enabled) return
         val metrics=resources.displayMetrics
         val width=smartHomePanelWidthPx(metrics.widthPixels,metrics.density,config.appearance.widthPercent)
         val margin=(7*screenVisualScale(metrics.widthPixels,metrics.density)).toInt().coerceAtLeast(1)
         var view:SmartHomePanel?=null
         try {
-            val created=SmartHomePanel(this,store,::closePanel) { off ->
+            val created=SmartHomePanel(this,store,::closePanel,mode) { off ->
                 if(off) { ownScreenOff=true; closePanel() }
                 else ownScreenOff=false
             }
@@ -120,6 +159,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         }
     }
     private fun closePanel() {
+        cancelPendingOpen()
         val current=panel ?: return
         panel=null
         current.animate().cancel()
@@ -135,6 +175,23 @@ class SmartHomeHotkeyService:AccessibilityService() {
         internal var configuring=false
         internal fun configurationChanged() { active?.get()?.reload() }
     }
+}
+/** Main-thread-only opening generation: an obsolete asynchronous result must never reopen UI. */
+internal class PendingPanelOpen {
+    private var generation=0L
+    var pending=false
+        private set
+    fun begin():Long? {
+        if(pending) return null
+        pending=true
+        return ++generation
+    }
+    fun complete(request:Long):Boolean {
+        if(!pending || request!=generation) return false
+        pending=false
+        return true
+    }
+    fun cancel() {pending=false;generation++}
 }
 internal object SafeRemoteKeys {
     const val SHIELD_NETFLIX=199

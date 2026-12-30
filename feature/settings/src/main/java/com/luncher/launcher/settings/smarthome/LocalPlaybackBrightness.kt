@@ -10,6 +10,9 @@ import java.util.concurrent.TimeUnit
 
 internal enum class PanelPlaybackMode { UNKNOWN, SDR, HDR10, DOLBY_VISION }
 
+internal fun ControlCenterAppearance.needsPlaybackBrightnessDetection()=
+    sdrBrightness!=100 || hdr10Brightness!=100 || dolbyBrightness!=100
+
 internal fun ControlCenterAppearance.brightnessFor(mode:PanelPlaybackMode):Int=when(mode) {
     PanelPlaybackMode.SDR -> sdrBrightness
     PanelPlaybackMode.HDR10 -> hdr10Brightness
@@ -30,15 +33,23 @@ internal fun trustedPlaybackMode(evidence:HdrEvidence,displaySupportsHdr:Boolean
     else -> PanelPlaybackMode.UNKNOWN
 }
 internal fun corroboratedPlaybackMode(snapshot:HdrSnapshot,displaySupportsHdr:Boolean?,active:ActiveVideoSnapshot?,ownHome:Boolean):PanelPlaybackMode {
-    if(snapshot.contradictory) return PanelPlaybackMode.UNKNOWN
-    if(displaySupportsHdr==true && snapshot.evidence==HdrEvidence.DOLBY_DECODER_RECENT &&
-        active!=null && ActivePlaybackEvidence.corroboratesDolby(snapshot,active)) return PanelPlaybackMode.DOLBY_VISION
-    if(snapshot.evidence==HdrEvidence.HDR10_METADATA_RECENT && (snapshot.composerAgeMs ?: Long.MAX_VALUE)<=30_000 &&
-        displaySupportsHdr==true && (active==null || (active.clients.singleOrNull()?.count==1 && !active.videoWithoutCodec))) return PanelPlaybackMode.HDR10
-    val recentConflict=(snapshot.evidence==HdrEvidence.HDR10_METADATA_RECENT && (snapshot.composerAgeMs ?: 0)<=30_000) ||
-        (snapshot.evidence==HdrEvidence.DOLBY_DECODER_RECENT && (snapshot.dvAgeMs ?: 0)<=30_000)
-    if(active?.empty==true && ownHome && !recentConflict) return PanelPlaybackMode.SDR
-    if(snapshot.evidence==HdrEvidence.DOLBY_DECODER_RECENT || snapshot.evidence==HdrEvidence.HDR10_METADATA_RECENT) return PanelPlaybackMode.UNKNOWN
+    if(snapshot.invalidLog) return PanelPlaybackMode.UNKNOWN
+    if(displaySupportsHdr==true && active!=null) {
+        val dv=ActivePlaybackEvidence.corroboratesDolby(snapshot,active)
+        val hdr=ActivePlaybackEvidence.corroboratesHdr10(snapshot,active)
+        // If both signals belong to this same active client, neither identifies its output mode
+        // uniquely. A stale decoder or stale metadata can be ignored only after ID correlation.
+        if(dv && hdr) return PanelPlaybackMode.UNKNOWN
+        if(dv) return PanelPlaybackMode.DOLBY_VISION
+        if(hdr) return PanelPlaybackMode.HDR10
+    }
+    val hasHdrCandidate=snapshot.composerEvidence==HdrEvidence.HDR10_METADATA_RECENT ||
+        snapshot.evidence==HdrEvidence.HDR10_METADATA_RECENT
+    val hasDvCandidate=snapshot.dvStartMs!=null || snapshot.evidence==HdrEvidence.DOLBY_DECODER_RECENT
+    val recentConflict=(hasHdrCandidate && (snapshot.composerAgeMs ?: 0)<=30_000) ||
+        (hasDvCandidate && (snapshot.dvAgeMs ?: 0)<=30_000)
+    if(active?.empty==true && ownHome && !snapshot.contradictory && !recentConflict) return PanelPlaybackMode.SDR
+    if(snapshot.contradictory || hasHdrCandidate || hasDvCandidate) return PanelPlaybackMode.UNKNOWN
     return trustedPlaybackMode(snapshot.evidence,displaySupportsHdr)
 }
 
@@ -61,7 +72,7 @@ internal object LocalPlaybackBrightness {
             "hwcomposer:V","OMXMaster:I","MediaCodec:I","ACodec:I","ResourceManagerService:I","*:S")) { lines ->
             HdrLogEvidence.inspect(lines,now,6L*60*60*1000)
         } ?: return PanelPlaybackMode.UNKNOWN
-        if(snapshot.contradictory) return PanelPlaybackMode.UNKNOWN
+        if(snapshot.invalidLog) return PanelPlaybackMode.UNKNOWN
         val dumpGranted=context.checkSelfPermission("android.permission.DUMP")==PackageManager.PERMISSION_GRANTED
         val resources=if(dumpGranted) readOnce(arrayOf("dumpsys","-t","1","media.resource_manager")) { lines ->
             ActivePlaybackEvidence.parseResources(lines,System.currentTimeMillis())

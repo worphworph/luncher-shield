@@ -88,6 +88,7 @@ internal fun centerRowSizes(viewport:Int,scale:Float,gridRows:Int,actions:Int,a:
 /** One Control Center with a paged eight-tile grid, fixed quick actions, and nested device pages. */
 internal class SmartHomePanel(
     context:Context,private val store:SmartHomeStore,private val close:()->Unit,
+    initialPlaybackMode:PanelPlaybackMode=PanelPlaybackMode.UNKNOWN,
     private val screenState:(Boolean)->Unit
 ):LinearLayout(context) {
     private enum class Category(val title:String,val icon:Int) {
@@ -221,7 +222,7 @@ internal class SmartHomePanel(
         addView(scroll,LayoutParams(-1,0,1f))
         scroll.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_-> resizeRootRows() }
         shortcuts()
-        refreshPlaybackBrightnessOnOpen()
+        applyPlaybackBrightness(initialPlaybackMode)
         refreshCycleModeOnOpen()
     }
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
@@ -237,13 +238,6 @@ internal class SmartHomePanel(
         val saved=canvas.save()
         try {canvas.clipPath(transparentClip);super.dispatchDraw(canvas)}
         finally {canvas.restoreToCount(saved)}
-    }
-    private fun refreshPlaybackBrightnessOnOpen() {
-        if(appearance.sdrBrightness==100 && appearance.hdr10Brightness==100 && appearance.dolbyBrightness==100) return
-        worker.execute {
-            val mode=runCatching {LocalPlaybackBrightness.detect(context)}.getOrDefault(PanelPlaybackMode.UNKNOWN)
-            main.post { if(!disposed) applyPlaybackBrightness(mode) }
-        }
     }
     private fun applyPlaybackBrightness(mode:PanelPlaybackMode) {
         val percent=appearance.brightnessFor(mode)

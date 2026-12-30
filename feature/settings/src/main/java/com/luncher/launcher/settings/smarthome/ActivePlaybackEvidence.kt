@@ -65,7 +65,7 @@ internal object ActivePlaybackEvidence {
         return ActiveVideoSnapshot(clients,unrecognized,events)
     }
     fun corroboratesDolby(snapshot:HdrSnapshot,active:ActiveVideoSnapshot):Boolean {
-        if(snapshot.contradictory || snapshot.evidence!=HdrEvidence.DOLBY_DECODER_RECENT || active.videoWithoutCodec) return false
+        if(snapshot.invalidLog || active.videoWithoutCodec) return false
         val played=active.clients.singleOrNull() ?: return false
         val start=snapshot.dvStartMs ?: return false
         if(played.count!=1 || played.pid!=snapshot.dvPid) return false
@@ -73,6 +73,20 @@ internal object ActivePlaybackEvidence {
         // active client ID and no competing client allocation may overlap the decoder start.
         val candidates=active.events.filter {it.pid==played.pid && abs(it.at-start)<=2500}.map {it.id}.distinct()
         return candidates==listOf(played.id)
+    }
+    /** Match a retained metadata Flip to the actual unique active video client, rather than
+     * treating the age of a playback-start log as the lifetime of its HDR metadata. */
+    fun corroboratesHdr10(snapshot:HdrSnapshot,active:ActiveVideoSnapshot):Boolean {
+        if(snapshot.invalidLog || active.videoWithoutCodec ||
+            snapshot.composerEvidence!=HdrEvidence.HDR10_METADATA_RECENT) return false
+        val flip=snapshot.composerAtMs ?: return false
+        val current=active.clients.singleOrNull() ?: return false
+        if(current.count!=1) return false
+        val allocation=active.events.filter {it.pid==current.pid && it.id==current.id && it.at<=flip}
+            .maxByOrNull {it.at} ?: return false
+        // Do not reuse a prior film's metadata: another recorded video allocation at or after this
+        // one makes the relationship ambiguous, even if that codec has since been released.
+        return active.events.none {it.at>=allocation.at && (it.pid!=current.pid || it.id!=current.id)}
     }
     fun knownOwnHome(lines:Sequence<String>,packageName:String):Boolean {
         val component="$packageName/com.luncher.launcher.home.HomeActivity"

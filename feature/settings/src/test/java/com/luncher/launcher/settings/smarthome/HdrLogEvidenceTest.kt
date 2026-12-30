@@ -81,4 +81,41 @@ class HdrLogEvidenceTest {
         assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(HdrSnapshot(HdrEvidence.HDR10_METADATA_RECENT,composerAgeMs=200),true,inactive,true))
         assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(HdrSnapshot(HdrEvidence.UNKNOWN,contradictory=true),true,inactive,true))
     }
+    @Test fun retainedHdrFlipMatchesCurrentClientWithoutArbitraryThirtySecondExpiry() {
+        val current=ActiveVideoClient(9001,42,1)
+        val allocation=VideoResourceEvent(9001,42,now-125_000)
+        val active=ActiveVideoSnapshot(listOf(current),false,listOf(allocation))
+        val snapshot=HdrLogEvidence.inspect(sequenceOf(flip(120_000)),now,6L*60*60*1000)
+        assertEquals(HdrEvidence.HDR10_METADATA_RECENT,snapshot.composerEvidence)
+        assertEquals(120_000L,snapshot.composerAgeMs)
+        assertEquals(PanelPlaybackMode.HDR10,corroboratedPlaybackMode(snapshot,true,active,false))
+        val later=HdrLogEvidence.inspect(sequenceOf(flip(120_000),clear(100)),now,6L*60*60*1000)
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(later,true,active,false))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(snapshot,true,null,false))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(snapshot,true,active.copy(events=emptyList()),false))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(snapshot,true,
+            active.copy(events=listOf(VideoResourceEvent(9001,42,now-110_000))),false))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(snapshot,true,
+            active.copy(events=active.events+VideoResourceEvent(9999,11,now-110_000)),false))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(snapshot,true,
+            active.copy(clients=active.clients+ActiveVideoClient(9999,11,1)),false))
+        val rotated=HdrLogEvidence.inspect(emptySequence(),now,6L*60*60*1000)
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(rotated,true,active,false))
+    }
+    @Test fun staleDecoderConflictResolvedOnlyByUniqueCurrentAllocation() {
+        val oldDv=dv(180_000)
+        val currentHdr=ActiveVideoSnapshot(listOf(ActiveVideoClient(9001,42,1)),false,
+            listOf(VideoResourceEvent(8463,11,now-180_000),VideoResourceEvent(9001,42,now-125_000)))
+        val hdr=HdrLogEvidence.inspect((oldDv+flip(120_000)).asSequence(),now,6L*60*60*1000)
+        assertEquals(true,hdr.contradictory);assertEquals(false,hdr.invalidLog)
+        assertEquals(PanelPlaybackMode.HDR10,corroboratedPlaybackMode(hdr,true,currentHdr,false))
+        val currentDv=ActiveVideoSnapshot(listOf(ActiveVideoClient(8463,11,1)),false,
+            listOf(VideoResourceEvent(9001,42,now-125_000),VideoResourceEvent(8463,11,now-50_000)))
+        val dvAfterHdr=HdrLogEvidence.inspect((listOf(flip(120_000))+dv(50_000)).asSequence(),now,6L*60*60*1000)
+        assertEquals(PanelPlaybackMode.DOLBY_VISION,corroboratedPlaybackMode(dvAfterHdr,true,currentDv,false))
+        val genuineConflict=HdrLogEvidence.inspect((dv(50_000)+flip(40_000)).asSequence(),now,6L*60*60*1000)
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(genuineConflict,true,currentDv,false))
+        val cleared=HdrLogEvidence.inspect((oldDv+flip(120_000)+clear(100)).asSequence(),now,6L*60*60*1000)
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(cleared,true,currentHdr,false))
+    }
 }
