@@ -123,11 +123,13 @@ internal data class ControlCenterAppearance(
     val widthPercent:Int=20,val shortcutTextPercent:Int=100,val shortcutIconPercent:Int=100,val listTextPercent:Int=100,
     val surfaceOpacity:Int=100,val focusOpacity:Int=100,val textColor:Int?=null,
     val sdrBrightness:Int=100,val hdr10Brightness:Int=100,val dolbyBrightness:Int=100,
-    val shortcutVerticalPadding:Int=4,val shortcutIconLabelGap:Int=3
+    val shortcutVerticalPadding:Int=4,val shortcutIconLabelGap:Int=3,
+    val moveFocusColor:Int=0xffffffff.toInt()
 ) {
     fun encode()=obj("radius" to radius,"opacity" to opacity,"panel" to panel,"surface" to surface,"accent" to accent,
         "widthPercent" to widthPercent,"shortcutTextPercent" to shortcutTextPercent,"shortcutIconPercent" to shortcutIconPercent,"listTextPercent" to listTextPercent,"surfaceOpacity" to surfaceOpacity,"focusOpacity" to focusOpacity,"textColor" to (textColor ?: JSONObject.NULL),"sdrBrightness" to sdrBrightness,"hdr10Brightness" to hdr10Brightness,"dolbyBrightness" to dolbyBrightness,
-        "shortcutVerticalPadding" to shortcutVerticalPadding,"shortcutIconLabelGap" to shortcutIconLabelGap)
+        "shortcutVerticalPadding" to shortcutVerticalPadding,"shortcutIconLabelGap" to shortcutIconLabelGap,
+        "moveFocusColor" to (moveFocusColor or 0xff000000.toInt()))
     companion object {
         fun decode(j:JSONObject?)=ControlCenterAppearance(
             j?.optInt("radius",6)?.coerceIn(0,24) ?: 6,j?.optInt("opacity",87)?.coerceIn(0,100) ?: 87,
@@ -145,7 +147,8 @@ internal data class ControlCenterAppearance(
             j?.optInt("hdr10Brightness",100)?.coerceIn(10,200) ?: 100,
             j?.optInt("dolbyBrightness",100)?.coerceIn(10,200) ?: 100,
             j?.optInt("shortcutVerticalPadding",4)?.coerceIn(0,50) ?: 4,
-            j?.optInt("shortcutIconLabelGap",3)?.coerceIn(0,50) ?: 3
+            j?.optInt("shortcutIconLabelGap",3)?.coerceIn(0,50) ?: 3,
+            (j?.optInt("moveFocusColor",0xffffffff.toInt()) ?: 0xffffffff.toInt()) or 0xff000000.toInt()
         )
     }
 }
@@ -170,19 +173,20 @@ internal data class SmartHomeConfig(
     val enabled:Boolean=false,val key:Int=0,val hueIp:String="",val huePin:String="",val hueToken:String="",
     val tvIp:String="",val soundbarIp:String="",val soundbarPin:String="",val profiles:List<HomeProfile> = emptyList(),
     val quickActions:List<QuickAction> = QuickAction.defaults,val appearance:ControlCenterAppearance=ControlCenterAppearance(),
-    val wakeTv:WakeTvShortcut=WakeTvShortcut()
+    val wakeTv:WakeTvShortcut=WakeTvShortcut(),
+    val menuOrders:Map<String,List<String>> = emptyMap()
 ) {
     fun hueEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(hueIp) && huePin.matches(Regex("[0-9a-f]{64}")) && hueToken.matches(Regex("[A-Za-z0-9_-]{8,80}"))) LocalEndpoint(hueIp,443,huePin) else null
     fun tvEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(tvIp)) LocalEndpoint(tvIp,1925) else null
     fun soundbarEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(soundbarIp) && soundbarPin.matches(Regex("[0-9a-f]{64}"))) LocalEndpoint(soundbarIp,1516,soundbarPin) else null
     fun encode()=obj("enabled" to enabled,"key" to key,"hueIp" to hueIp,"huePin" to huePin,"hueToken" to hueToken,
         "tvIp" to tvIp,"soundbarIp" to soundbarIp,"soundbarPin" to soundbarPin,"profiles" to JSONArray(profiles.map { it.encode() }),
-        "quickActions" to JSONArray(quickActions.map { it.name }),"appearance" to appearance.encode(),"wakeTv" to wakeTv.encode())
+        "quickActions" to JSONArray(quickActions.map { it.name }),"appearance" to appearance.encode(),"wakeTv" to wakeTv.encode(),"menuOrders" to MenuOrder.encode(menuOrders))
     companion object {
         fun decode(j:JSONObject)=SmartHomeConfig(j.optBoolean("enabled"),j.optInt("key"),j.optString("hueIp"),j.optString("huePin"),
             j.optString("hueToken"),j.optString("tvIp"),j.optString("soundbarIp"),j.optString("soundbarPin"),j.optJSONArray("profiles")?.let { a ->
                 (0 until minOf(a.length(),100)).mapNotNull { runCatching { HomeProfile.decode(a.getJSONObject(it)) }.getOrNull() }
-            } ?: emptyList(),QuickAction.decode(j.optJSONArray("quickActions")),ControlCenterAppearance.decode(j.optJSONObject("appearance")),WakeTvShortcut.decode(j.optJSONObject("wakeTv")))
+            } ?: emptyList(),QuickAction.decode(j.optJSONArray("quickActions")),ControlCenterAppearance.decode(j.optJSONObject("appearance")),WakeTvShortcut.decode(j.optJSONObject("wakeTv")),MenuOrder.decode(j.optJSONObject("menuOrders")))
     }
 }
 
