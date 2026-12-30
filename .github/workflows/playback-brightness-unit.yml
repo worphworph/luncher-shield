@@ -1,0 +1,30 @@
+name: Single playback brightness range test
+on:
+  push:
+    branches: [shield-brightness-range-jvm-test]
+permissions:
+  contents: read
+jobs:
+  brightness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Verify independent min/max brightness and neutral alpha
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.smarthome.SmartHomeTest.controlCenterBrightnessProfilesAreIndependentAndFallbackNeutral'
+      - name: Confirm exact test ran
+        run: |
+          python3 - <<'PY'
+          import glob,xml.etree.ElementTree as E
+          cases=[c for p in glob.glob('feature/settings/build/test-results/testDebugUnitTest/TEST-*.xml') for c in E.parse(p).iter('testcase')]
+          assert len(cases)==1 and cases[0].get('name')=='controlCenterBrightnessProfilesAreIndependentAndFallbackNeutral' and cases[0].find('failure') is None
+          print('Brightness 10/200/100 profiles + alpha PASS')
+          PY
