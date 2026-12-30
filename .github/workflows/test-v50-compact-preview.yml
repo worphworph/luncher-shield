@@ -1,0 +1,26 @@
+name: Control Center compact appearance and live preview
+on:
+  push:
+    branches: [test-v50-compact-preview]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Target appearance draft and shared preview style tests
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.smarthome.AppearanceSampleTest' --tests 'com.luncher.launcher.settings.smarthome.HueRgbDraftTest' --tests 'com.luncher.launcher.settings.smarthome.AppearanceGroupsTest' --tests 'com.luncher.launcher.settings.smarthome.PanelBrightnessDraftTest' --tests 'com.luncher.launcher.settings.smarthome.ControlCenterColorsTest'
+      - name: Compile exact app
+        run: ./gradlew :app:assembleDebug
