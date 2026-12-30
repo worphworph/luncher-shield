@@ -315,7 +315,7 @@ class SmartHomeSettingsActivity:Activity() {
         }
         val iconButton=button("Icon: "+draftMaterialIcon.ifBlank { draftIcon.title }.replace('_',' ')) { chooseProfileIcon() }
         showIcon(iconButton,draftIcon,draftMaterialIcon,draftIconColor,draftIconOpacity)
-        button("Icon color") { chooseCenterColor("Icon color",draftIconColor,draftIconOpacity,true,profileColor(draftIcon)) { color,alpha -> draftIconColor=color;draftIconOpacity=alpha;profileScreen(true) } }
+        button("Icon color") { chooseCenterColor("Icon color",draftIconColor,draftIconOpacity,true,profileColor(draftIcon),SampleColorRole.ICON) { color,alpha -> draftIconColor=color;draftIconOpacity=alpha;profileScreen(true) } }
         if(focusIcon) iconButton.post { iconButton.requestFocus() }
         for((i,a) in draftActions.withIndex()) button("${i+1}. ${a.pretty()}") {
             choices("Action",listOf("Remove","Move up","Move down")) { choice ->
@@ -428,63 +428,72 @@ class SmartHomeSettingsActivity:Activity() {
         dialog.show()
     }
     /** Control Center only: local color/opacity draft, cancel never writes settings. */
-    private fun chooseCenterColor(title:String,current:Int?,opacity:Int,allowDefault:Boolean=false,fallback:Int=0xffd3dce5.toInt(),chosen:(Int?,Int)->Unit) =
-        chooseCenterColorDraft(title,current,opacity,allowDefault,fallback,null) { color,alpha,_ -> chosen(color,alpha) }
+    private fun chooseCenterColor(title:String,current:Int?,opacity:Int,allowDefault:Boolean=false,fallback:Int=0xffd3dce5.toInt(),
+                                  role:SampleColorRole,chosen:(Int?,Int)->Unit) =
+        chooseCenterColorDraft(title,current,opacity,allowDefault,fallback,null,role) { color,alpha,_ -> chosen(color,alpha) }
 
     private fun chooseCenterColorDraft(title:String,current:Int?,opacity:Int,allowDefault:Boolean,fallback:Int,
-                                       rightEdge:Int?,chosen:(Int?,Int,Int?)->Unit) {
+                                       rightEdge:Int?,role:SampleColorRole,chosen:(Int?,Int,Int?)->Unit) {
         val draft=HueRgbDraft(current,fallback)
-        val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(10),dp(18),dp(10)) }
-        val swatch=View(this)
-        val rgb=TextView(this).apply { gravity=android.view.Gravity.CENTER }
+        val base=store.read().appearance
+        val profile=if(role==SampleColorRole.ICON) HomeProfile("Shortcut",emptyList(),draftIcon,draftMaterialIcon,draftIconColor,draftIconOpacity)
+            else HomeProfile("Shortcut",emptyList())
+        val panel=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(6),dp(2),dp(6),dp(2))}
+        val preview=ControlCenterSamplePreview(this)
+        val rgb=TextView(this).apply {gravity=android.view.Gravity.CENTER}
+        val controls=mutableListOf<CompactAppearanceSlider>()
         val sliders=mutableListOf<SeekBar>()
-        val labels=mutableListOf<TextView>()
-        val names=listOf("Hue","Red","Green","Blue","Opacity")+(if(rightEdge!=null) listOf("Right edge opacity (% of border)") else emptyList())
-        val initial=intArrayOf(draft.hue,Color.red(draft.rgb),Color.green(draft.rgb),Color.blue(draft.rgb),opacity,rightEdge ?: 0)
+        val names=listOf("Hue","Red","Green","Blue","Opacity")+(if(rightEdge!=null) listOf("Right edge (% of border)") else emptyList())
+        val progressValues=intArrayOf(draft.hue,Color.red(draft.rgb),Color.green(draft.rgb),Color.blue(draft.rgb),opacity,rightEdge ?: 0)
         var syncing=false
         fun syncColorSliders() {
             syncing=true
             try {
-                sliders[0].progress=draft.hue
-                sliders[1].progress=Color.red(draft.rgb);sliders[2].progress=Color.green(draft.rgb);sliders[3].progress=Color.blue(draft.rgb)
+                progressValues[0]=draft.hue;progressValues[1]=Color.red(draft.rgb)
+                progressValues[2]=Color.green(draft.rgb);progressValues[3]=Color.blue(draft.rgb)
+                for(i in 0..3) sliders[i].progress=progressValues[i]
             } finally {syncing=false}
         }
-        fun update() {
-            val selected=draft.selectedColor;val color=draft.rgb
-            val alpha=sliders[4].progress*255/100
-            swatch.background=GradientDrawable().apply { setColor(Color.argb(alpha,Color.red(color),Color.green(color),Color.blue(color)));cornerRadius=dp(6).toFloat();setStroke(dp(1),0xff8b929a.toInt()) }
-            rgb.text=if(selected==null && rightEdge!=null) "Default (legacy border & separators)" else if(selected==null) "Default" else String.format("#%06X",color and 0xffffff)
-            for(i in names.indices) labels[i].text=if(i==4 && selected==null && rightEdge!=null) "Opacity · Legacy"
-                else names[i]+" · "+sliders[i].progress+(if(i==0) "°" else if(i>=4) "%" else "")
+        fun valueLabel(index:Int):String=when(index) {
+            0->"${draft.hue}°"
+            1->Color.red(draft.rgb).toString()
+            2->Color.green(draft.rgb).toString()
+            3->Color.blue(draft.rgb).toString()
+            4->if(draft.selectedColor==null && rightEdge!=null) "Legacy" else "${progressValues[4]}%"
+            else->"${progressValues[5]}%"
         }
-        panel.addView(swatch,LinearLayout.LayoutParams(-1,dp(48)));panel.addView(rgb)
+        fun update() {
+            val selected=draft.selectedColor
+            rgb.text=if(selected==null && rightEdge!=null) "Default (legacy border & separators)" else if(selected==null) "Default" else String.format("#%06X",draft.rgb and 0xffffff)
+            controls.forEach {it.refreshLabel()}
+            preview.show(role.sample(base,selected,progressValues[4],if(rightEdge!=null) progressValues[5] else null,profile))
+        }
         for(i in names.indices) {
-            val label=TextView(this)
-            val bar=SeekBar(this).apply {
-                id=View.generateViewId();max=if(i==0) 359 else if(i<4) 255 else 100;progress=initial[i].coerceIn(0,max)
-                keyProgressIncrement=if(i==0 || i>=4) 5 else 1
-                isFocusable=true;isFocusableInTouchMode=true;contentDescription=names[i]
+            val max=if(i==0) 359 else if(i<4) 255 else 100
+            val increment=if(i==0 || i>=4) 5 else 1
+            val control=compactAppearanceSlider(this,names[i],{valueLabel(i)},max,progressValues[i],increment) {p,fromUser ->
+                progressValues[i]=p
+                if(fromUser && !syncing) {
+                    when(i) {
+                        0->{draft.setHue(p);syncColorSliders()}
+                        in 1..3->{draft.setChannel(i-1,p);syncColorSliders()}
+                        4->if(rightEdge!=null && draft.selectedColor==null) {draft.setPreset(fallback);syncColorSliders()}
+                    }
+                    update()
+                }
             }
-            labels.add(label);sliders.add(bar);panel.addView(label);panel.addView(bar)
+            controls.add(control);sliders.add(control.seekBar);panel.addView(control.row)
         }
         update()
-        for(i in sliders.indices) sliders[i].setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(b:SeekBar,p:Int,fromUser:Boolean) {
-                if(!fromUser || syncing) return
-                when(i) {
-                    0 -> {draft.setHue(p);syncColorSliders()}
-                    in 1..3 -> {draft.setChannel(i-1,p);syncColorSliders()}
-                    // Altering common opacity explicitly leaves the legacy two-color mode.
-                    4 -> if(rightEdge!=null && draft.selectedColor==null) {draft.setPreset(fallback);syncColorSliders()}
-                }
-                update()
-            }
-            override fun onStartTrackingTouch(b:SeekBar)=Unit
-            override fun onStopTrackingTouch(b:SeekBar)=Unit
-        })
-        val body=ScrollView(this).apply {addView(panel)}
+        val body=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(4),dp(12),0)
+            addView(preview,LinearLayout.LayoutParams(-1,dp(88)))
+            addView(rgb,LinearLayout.LayoutParams(-1,-2))
+            val limit=(resources.displayMetrics.heightPixels-dp(210)).coerceAtLeast(dp(80))
+            addView(ScrollView(this@SmartHomeSettingsActivity).apply {addView(panel)},LinearLayout.LayoutParams(-1,minOf(dp(names.size*38+8),limit)))
+        }
         val dialog=AlertDialog.Builder(this).setTitle(title).setView(body)
-            .setPositiveButton("OK") { _,_->chosen(draft.selectedColor,sliders[4].progress,sliders.getOrNull(5)?.progress) }
+            .setPositiveButton("OK") { _,_->chosen(draft.selectedColor,progressValues[4],if(rightEdge!=null) progressValues[5] else null) }
             .setNegativeButton("Cancel",null).setNeutralButton("Presets",null).create()
         dialog.setOnShowListener {
             val ok=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -505,7 +514,9 @@ class SmartHomeSettingsActivity:Activity() {
                 }
                 val picker=AlertDialog.Builder(this).setTitle("Color presets").setAdapter(adapter) { _,i ->
                     draft.setPreset(colors[i].second);syncColorSliders()
-                    if(rightEdge!=null && draft.selectedColor==null) {sliders[4].progress=27;sliders[5].progress=0}
+                    if(rightEdge!=null && draft.selectedColor==null) {
+                        progressValues[4]=27;progressValues[5]=0;sliders[4].progress=27;sliders[5].progress=0
+                    }
                     update();presets.requestFocus()
                 }.setNegativeButton("Back",null).create()
                 picker.setOnShowListener {picker.listView.isFocusable=true;picker.listView.setSelection(colors.indexOfFirst {it.second==draft.selectedColor}.coerceAtLeast(0));picker.listView.requestFocus()}
@@ -532,25 +543,27 @@ class SmartHomeSettingsActivity:Activity() {
     }
     private fun chooseAppearanceGroup(group:CenterAppearanceGroup,appearance:ControlCenterAppearance) {
         val draft=CenterAppearanceDraft(group,appearance)
-        val panel=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(10),dp(18),dp(10))}
+        val preview=ControlCenterSamplePreview(this)
+        val panel=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(6),dp(2),dp(6),dp(2))}
         val sliders=mutableListOf<SeekBar>()
-        for((index,item) in group.sliders.withIndex()) {
-            val label=TextView(this).apply {text="${item.label} · ${item.display(draft[index])}"}
-            val bar=SeekBar(this).apply {
-                id=View.generateViewId();max=item.steps;progress=draft.progress(index)
-                keyProgressIncrement=1;isFocusable=true;isFocusableInTouchMode=true;contentDescription=item.label
-                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(bar:SeekBar,p:Int,fromUser:Boolean) {
-                        if(fromUser) draft.setProgress(index,p)
-                        label.text="${item.label} · ${item.display(draft[index])}"
-                    }
-                    override fun onStartTrackingTouch(bar:SeekBar)=Unit
-                    override fun onStopTrackingTouch(bar:SeekBar)=Unit
-                })
-            }
-            panel.addView(label);panel.addView(bar);sliders.add(bar)
+        fun updatePreview(index:Int=0) {
+            preview.show(AppearanceSample(draft.applyTo(appearance),
+                brightness=if(group==CenterAppearanceGroup.BRIGHTNESS) draft[index] else 100))
         }
-        val dialog=AlertDialog.Builder(this).setTitle(group.title).setView(panel)
+        for((index,item) in group.sliders.withIndex()) {
+            val control=compactAppearanceSlider(this,item.label,{item.display(draft[index])},item.steps,draft.progress(index),1) {p,fromUser ->
+                if(fromUser) {draft.setProgress(index,p);updatePreview(index)}
+            }
+            if(group==CenterAppearanceGroup.BRIGHTNESS) control.seekBar.setOnFocusChangeListener { _,focused->if(focused) updatePreview(index) }
+            sliders.add(control.seekBar);panel.addView(control.row)
+        }
+        updatePreview()
+        val body=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL;setPadding(dp(12),dp(4),dp(12),0)
+            addView(preview,LinearLayout.LayoutParams(-1,dp(88)))
+            addView(panel,LinearLayout.LayoutParams(-1,-2))
+        }
+        val dialog=AlertDialog.Builder(this).setTitle(group.title).setView(body)
             .setPositiveButton("OK") { _,_->save { it.copy(appearance=draft.applyTo(it.appearance)) };centerAppearance(group.title) }
             .setNegativeButton("Cancel",null).create()
         dialog.setOnShowListener {
@@ -594,19 +607,19 @@ class SmartHomeSettingsActivity:Activity() {
         fun colorEntry(title:String,action:()->Unit)=button(title,action).apply {
             if(focus==title || (focus==null && title=="Panel color")) requestFocus()
         }
-        colorEntry("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity)) };centerColors("Panel color") } }
+        colorEntry("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity,role=SampleColorRole.PANEL) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity)) };centerColors("Panel color") } }
         colorEntry("Panel border & separators") {
             chooseCenterColorDraft("Panel border & separators",a.panelBorderColor,a.panelBorderOpacity,true,
-                0xff6a7b8d.toInt(),a.rightEdgeOpacity) { color,opacity,right ->
+                0xff6a7b8d.toInt(),a.rightEdgeOpacity,SampleColorRole.BORDER) { color,opacity,right ->
                 save { c -> c.copy(appearance=c.appearance.copy(panelBorderColor=color,panelBorderOpacity=opacity,rightEdgeOpacity=right ?: a.rightEdgeOpacity)) }
                 centerColors("Panel border & separators")
             }
         }
-        colorEntry("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity)) };centerColors("Tile / row color") } }
-        colorEntry("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity)) };centerColors("Focus color") } }
-        colorEntry("Frame focus color") { chooseCenterColor("Frame focus color",a.frameFocusColor,a.frameFocusOpacity) { v,opacity -> save { c -> val old=c.appearance;val color=v ?: old.frameFocusColor;c.copy(appearance=old.copy(frameFocusColor=color,frameFocusOpacity=opacity,moveFocusColor=if(color!=a.frameFocusColor) color else old.moveFocusColor)) };centerColors("Frame focus color") } }
-        colorEntry("Moving item color") { chooseCenterColor("Moving item color",a.movingItemColor,a.movingItemOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(movingItemColor=v ?: a.movingItemColor,movingItemOpacity=opacity)) };centerColors("Moving item color") } }
-        colorEntry("Text color") { chooseCenterColor("Text color",a.textColor,a.textOpacity,true,com.luncher.domain.appearance.adaptiveForeground(a.surface)) { v,opacity -> save { it.copy(appearance=it.appearance.copy(textColor=v,textOpacity=opacity)) };centerColors("Text color") } }
+        colorEntry("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity,role=SampleColorRole.SURFACE) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity)) };centerColors("Tile / row color") } }
+        colorEntry("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity,role=SampleColorRole.FOCUS) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity)) };centerColors("Focus color") } }
+        colorEntry("Frame focus color") { chooseCenterColor("Frame focus color",a.frameFocusColor,a.frameFocusOpacity,role=SampleColorRole.FRAME) { v,opacity -> save { c -> val old=c.appearance;val color=v ?: old.frameFocusColor;c.copy(appearance=old.copy(frameFocusColor=color,frameFocusOpacity=opacity,moveFocusColor=if(color!=a.frameFocusColor) color else old.moveFocusColor)) };centerColors("Frame focus color") } }
+        colorEntry("Moving item color") { chooseCenterColor("Moving item color",a.movingItemColor,a.movingItemOpacity,role=SampleColorRole.MOVING) { v,opacity -> save { it.copy(appearance=it.appearance.copy(movingItemColor=v ?: a.movingItemColor,movingItemOpacity=opacity)) };centerColors("Moving item color") } }
+        colorEntry("Text color") { chooseCenterColor("Text color",a.textColor,a.textOpacity,true,com.luncher.domain.appearance.adaptiveForeground(a.surface),SampleColorRole.TEXT) { v,opacity -> save { it.copy(appearance=it.appearance.copy(textColor=v,textOpacity=opacity)) };centerColors("Text color") } }
         button("Back") { centerAppearance("Colors") }
     }
     private fun quickActions() {
