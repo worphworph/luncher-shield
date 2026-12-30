@@ -58,7 +58,7 @@ class ControlCenterCloseTest {
     private fun activityPanel(activity:Activity):View =
         SettingsActivity::class.java.getDeclaredField("panel").apply { isAccessible=true }.get(activity) as View
 
-    private fun fixture(enabled:Boolean,wakeTv:JSONObject?=null,block:()->Unit) {
+    private fun fixture(enabled:Boolean,wakeTv:JSONObject?=null,serviceEnabled:Boolean=enabled,block:()->Unit) {
         val configurator=Configurator.getInstance()
         val oldFlags=configurator.uiAutomationFlags
         configurator.setUiAutomationFlags(flags)
@@ -79,12 +79,12 @@ class ControlCenterCloseTest {
             if(wakeTv!=null) config.put("wakeTv",wakeTv)
             write(config.toString().toByteArray(Charsets.UTF_8))
             val other=oldServices.split(':').filter { it.isNotBlank() && it!="null" && it!=component }
-            val services=(other+if(enabled) listOf(component) else emptyList()).joinToString(":")
+            val services=(other+if(serviceEnabled) listOf(component) else emptyList()).joinToString(":")
             if(services.isBlank()) command("settings delete secure enabled_accessibility_services")
             else command("settings put secure enabled_accessibility_services "+services)
-            if(enabled) command("settings put secure accessibility_enabled 1")
-            assertTrue("Expected service binding state",until { main { (service()!=null)==enabled } })
-            if(enabled) main {
+            if(serviceEnabled) command("settings put secure accessibility_enabled 1")
+            assertTrue("Expected service binding state",until { main { (service()!=null)==serviceEnabled } })
+            if(serviceEnabled) main {
                 val bound=checkNotNull(service())
                 SmartHomeHotkeyService::class.java.declaredMethods.single {it.name.startsWith("reload") && it.parameterCount==0}.apply {isAccessible=true}.invoke(bound)
             }
@@ -255,6 +255,38 @@ class ControlCenterCloseTest {
             dialogButton("button3");await("Assign key: Not assigned");dialogButton("button1")
             assertTrue(until {saved().getJSONObject("wakeTv").getInt("key")==0})
             assertEquals(KeyEvent.KEYCODE_F9,saved().getInt("key"))
+        }
+    }
+
+    @Test fun originalRemoteKeyCaptureFiltersWhenModuleOff() = fixture(false,serviceEnabled=true) {
+        val bound=checkNotNull(main {service()})
+        val handler=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply {isAccessible=true}
+        val flag=android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+        val file=AtomicFile(File(context.noBackupFilesDir,"smart-home.json"))
+        fun saved()=JSONObject(file.readFully().toString(Charsets.UTF_8))
+        assertEquals(0,main {bound.serviceInfo.flags and flag})
+        ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use { scenario ->
+            waitForFocus(SmartHomeSettingsActivity::class.java)
+            val entry=androidx.test.uiautomator.UiScrollable(androidx.test.uiautomator.UiSelector().scrollable(true))
+            entry.scrollIntoView(androidx.test.uiautomator.UiSelector().text("Remote key: KEYCODE_F9"))
+            scenario.onActivity { activity ->
+                fun views(v:View):List<View> = listOf(v)+(if(v is android.view.ViewGroup) (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else emptyList())
+                val row=views(activity.findViewById(android.R.id.content)).filterIsInstance<android.widget.Button>().single {it.text.toString()=="Remote key: KEYCODE_F9"}
+                assertTrue(row.requestFocusFromTouch())
+            }
+            device.pressDPadCenter()
+            assertTrue(until {device.hasObject(androidx.test.uiautomator.By.textStartsWith("Press the desired remote key"))})
+            main {
+                assertEquals(flag,bound.serviceInfo.flags and flag)
+                val now=SystemClock.uptimeMillis()
+                val key=199
+                assertEquals(true,handler.invoke(bound,KeyEvent(now,now,KeyEvent.ACTION_DOWN,key,0)))
+                assertEquals(true,handler.invoke(bound,KeyEvent(now,now+20,KeyEvent.ACTION_UP,key,0)))
+                assertNull(servicePanel(bound))
+            }
+            assertTrue(until {saved().getInt("key")==199})
+            assertFalse(saved().getBoolean("enabled"))
+            assertEquals(0,main {bound.serviceInfo.flags and flag})
         }
     }
 
