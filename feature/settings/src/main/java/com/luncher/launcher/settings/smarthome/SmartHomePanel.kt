@@ -72,10 +72,10 @@ internal fun centerRowSizes(viewport:Int,scale:Float,gridRows:Int,actions:Int,a:
     val gap=2*px(3f)
     val divider=if(gridRows>0 && actions>0) px(1f)+2*px(6f) else 0
     val free=(viewport-gap*(gridRows+actions)-divider).coerceAtLeast(0)
-    val minTile=px(34f*a.shortcutIconPercent/100f+3f+2*16f*a.shortcutTextPercent/100f*1.25f+8f)
+    val minTile=px(34f*a.shortcutIconPercent/100f+a.shortcutIconLabelGap+2*16f*a.shortcutTextPercent/100f*1.25f+2*a.shortcutVerticalPadding)
     val minAction=px(maxOf(24f*a.listTextPercent/100f,18f*a.listTextPercent/100f*1.25f)+8f)
     val maxTile=maxOf(minTile,px(108f));val maxAction=maxOf(minAction,px(76f))
-    fun tile(u:Float)=(u*1.38f+.5f).toInt().coerceIn(minTile,maxTile)
+    fun tile(u:Float)=(u*1.38f+2*(a.shortcutVerticalPadding-4)*scale+.5f).toInt().coerceIn(minTile,maxTile)
     fun row(u:Float)=(u+.5f).toInt().coerceIn(minAction,maxAction)
     if(minTile*gridRows+minAction*actions>free) return CenterRowSizes(minTile,minAction)
     var low=0f;var high=maxOf(maxTile/1.38f,maxAction.toFloat())+1f
@@ -180,7 +180,7 @@ internal class SmartHomePanel(
             if(custom==null) setTint(profile?.let { it.iconColor ?: profileColor(it.icon) } ?: adaptiveForeground(rowColor))
         }
         if(tab || tile) {
-            button.setCompoundDrawables(null,graphic,null,null);button.compoundDrawablePadding=dp(if(tile)3 else 0)
+            button.setCompoundDrawables(null,graphic,null,null);button.compoundDrawablePadding=dp(if(tile)appearance.shortcutIconLabelGap else 0)
             button.gravity=Gravity.CENTER;button.includeFontPadding=false
             button.visualText(if(tile) 16f*appearance.shortcutTextPercent/100f else 13f)
         } else {
@@ -414,7 +414,7 @@ internal class SmartHomePanel(
             gridArea.addView(row,LayoutParams(-1,sizes.tile).apply { topMargin=dp(3);bottomMargin=dp(3) })
             for((column,profile) in rowProfiles.withIndex()) {
                 val index=start+rowIndex*2+column
-                val tile=Button(context).apply {
+                val tile=CenteredShortcutButton(context,dp(appearance.shortcutIconLabelGap)).apply {
                     text=labelFor(profile);contentDescription=labelFor(profile)+(if(profile.isSingleModeCycle()) " · Next sound mode" else "");isAllCaps=false;isFocusable=true
                     id=View.generateViewId();minWidth=0;minimumWidth=0;setPadding(dp(4),dp(4),dp(4),dp(4))
                     maxLines=2;ellipsize=TextUtils.TruncateAt.END
