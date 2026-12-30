@@ -1,0 +1,26 @@
+name: Interactive playback cache tests and compile
+on:
+  push:
+    branches: [test-v47-interactive-playback]
+permissions:
+  contents: read
+jobs:
+  cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Targeted playback proof tests and candidate build
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.smarthome.PlaybackSessionPreflightTest' --tests 'com.luncher.launcher.settings.smarthome.HdrLogEvidenceTest' --tests 'com.luncher.launcher.settings.smarthome.PendingPanelOpenTest'
+      - name: Compile exact candidate app and instrumentation
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
