@@ -2,7 +2,6 @@ package com.luncher.launcher.settings.smarthome
 
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.RectF
@@ -99,7 +98,10 @@ internal class ControlCenterSamplePreview(context:Context):View(context) {
         inner.top+=8*visual
         val gap=5*visual
         val tileWidth=(inner.width()-gap)*.39f
-        val tile=RectF(inner.left,inner.top,inner.left+tileWidth,inner.bottom)
+        val desiredTileHeight=maxOf(80f,34f*a.shortcutIconPercent/100f+a.shortcutIconLabelGap+
+            2*16f*a.shortcutTextPercent/100f*1.25f+2*a.shortcutVerticalPadding)*visual
+        val tileHeight=min(inner.height(),desiredTileHeight)
+        val tile=RectF(inner.left,inner.centerY()-tileHeight/2,inner.left+tileWidth,inner.centerY()+tileHeight/2)
         val desiredRowHeight=maxOf(38f,24f*a.listTextPercent/100f+8f)*visual
         val rowHeight=min(inner.height(),desiredRowHeight)
         val row=RectF(tile.right+gap,inner.centerY()-rowHeight/2,inner.right,inner.centerY()+rowHeight/2)
