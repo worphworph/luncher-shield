@@ -51,6 +51,9 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private var openingTimeout:Runnable?=null
     private var openingCachedMode:PanelPlaybackMode?=null
     private var keys=HotkeySequence()
+    private var captureCallback:((Int?)->Unit)?=null
+    private var captureDown:Pair<Int,Int>?=null
+    private var captureDownCallback:((Int?)->Unit)?=null
     private var ownScreenOff=false
     private var waking=false
     // Transient, non-identifying state for diagnosing an unavailable overlay; no key/text logs.
@@ -71,21 +74,61 @@ class SmartHomeHotkeyService:AccessibilityService() {
         config=store.read()
         if(previous!=config) { keys.reset(); if(opening.pending) cancelPendingOpen() }
         if(previous!=config && panelSlide?.isClosing==true) closePanel()
-        val info=serviceInfo ?: return
-        info.eventTypes=0
         val centerEnabled=config.enabled && SafeRemoteKeys.allowed(config.key)
         val enabled=config.enabled && (centerEnabled || config.wakeTv.validFor(config.key))
-        info.flags=if(enabled) info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
-            else info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
-        serviceInfo=info
+        refreshKeyFilter()
         playbackPreflight.configure(centerEnabled && config.appearance.needsPlaybackBrightnessDetection())
         if(!enabled) { closePanel(); ownScreenOff=false }
     }
     override fun onAccessibilityEvent(event:AccessibilityEvent?) = Unit
-    override fun onInterrupt() { keys.reset();closePanel() }
+    override fun onInterrupt() { keys.reset();captureDown=null;captureDownCallback=null;val callback=captureCallback;endKeyCapture();callback?.invoke(null);closePanel() }
+
+    private fun refreshKeyFilter() {
+        val info=serviceInfo ?: return
+        info.eventTypes=0
+        val enabled=config.enabled && (SafeRemoteKeys.allowed(config.key) || config.wakeTv.validFor(config.key))
+        info.flags=if(enabled || captureCallback!=null || captureDown!=null)
+            info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
+        else info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
+        serviceInfo=info
+    }
+    private fun beginKeyCapture(callback:(Int?)->Unit) {
+        keys.reset();cancelPendingOpen()
+        captureCallback=callback
+        refreshKeyFilter()
+    }
+    private fun endKeyCapture() {
+        captureCallback=null;captureDownCallback=null
+        // Consume a matching UP even if the dialog closed after its DOWN.
+        refreshKeyFilter()
+    }
+    private fun captureKey(event:KeyEvent):Boolean? {
+        val key=event.keyCode
+        val identity=key to event.deviceId
+        if(captureDown==identity) {
+            if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0 && captureDownCallback==null && captureCallback!=null)
+                captureDownCallback=captureCallback
+            if(event.action==KeyEvent.ACTION_UP) {
+                captureDown=null
+                val callback=captureDownCallback
+                captureDownCallback=null
+                val current=callback!=null && captureCallback===callback
+                if(current) captureCallback=null
+                refreshKeyFilter()
+                if(current) callback?.invoke(if(event.isCanceled || key==KeyEvent.KEYCODE_BACK) null else key)
+            }
+            return true
+        }
+        if(captureCallback==null) return null
+        if(key!=KeyEvent.KEYCODE_BACK && !SafeRemoteKeys.allowed(key)) return false
+        if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0 && (captureDown==null || captureDownCallback==null)) {
+            captureDown=identity;captureDownCallback=captureCallback
+        }
+        return true
+    }
 
     override fun onKeyEvent(event:KeyEvent):Boolean {
-        if(configuring) { keys.reset();cancelPendingOpen();return false }
+        captureKey(event)?.let { return it }
         if(config.enabled && event.keyCode==config.key) receivedAssignedEvents++
         val result=keys.accept(event.keyCode,event.deviceId,event.action,event.repeatCount,
             config.enabled,config.key,ownScreenOff,config.wakeTv,event.eventTime,event.isCanceled,
@@ -144,7 +187,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         }
     }
     private fun openLauncherPanel():Boolean {
-        if(configuring || !config.enabled || !SafeRemoteKeys.allowed(config.key) || ownScreenOff) return false
+        if(captureCallback!=null || !config.enabled || !SafeRemoteKeys.allowed(config.key) || ownScreenOff) return false
         if(panel!=null) { toggleVisiblePanel();return true }
         if(launcherEntry && opening.released) {closePanel();return true}
         cancelPendingOpen()
@@ -285,12 +328,18 @@ class SmartHomeHotkeyService:AccessibilityService() {
         runCatching { windowManager.removeViewImmediate(current) }
     }
     override fun onDestroy() {
+        captureCallback=null;captureDown=null;captureDownCallback=null
         playbackPreflight.stop(); closePanel(); if(active?.get()===this) active=null
         super.onDestroy()
     }
     companion object {
         private var active:WeakReference<SmartHomeHotkeyService>?=null
-        internal var configuring=false
+        internal fun startKeyCapture(callback:(Int?)->Unit):Boolean {
+            val service=active?.get() ?: return false
+            service.beginKeyCapture(callback)
+            return true
+        }
+        internal fun stopKeyCapture() { active?.get()?.endKeyCapture() }
         internal fun openFromLauncher():Boolean=active?.get()?.openLauncherPanel() ?: false
         internal fun configurationChanged() { active?.get()?.reload() }
     }
