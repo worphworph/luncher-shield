@@ -71,14 +71,14 @@ internal fun profileColor(icon:ProfileIcon)=when(icon) {
 
 internal data class HomeProfile(
     val name:String,val actions:List<HomeAction>,val icon:ProfileIcon=ProfileIcon.STAR,
-    val materialIcon:String="",val iconColor:Int?=null
+    val materialIcon:String="",val iconColor:Int?=null,val iconOpacity:Int=100
 ) {
-    fun encode()=obj("name" to name,"actions" to JSONArray(actions.map { it.encode() }),"icon" to icon.key,"materialIcon" to materialIcon,"iconColor" to (iconColor ?: JSONObject.NULL))
+    fun encode()=obj("name" to name,"actions" to JSONArray(actions.map { it.encode() }),"icon" to icon.key,"materialIcon" to materialIcon,"iconColor" to (iconColor ?: JSONObject.NULL),"iconOpacity" to iconOpacity)
     companion object {
         fun decode(j:JSONObject)=HomeProfile(j.getString("name").take(80),j.getJSONArray("actions").let { a ->
             (0 until minOf(a.length(),20)).mapNotNull { HomeAction.decode(a.getJSONObject(it)) }
         },ProfileIcon.from(j.optString("icon")),j.optString("materialIcon").takeIf { it.matches(Regex("[a-z0-9_]{1,100}")) } ?: "",
-            if(j.has("iconColor") && !j.isNull("iconColor")) j.optInt("iconColor") or 0xff000000.toInt() else null)
+            if(j.has("iconColor") && !j.isNull("iconColor")) j.optInt("iconColor") or 0xff000000.toInt() else null,j.optInt("iconOpacity",100).coerceIn(0,100))
     }
 }
 internal enum class QuickAction(val title:String) {
@@ -124,13 +124,25 @@ internal data class ControlCenterAppearance(
     val surfaceOpacity:Int=100,val focusOpacity:Int=100,val textColor:Int?=null,
     val sdrBrightness:Int=100,val hdr10Brightness:Int=100,val dolbyBrightness:Int=100,
     val shortcutVerticalPadding:Int=4,val shortcutIconLabelGap:Int=3,
-    val moveFocusColor:Int=0xffffffff.toInt()
+    val moveFocusColor:Int=0xffffffff.toInt(),
+    val frameFocusColor:Int=0xffb1e6e4.toInt(),val frameFocusOpacity:Int=100,
+    val movingItemColor:Int=0xffb1e6e4.toInt(),val movingItemOpacity:Int=100,val textOpacity:Int=100
 ) {
     fun encode()=obj("radius" to radius,"opacity" to opacity,"panel" to panel,"surface" to surface,"accent" to accent,
         "widthPercent" to widthPercent,"shortcutTextPercent" to shortcutTextPercent,"shortcutIconPercent" to shortcutIconPercent,"listTextPercent" to listTextPercent,"surfaceOpacity" to surfaceOpacity,"focusOpacity" to focusOpacity,"textColor" to (textColor ?: JSONObject.NULL),"sdrBrightness" to sdrBrightness,"hdr10Brightness" to hdr10Brightness,"dolbyBrightness" to dolbyBrightness,
         "shortcutVerticalPadding" to shortcutVerticalPadding,"shortcutIconLabelGap" to shortcutIconLabelGap,
-        "moveFocusColor" to (moveFocusColor or 0xff000000.toInt()))
+        "moveFocusColor" to (moveFocusColor or 0xff000000.toInt()),"frameFocusColor" to (frameFocusColor or 0xff000000.toInt()),
+        "frameFocusOpacity" to frameFocusOpacity,"movingItemColor" to (movingItemColor or 0xff000000.toInt()),"movingItemOpacity" to movingItemOpacity,"textOpacity" to textOpacity)
     companion object {
+        private fun legacyAccent(j:JSONObject?)=(j?.optInt("accent",0xffb1e6e4.toInt()) ?: 0xffb1e6e4.toInt()) or 0xff000000.toInt()
+        private fun legacyStroke(j:JSONObject?):Int {
+            val accent=legacyAccent(j)
+            val opacity=j?.optInt("focusOpacity",100)?.coerceIn(0,100) ?: 100
+            if(opacity==100) return accent
+            val silver=0xffd3dce5.toInt();val f=opacity/100f
+            fun channel(shift:Int)=((((silver ushr shift) and 255)*(1-f)+((accent ushr shift) and 255)*f).toInt() shl shift)
+            return 0xff000000.toInt() or channel(16) or channel(8) or channel(0)
+        }
         fun decode(j:JSONObject?)=ControlCenterAppearance(
             j?.optInt("radius",6)?.coerceIn(0,24) ?: 6,j?.optInt("opacity",87)?.coerceIn(0,100) ?: 87,
             (j?.optInt("panel",0xff18212b.toInt()) ?: 0xff18212b.toInt()) or 0xff000000.toInt(),
@@ -148,7 +160,12 @@ internal data class ControlCenterAppearance(
             j?.optInt("dolbyBrightness",100)?.coerceIn(10,200) ?: 100,
             j?.optInt("shortcutVerticalPadding",4)?.coerceIn(0,50) ?: 4,
             j?.optInt("shortcutIconLabelGap",3)?.coerceIn(0,50) ?: 3,
-            (j?.optInt("moveFocusColor",0xffffffff.toInt()) ?: 0xffffffff.toInt()) or 0xff000000.toInt()
+            (j?.optInt("moveFocusColor",0xffffffff.toInt()) ?: 0xffffffff.toInt()) or 0xff000000.toInt(),
+            (j?.optInt("frameFocusColor",legacyStroke(j)) ?: legacyStroke(j)) or 0xff000000.toInt(),
+            j?.optInt("frameFocusOpacity",100)?.coerceIn(0,100) ?: 100,
+            (j?.optInt("movingItemColor",legacyAccent(j)) ?: legacyAccent(j)) or 0xff000000.toInt(),
+            j?.optInt("movingItemOpacity",100)?.coerceIn(0,100) ?: 100,
+            j?.optInt("textOpacity",100)?.coerceIn(0,100) ?: 100
         )
     }
 }
