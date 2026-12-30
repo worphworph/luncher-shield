@@ -124,7 +124,7 @@ internal data class ControlCenterAppearance(
     val surfaceOpacity:Int=100,val focusOpacity:Int=100,val textColor:Int?=null
 ) {
     fun encode()=obj("radius" to radius,"opacity" to opacity,"panel" to panel,"surface" to surface,"accent" to accent,
-        "widthPercent" to widthPercent,"shortcutTextPercent" to shortcutTextPercent,"shortcutIconPercent" to shortcutIconPercent,"listTextPercent" to listTextPercent,"surfaceOpacity" to surfaceOpacity,"focusOpacity" to focusOpacity,"textColor" to textColor)
+        "widthPercent" to widthPercent,"shortcutTextPercent" to shortcutTextPercent,"shortcutIconPercent" to shortcutIconPercent,"listTextPercent" to listTextPercent,"surfaceOpacity" to surfaceOpacity,"focusOpacity" to focusOpacity,"textColor" to (textColor ?: JSONObject.NULL))
     companion object {
         fun decode(j:JSONObject?)=ControlCenterAppearance(
             j?.optInt("radius",6)?.coerceIn(0,24) ?: 6,j?.optInt("opacity",87)?.coerceIn(0,100) ?: 87,
