@@ -954,7 +954,7 @@ class HomeActivity : Activity() {
     private fun openSettings() {
         window.decorView.removeCallbacks(ownAnimations)
         window.setWindowAnimations(R.style.Animation_Luncher_Home_UnderPanel)
-        startActivity(Intent(this, SettingsActivity::class.java))
+        SettingsActivity.openControlCenter(this)
     }
 
     // The Menu key opens the settings too, on remotes that have one; the top bar's entry is the

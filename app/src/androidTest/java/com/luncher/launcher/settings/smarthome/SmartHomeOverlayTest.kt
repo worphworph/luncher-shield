@@ -355,21 +355,13 @@ class SmartHomeOverlayTest {
         }
         val defaultActions=listOf("SYSTEM_SETTINGS","DEVICE_STATUS","RESTART_SHIELD","FIND_REMOTE","DEVICE_CONTROLS","APPEARANCE","LAUNCHER_SETUP")
         try {
-            ActivityScenario.launch(SettingsActivity::class.java).use { ordinarySettings ->
+            ActivityScenario.launch(SettingsActivity::class.java).use {
                 waitForFocus(SettingsActivity::class.java)
-                ordinarySettings.onActivity { activity ->
-                    val entries=activity.findViewById<android.view.ViewGroup>(com.luncher.launcher.settings.R.id.settings_entries)
-                    val rows=(0 until entries.childCount).map { entries.getChildAt(it) }.filter { it.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_title)!=null }
-                    val titles=rows.map { it.findViewById<android.widget.TextView>(com.luncher.launcher.settings.R.id.settings_entry_title).text.toString() }
-                    assertEquals(listOf("System settings","Device Status","Restart Shield","Find my remote","Appearance","Hide apps","Create folder tile","Layouts","Graphics optimization","Smart Home"),titles)
-                    for(row in rows) {
-                        assertEquals(View.GONE,row.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_end).visibility)
-                        assertEquals(View.VISIBLE,row.findViewById<View>(com.luncher.launcher.settings.R.id.settings_entry_icon).visibility)
-                        assertTrue(row.isFocusable)
-                    }
-                    assertTrue(rows.last().requestFocus())
-                }
-                device.pressDPadCenter();waitForFocus(SmartHomeSettingsActivity::class.java)
+                assertTrue(device.wait(Until.hasObject(By.text("Control Center")),5000))
+                assertFalse(device.hasObject(By.res(context.packageName,"settings_entries")))
+                click("Launcher setup")
+                click("Smart Home configuration")
+                waitForFocus(SmartHomeSettingsActivity::class.java)
                 click("Smart Home: Off");device.waitForIdle()
                 click("Control Center quick actions")
                 assertEquals(defaultActions,actionOrder())

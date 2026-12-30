@@ -38,6 +38,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private lateinit var store:SmartHomeStore
     private var config=SmartHomeConfig()
     private var panel:SmartHomePanel?=null
+    private var launcherEntry=false
     private val opening=PendingPanelOpen()
     private var openingWorker:ExecutorService?=null
     private var openingTimeout:Runnable?=null
@@ -107,6 +108,14 @@ class SmartHomeHotkeyService:AccessibilityService() {
             worker.shutdown()
         }
     }
+    private fun openLauncherPanel():Boolean {
+        if(configuring || !config.enabled || !SafeRemoteKeys.allowed(config.key) || ownScreenOff) return false
+        if(panel!=null) return true
+        cancelPendingOpen()
+        launcherEntry=true
+        openPanel()
+        return true
+    }
     private fun openPanel() {
         if(panel!=null || !config.enabled) return
         if(!config.appearance.needsPlaybackBrightnessDetection()) {
@@ -152,7 +161,8 @@ class SmartHomeHotkeyService:AccessibilityService() {
         val margin=(7*screenVisualScale(metrics.widthPixels,metrics.density)).toInt().coerceAtLeast(1)
         var view:SmartHomePanel?=null
         try {
-            val created=SmartHomePanel(this,store,::closePanel,mode) { off ->
+            val created=SmartHomePanel(this,store,::closePanel,mode,launcherEntry=launcherEntry,
+                screenOffAvailable={config.enabled && SafeRemoteKeys.allowed(config.key)}) { off ->
                 if(off) { ownScreenOff=true; closePanel() }
                 else ownScreenOff=false
             }
@@ -177,11 +187,20 @@ class SmartHomeHotkeyService:AccessibilityService() {
             created.requestFirstFocus()
         } catch(e:Exception) {
             lastOverlayFailure=e.javaClass.simpleName
+            val fallback=launcherEntry
+            launcherEntry=false
             if(panel===view && panel!=null) closePanel() else view?.dispose()
-            android.widget.Toast.makeText(this,"Smart Home overlay unavailable.",android.widget.Toast.LENGTH_SHORT).show()
+            if(fallback) {
+                // A failed overlay must not lock the user out of launcher settings.
+                runCatching {
+                    startActivity(android.content.Intent(this,com.luncher.launcher.settings.SettingsActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                }.onFailure { android.widget.Toast.makeText(this,"Control Center unavailable.",android.widget.Toast.LENGTH_SHORT).show() }
+            } else android.widget.Toast.makeText(this,"Smart Home overlay unavailable.",android.widget.Toast.LENGTH_SHORT).show()
         }
     }
     private fun closePanel() {
+        launcherEntry=false
         cancelPendingOpen()
         val current=panel ?: return
         panel=null
@@ -196,6 +215,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
     companion object {
         private var active:WeakReference<SmartHomeHotkeyService>?=null
         internal var configuring=false
+        internal fun openFromLauncher():Boolean=active?.get()?.openLauncherPanel() ?: false
         internal fun configurationChanged() { active?.get()?.reload() }
     }
 }

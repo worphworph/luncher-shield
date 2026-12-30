@@ -15,29 +15,27 @@ import com.luncher.domain.jobs.LatestRequest
 import com.luncher.domain.jobs.JobPriority
 import com.luncher.launcher.ui.screenSize
 import android.provider.Settings
-import android.view.View
-import android.widget.ImageView
+import android.view.Gravity
+import android.view.WindowManager
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import com.luncher.launcher.settings.smarthome.SmartHomePanel
+import com.luncher.launcher.settings.smarthome.SmartHomeStore
+import com.luncher.launcher.settings.smarthome.SmartHomeHotkeyService
+import com.luncher.launcher.settings.smarthome.QuickAction
+import com.luncher.launcher.settings.smarthome.PanelPlaybackMode
+import com.luncher.launcher.settings.smarthome.smartHomePanelWidthPx
+import com.luncher.launcher.settings.smarthome.screenVisualScale
 import android.widget.EditText
 import com.luncher.domain.apps.LayoutProfile
 import com.luncher.domain.apps.LayoutTile
 import java.io.ByteArrayOutputStream
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
 import com.luncher.domain.settings.SettingsEntry
-import com.luncher.domain.settings.settingsMenu
-import com.luncher.launcher.ui.stylePanel
-import com.luncher.domain.appearance.ColorRoles
-import com.luncher.launcher.ui.R as UiR
 
-/**
- * The settings panel: a side sheet over the home screen ([placeAsSheet]) that lists the entries of
- * [settingsMenu], each with its icon, its name, and where it goes. Back closes it, as any
- * activity, and the home screen's focus is where it was.
- *
- * What an entry shows and does is decided here, per kind of entry, in [label], [icon] and [open];
- * which entries exist and in which order is the domain's decision.
- */
+/** Local Control Center host and the existing launcher settings-dialog routes.
+ * Used even without the optional accessibility service. No legacy entry list is inflated. */
 class SettingsActivity : Activity() {
 
     private val main = Handler(Looper.getMainLooper())
@@ -45,26 +43,52 @@ class SettingsActivity : Activity() {
     private var optimizeDialog: AlertDialog? = null
     private val layoutFolder by lazy { LayoutFolder(this) }
     private var bannerListener: (() -> Unit)? = null
-    private lateinit var panel: View
-    private lateinit var entries: LinearLayout
+    private lateinit var panel: SmartHomePanel
     private var rebootClient:DeviceShizukuClient?=null
     private var rebootWorker:Thread?=null
-    private val theme by lazy { ScreenTheme(graph.appearanceSettings) { styleMenu(it) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.settings_activity)
-        panel = findViewById(R.id.settings_panel)
-        placeAsSheet(panel, graph.appearanceSettings.read().topBar, wrapContent = true)
-        // Only this menu loses the right 24dp icon + 16dp gap; preserve its label width.
-        panel.layoutParams = panel.layoutParams.apply {
-            width = minOf(width, resources.getDimensionPixelSize(R.dimen.settings_menu_sheet_width))
+        val store=SmartHomeStore(this)
+        val metrics=resources.displayMetrics
+        val width=smartHomePanelWidthPx(metrics.widthPixels,metrics.density,store.read().appearance.widthPercent)
+        val margin=(7*screenVisualScale(metrics.widthPixels,metrics.density)).toInt().coerceAtLeast(1)
+        val height=(metrics.heightPixels-2*margin).coerceAtLeast(1)
+        window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+        window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
+        window.attributes=window.attributes.apply {
+            gravity=Gravity.TOP or Gravity.END
+            x=margin;y=margin
+            this.width=width;this.height=height
+            windowAnimations=0
         }
-        entries = findViewById(R.id.settings_entries)
-        show(settingsMenu())
-        styleMenu(theme.roles)
-        entries.getChildAt(0)?.requestFocus()
+        panel=SmartHomePanel(this,store,::finish,
+            initialPlaybackMode=if(intent.hasExtra(CONTROL_CENTER_ENTRY)) PanelPlaybackMode.UNKNOWN else PanelPlaybackMode.SDR,
+            launcherEntry=true,screenOffAvailable={false},localRoute=::openLocalRoute) {}
+        panel.translationX=width.toFloat()
+        setContentView(panel)
+        window.setLayout(width,height)
+        panel.viewTreeObserver.addOnPreDrawListener(object:android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw():Boolean {
+                if(panel.viewTreeObserver.isAlive) panel.viewTreeObserver.removeOnPreDrawListener(this)
+                if(!isFinishing) panel.animate().translationX(0f).setDuration(160).start()
+                return true
+            }
+        })
+        panel.requestFirstFocus()
         consumeControlCenterRoute(intent)
+    }
+    private fun openLocalRoute(action:QuickAction):Boolean {
+        val entry=when(action) {
+            QuickAction.RESTART_SHIELD->SettingsEntry.RestartShield
+            QuickAction.FOLDERS->SettingsEntry.Folders
+            QuickAction.LAYOUTS->SettingsEntry.Layouts
+            QuickAction.GRAPHICS->SettingsEntry.OptimizeWallpapers
+            else->return false
+        }
+        open(entry)
+        return true
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -73,8 +97,6 @@ class SettingsActivity : Activity() {
         consumeControlCenterRoute(intent)
     }
 
-    // SettingsActivity is not exported; the combined overlay can reuse only these existing
-    // actions. Ordinary settings launches have no extra and remain completely unchanged.
     private fun consumeControlCenterRoute(intent:Intent) {
         val route=intent.getStringExtra(CONTROL_CENTER_ENTRY) ?: return
         intent.removeExtra(CONTROL_CENTER_ENTRY)
@@ -86,15 +108,10 @@ class SettingsActivity : Activity() {
             "GRAPHICS"->SettingsEntry.OptimizeWallpapers
             else->null
         } ?: return
-        entries.post { if(!isFinishing && !isDestroyed) open(entry) }
+        panel.post { if(!isFinishing && !isDestroyed) open(entry) }
     }
 
 
-
-    override fun onStart() {
-        super.onStart()
-        theme.start()
-    }
 
     override fun onStop() {
         super.onStop()
@@ -105,63 +122,14 @@ class SettingsActivity : Activity() {
         bannerListener = null
         optimizeDialog?.dismiss()
         optimizeDialog = null
-        theme.stop()
     }
 
-    private fun styleMenu(roles: ColorRoles) {
-        panel.stylePanel(roles)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        if (::panel.isInitialized) styleMenu(theme.roles)
-    }
-
-    private fun show(menu: List<SettingsEntry>) {
-        for (entry in menu) {
-            val view = layoutInflater.inflate(R.layout.settings_entry, entries, false)
-            view.findViewById<TextView>(R.id.settings_entry_title).setText(label(entry))
-            view.findViewById<ImageView>(R.id.settings_entry_icon).setImageResource(icon(entry))
-            view.findViewById<ImageView>(R.id.settings_entry_end).setImageResource(end(entry))
-            view.setOnClickListener { open(entry) }
-            entries.addView(view)
+    override fun onDestroy() {
+        if(::panel.isInitialized) {
+            panel.animate().cancel()
+            panel.dispose()
         }
-    }
-
-    private fun label(entry: SettingsEntry): Int = when (entry) {
-        SettingsEntry.HideApps -> R.string.settings_hide_apps
-        SettingsEntry.Appearance -> R.string.settings_appearance
-        SettingsEntry.Vpn -> R.string.settings_vpn
-        SettingsEntry.Notifications -> R.string.settings_notification_filters
-        SettingsEntry.DeviceStatus -> R.string.settings_device_status
-        SettingsEntry.SmartHome -> R.string.settings_smart_home
-        SettingsEntry.RestartShield -> R.string.settings_restart_shield
-        SettingsEntry.FindRemote -> R.string.settings_find_remote
-        SettingsEntry.Layouts -> R.string.settings_layouts
-        SettingsEntry.Folders -> R.string.settings_create_folder
-        SettingsEntry.OptimizeWallpapers -> R.string.settings_graphics_optimization
-        SettingsEntry.SystemSettings -> R.string.settings_system
-    }
-
-    private fun icon(entry: SettingsEntry): Int = when (entry) {
-        SettingsEntry.HideApps -> UiR.drawable.icon_eye_off
-        SettingsEntry.Appearance -> UiR.drawable.icon_palette
-        SettingsEntry.Vpn -> UiR.drawable.icon_tv
-        SettingsEntry.Notifications -> UiR.drawable.icon_notification_envelope
-        SettingsEntry.DeviceStatus -> UiR.drawable.icon_tv
-        SettingsEntry.SmartHome -> R.drawable.smart_home_lightbulb
-        SettingsEntry.RestartShield -> R.drawable.settings_restart
-        SettingsEntry.FindRemote -> R.drawable.settings_remote
-        SettingsEntry.Layouts -> UiR.drawable.icon_folder
-        SettingsEntry.Folders -> UiR.drawable.icon_folder
-        SettingsEntry.OptimizeWallpapers -> UiR.drawable.icon_image
-        SettingsEntry.SystemSettings -> UiR.drawable.icon_tv
-    }
-
-    /** At the entry's end: a screen of Luncher's, or another app. */
-    private fun end(entry: SettingsEntry): Int = when (entry) {
-        SettingsEntry.HideApps, SettingsEntry.Appearance, SettingsEntry.Vpn, SettingsEntry.Layouts, SettingsEntry.Folders, SettingsEntry.OptimizeWallpapers, SettingsEntry.Notifications, SettingsEntry.DeviceStatus, SettingsEntry.SmartHome -> UiR.drawable.icon_chevron
-        SettingsEntry.SystemSettings, SettingsEntry.RestartShield, SettingsEntry.FindRemote -> UiR.drawable.icon_open
+        super.onDestroy()
     }
 
     private fun open(entry: SettingsEntry) = when (entry) {
@@ -693,6 +661,15 @@ class SettingsActivity : Activity() {
                 context.startActivity(intent)
             }.isSuccess
         }
+        /** The gear opens the live overlay if available, otherwise the identical local panel. */
+        fun openControlCenter(context:android.content.Context):Boolean {
+            if(SmartHomeHotkeyService.openFromLauncher()) return true
+            return runCatching {
+                val intent=Intent(context,SettingsActivity::class.java)
+                if(context !is Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            }.isSuccess
+        }
         internal fun controlCenterIntent(context:android.content.Context,entry:String)=Intent(context,SettingsActivity::class.java).putExtra(CONTROL_CENTER_ENTRY,entry)
         private const val IMPORT_SCL = 201
         private const val IMPORT_PROFILE = 202
@@ -701,10 +678,7 @@ class SettingsActivity : Activity() {
     }
 
     /**
-     * Opens a panel of its own over this one (its theme is `Theme.Luncher.Settings.Panel`), in its
-     * place: the same side sheet ([placeAsSheet]), so it covers this one, which stays shown under
-     * it as it fades in and out, and with it the dimming of the home screen behind. The appearance
-     * editor is full-screen, and covers both.
+     * Opens the existing launcher settings screens over the Control Center.
      */
     private fun openOwnPanel(intent: Intent) = startActivity(intent)
 

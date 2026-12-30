@@ -43,6 +43,16 @@ internal fun shortcutGridNeighbor(index:Int,count:Int,key:Int):Int? {
     }
 }
 internal const val SHORTCUT_PAGE_SIZE=8
+/** A user may customize the quick list without losing the only route to launcher settings. */
+internal val launcherPrimaryActions=listOf(QuickAction.SYSTEM_SETTINGS,QuickAction.DEVICE_STATUS,
+    QuickAction.RESTART_SHIELD,QuickAction.FIND_REMOTE,QuickAction.APPEARANCE)
+internal val launcherSetupActions=listOf(QuickAction.HIDE_APPS,QuickAction.FOLDERS,QuickAction.LAYOUTS,
+    QuickAction.GRAPHICS,QuickAction.SMART_HOME)
+internal fun launcherQuickActions(actions:List<QuickAction>,enabled:Boolean):List<QuickAction> =
+    (actions.filter { enabled || it!=QuickAction.DEVICE_CONTROLS }+QuickAction.LAUNCHER_SETUP).distinct()
+internal fun launcherSetupEntries(quick:List<QuickAction>,launcherEntry:Boolean):List<QuickAction> =
+    launcherSetupActions+(if(launcherEntry) launcherPrimaryActions.filter { it !in quick } else emptyList())
+
 internal fun cycleModeTitle(mode:String?):String?=when(mode) {
     "STANDARD"->"Standard"
     "SURROUND"->"Surround"
@@ -94,6 +104,9 @@ internal fun centerRowSizes(viewport:Int,scale:Float,gridRows:Int,actions:Int,a:
 internal class SmartHomePanel(
     context:Context,private val store:SmartHomeStore,private val close:()->Unit,
     initialPlaybackMode:PanelPlaybackMode=PanelPlaybackMode.UNKNOWN,
+    private val launcherEntry:Boolean=false,
+    private val screenOffAvailable:()->Boolean={true},
+    private val localRoute:(QuickAction)->Boolean={false},
     private val screenState:(Boolean)->Unit
 ):LinearLayout(context) {
     private enum class Category(val title:String,val icon:Int) {
@@ -356,6 +369,7 @@ internal class SmartHomePanel(
     private fun actionAvailable(a:QuickAction)=a.availableOn(android.os.Build.MANUFACTURER)
     private fun openQuickAction(a:QuickAction) {
         if(!actionAvailable(a)) return
+        if(localRoute(a)) return
         when(a) {
             QuickAction.DEVICE_CONTROLS->deviceControls()
             QuickAction.LAUNCHER_SETUP->launcherSetup()
@@ -387,7 +401,7 @@ internal class SmartHomePanel(
     }
     private fun launcherSetup() {
         active=Category.SHORTCUTS;page("Launcher setup",{ shortcuts(focusAction=QuickAction.LAUNCHER_SETUP) })
-        for(a in listOf(QuickAction.HIDE_APPS,QuickAction.FOLDERS,QuickAction.LAYOUTS,QuickAction.GRAPHICS,QuickAction.SMART_HOME))
+        for(a in launcherSetupEntries(cfg.quickActions,launcherEntry).filter(::actionAvailable))
             button(a.title,actionIcon(a)) { openQuickAction(a) }
         requestFirstFocus()
     }
@@ -400,7 +414,7 @@ internal class SmartHomePanel(
     }
     private fun refreshCycleModeOnOpen() {
         val config=cfg
-        if(config.soundbarEndpoint()==null || config.profiles.none { it.isSingleModeCycle() }) return
+        if((launcherEntry && !config.enabled) || config.soundbarEndpoint()==null || config.profiles.none { it.isSingleModeCycle() }) return
         val epoch=++modeReadGeneration
         worker.execute {
             val mode=runCatching { SoundbarClient().currentMode(config) }.getOrNull()
@@ -411,12 +425,12 @@ internal class SmartHomePanel(
     }
     private fun shortcuts(focusIndex:Int?=null,headerFocus:Boolean=false,focusAction:QuickAction?=null) {
         active=Category.SHORTCUTS
-        val config=cfg;val profiles=moveDraft ?: config.profiles
+        val config=cfg;val profiles=if(launcherEntry && !config.enabled) emptyList() else moveDraft ?: config.profiles
         val pageCount=shortcutPageCount(profiles.size)
         shortcutPage=(focusIndex?.div(SHORTCUT_PAGE_SIZE) ?: shortcutPage).coerceIn(0,pageCount-1)
         val start=shortcutPage*SHORTCUT_PAGE_SIZE
         val shown=profiles.drop(start).take(SHORTCUT_PAGE_SIZE)
-        val quick=config.quickActions
+        val quick=if(launcherEntry) launcherQuickActions(config.quickActions,config.enabled) else config.quickActions
         val title=if(pageCount>1) {
             (if(shortcutPage>0) "‹  " else "    ")+"Control Center"+(if(shortcutPage+1<pageCount) "  ›" else "    ")
         } else "Control Center"
@@ -762,10 +776,18 @@ internal class SmartHomePanel(
         requestFirstFocus()
     }
     private fun run(actions:List<HomeAction>) {
+        if(launcherEntry && actions.any { it.kind==ActionKind.TV_SCREEN_OFF } && !screenOffAvailable()) {
+            message("Enable Smart Home's accessibility service before turning the screen off.")
+            return
+        }
         if(actions.any { it.kind==ActionKind.TV_SCREEN_OFF }) confirmScreenOff(actions) else runNow(actions)
     }
     private fun runNow(actions:List<HomeAction>,returnPage:()->Unit=::showSelected) {
         val config=cfg
+        if(launcherEntry && (!config.enabled || (actions.any { it.kind==ActionKind.TV_SCREEN_OFF } && !screenOffAvailable()))) {
+            message("Enable Smart Home and its accessibility service before turning the screen off.")
+            return
+        }
         val cycle=actions.size==1 && actions[0].kind==ActionKind.SOUNDBAR_NEXT_MODE
         val modeChange=actions.any { it.kind==ActionKind.SOUNDBAR_NEXT_MODE || it.kind==ActionKind.SOUNDBAR_MODE }
         if(modeChange) modeReadGeneration++
