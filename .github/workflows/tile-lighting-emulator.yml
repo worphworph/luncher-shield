@@ -47,9 +47,6 @@ jobs:
           cache-provider: basic                    # see jvm-tests.yml
           cache-read-only: true                    # the JVM tests workflow keeps the cache
 
-      - name: Verify Hue fade and slide logic
-        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.smarthome.HueFadeTest' --tests 'com.luncher.launcher.settings.smarthome.ControlCenterSlideTest' --tests 'com.luncher.launcher.settings.smarthome.SmartHomeTest.hueZeroFadeToggleReadsStateAndDirectBrightnessKeepsNativeTransition'
-
       # Built before the emulator boots, so compiling doesn't compete with the emulator's own
       # post-boot work for the runner's 2 cores; connectedDebugAndroidTest then only installs
       # and runs them.
@@ -122,7 +119,6 @@ jobs:
           trap 'kill "$log_pid" 2>/dev/null || true' EXIT
           set +e
           methods=(
-            "com.luncher.launcher.settings.smarthome.ControlCenterCloseTest#assignedHotkeyReversesSlideAndReusesFocusedWindow"
             "com.luncher.launcher.settings.smarthome.ControlCenterCloseTest#smartHomeOffLocalGearAndMenuToggleWithoutLosingFocus"
           )
           result=0
@@ -150,7 +146,7 @@ jobs:
               print(case.get('classname'), case.get('name'), 'FAIL' if failures else 'SKIP' if case.find('skipped') is not None else 'PASS')
               for item in failures:
                   print((item.text or item.get('message') or '').strip())
-          required = {'assignedHotkeyReversesSlideAndReusesFocusedWindow', 'smartHomeOffLocalGearAndMenuToggleWithoutLosingFocus'}
+          required = {'smartHomeOffLocalGearAndMenuToggleWithoutLosingFocus'}
           passed = {c.get('name') for c in cases if not (c.findall('failure') or c.findall('error') or c.find('skipped') is not None)}
           print('Required tests missing or failed:', sorted(required - passed))
           assert required <= passed

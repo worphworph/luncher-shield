@@ -35,6 +35,7 @@ import com.luncher.launcher.settings.smarthome.ControlCenterSlide
 import com.luncher.domain.apps.LayoutProfile
 import com.luncher.domain.apps.LayoutTile
 import java.io.ByteArrayOutputStream
+import java.lang.ref.WeakReference
 import android.widget.LinearLayout
 import android.widget.Toast
 import com.luncher.domain.settings.SettingsEntry
@@ -141,7 +142,24 @@ class SettingsActivity : Activity() {
         optimizeDialog = null
     }
 
+    override fun onResume() {
+        super.onResume()
+        visibleLocal=WeakReference(this)
+    }
+
+    override fun onPause() {
+        if(visibleLocal?.get()===this) visibleLocal=null
+        super.onPause()
+    }
+
+    private fun toggleVisibleLocal():Boolean {
+        if(!::panelSlide.isInitialized || isFinishing || isDestroyed) return false
+        panelSlide.toggle()
+        return true
+    }
+
     override fun onDestroy() {
+        if(visibleLocal?.get()===this) visibleLocal=null
         if(::panelSlide.isInitialized) panelSlide.cancel()
         if(::panel.isInitialized) {
             panel.animate().cancel()
@@ -663,6 +681,9 @@ class SettingsActivity : Activity() {
     private fun layoutError() = Toast.makeText(this, R.string.settings_layout_error, Toast.LENGTH_LONG).show()
 
     companion object {
+        // Main-thread-only, weak reference: the currently resumed local fallback is
+        // toggled directly rather than relying on a second Activity launch/task.
+        private var visibleLocal:WeakReference<SettingsActivity>?=null
         private const val CONTROL_CENTER_ENTRY="com.luncher.launcher.settings.CONTROL_CENTER_ENTRY"
         /** The same NVIDIA locator action, without opening Luncher's Settings first. */
         internal fun launchRemoteLocator(context:android.content.Context):Boolean {
@@ -681,6 +702,7 @@ class SettingsActivity : Activity() {
         }
         /** The gear opens the live overlay if available, otherwise the identical local panel. */
         fun openControlCenter(context:android.content.Context):Boolean {
+            if(Looper.myLooper()==Looper.getMainLooper() && visibleLocal?.get()?.toggleVisibleLocal()==true) return true
             if(SmartHomeHotkeyService.openFromLauncher()) return true
             return runCatching {
                 val intent=Intent(context,SettingsActivity::class.java)
