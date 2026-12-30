@@ -551,6 +551,7 @@ class SmartHomeSettingsActivity:Activity() {
         button("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity ?: a.opacity)) };centerAppearance() } }
         button("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity ?: a.surfaceOpacity)) };centerAppearance() } }
         button("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity ?: a.focusOpacity)) };centerAppearance() } }
+        button("Move focus color") { chooseCenterColor("Move focus color",a.moveFocusColor,null) { v,_ -> save { it.copy(appearance=it.appearance.copy(moveFocusColor=(v ?: 0xffffffff.toInt()) or 0xff000000.toInt())) };centerAppearance() } }
         button("Text color") { chooseCenterColor("Text color",a.textColor,null) { v,_ -> save { it.copy(appearance=it.appearance.copy(textColor=v)) };centerAppearance() } }
         button("SDR brightness · ${a.sdrBrightness}%") { number("SDR brightness (%)",10,200,a.sdrBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(sdrBrightness=v)) };centerAppearance() } }
         button("HDR10 brightness · ${a.hdr10Brightness}%") { number("HDR10 brightness (%)",10,200,a.hdr10Brightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(hdr10Brightness=v)) };centerAppearance() } }
@@ -597,7 +598,8 @@ class SmartHomeSettingsActivity:Activity() {
                 val addition=candidates[i];edit { QuickActionEdit.add(it,addition,manufacturer) }
             }
         }
-        button("Reset quick actions") { save { c -> c.copy(quickActions=QuickAction.defaults) };quickActions() }
+        button("Reset quick actions") { save { c -> c.copy(quickActions=QuickAction.defaults,menuOrders=c.menuOrders-MenuOrder.ROOT_REQUIRED_SETUP) };quickActions() }
+        button("Reset submenu ordering") { save { c -> c.copy(menuOrders=emptyMap()) };quickActions() }
         button("Back") { showMain() }
     }
     private fun choices(title:String,labels:List<String>,choose:(Int)->Unit) {

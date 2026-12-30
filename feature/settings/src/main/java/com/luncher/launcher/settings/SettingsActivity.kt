@@ -78,7 +78,7 @@ class SettingsActivity : Activity() {
         // the right rather than relying on a device-specific floating Activity window size.
         val surface=FrameLayout(this).apply {
             addView(panel,FrameLayout.LayoutParams(width,height,Gravity.END or Gravity.TOP).apply {
-                marginEnd=margin;topMargin=margin
+                marginEnd=0;topMargin=margin
             })
         }
         setContentView(surface)
