@@ -122,6 +122,17 @@ jobs:
           result=$?
           mkdir -p "$RUNNER_TEMP/final-test-results/ink"
           cp -a app/build/outputs/androidTest-results/connected/. "$RUNNER_TEMP/final-test-results/ink/" || true
+          # Retain evidence from each completed draw even when a later assertion fails.
+          for size in 100 25 200; do
+            adb exec-out run-as com.luncher.launcher.shield cat "files/shortcut-ink-$size.png" > "$RUNNER_TEMP/shortcut-ink-$size.png" || true
+            python3 - "$RUNNER_TEMP/shortcut-ink-$size.png" "$size" <<'PY'
+          import pathlib,base64,sys
+          data=pathlib.Path(sys.argv[1]).read_bytes()
+          if data.startswith(b'\x89PNG\r\n\x1a\n'):
+              encoded=base64.b64encode(data).decode()
+              for i in range(0,len(encoded),4096): print('SHORTCUT_INK_PNG '+sys.argv[2]+' '+encoded[i:i+4096])
+          PY
+          done
           exit "$result"
 
       - name: Record instrumentation results

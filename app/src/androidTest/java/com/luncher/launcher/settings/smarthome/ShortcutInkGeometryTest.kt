@@ -181,8 +181,12 @@ class ShortcutInkGeometryTest {
                             }
                             return android.graphics.Rect(left,top,right,bottom)
                         }
-                        val green=colorBounds {c -> android.graphics.Color.green(c)>170 && android.graphics.Color.red(c)<80 && android.graphics.Color.blue(c)<80}
-                        val amber=colorBounds {c -> android.graphics.Color.red(c)>200 && android.graphics.Color.green(c) in 120..230 && android.graphics.Color.blue(c)<80}
+                        // At 25%, 4px text may consist entirely of partially covered antialiased
+                        // pixels. Classify relative foreground chroma, not nearly opaque RGB only.
+                        val green=colorBounds {c -> val r=android.graphics.Color.red(c);val g=android.graphics.Color.green(c);val b=android.graphics.Color.blue(c);g-r>16 && g-b>16}
+                        val amber=colorBounds {c -> val r=android.graphics.Color.red(c);val g=android.graphics.Color.green(c);val b=android.graphics.Color.blue(c);r-g>8 && g-b>10}
+                        if(name=="Bright") java.io.File(context.filesDir,"shortcut-ink-$size.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it) }
+                        println("SHORTCUT_SCAN $size/$name textSize=${tile.textSize} icon=$green label=$amber")
                         bitmap.recycle()
                         assertFalse("Visible icon ink $name/$size",green.isEmpty);assertFalse("Visible label ink $name/$size",amber.isEmpty)
                         val scale=tile.textSize/(16f*size/100f)
