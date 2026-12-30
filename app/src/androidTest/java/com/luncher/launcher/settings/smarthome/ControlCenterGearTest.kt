@@ -1,6 +1,7 @@
 package com.luncher.launcher.settings.smarthome
 
 import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
 import android.util.AtomicFile
 import android.view.View
@@ -57,6 +58,9 @@ class ControlCenterGearTest {
         write(file,config.toString().toByteArray(Charsets.UTF_8))
         try {
             device.pressHome();waitForHomeScreen()
+            // The fresh Android TV AVD still has Google's launcher as its default home.
+            // Start Luncher's real HomeActivity explicitly; do not change system defaults.
+            context.startActivity(Intent(context,HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             waitForFocus(HomeActivity::class.java)
             instrumentation.runOnMainSync {
                 val activity=ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
