@@ -167,4 +167,18 @@ class HueFadeTest {
         assertTrue(r.bridge.lamps.values.all { it.on })
         assertTrue(r.snapshot.isEmpty())
     }
+    @Test fun existingSceneRecallCancelsOnlyItsPendingFadeWithoutASecondCommand() {
+        val r=Rig()
+        r.hue().apply(config,toggle)
+        val scene=HomeAction(ActionKind.HUE_SCENE,"groups/1",detail="scene123")
+        assertEquals("Accepted · scene recall",r.hue().apply(config,scene))
+        val body=r.bridge.writes.last().body
+        assertEquals("scene123",body.getString("scene"))
+        assertFalse(body.has("on"));assertFalse(body.has("transitiontime"))
+        assertTrue(r.clock.tasks.single().canceled)
+        val count=r.bridge.writes.size
+        r.clock.fireEvenCanceled()
+        assertEquals(count,r.bridge.writes.size)
+    }
+
 }
