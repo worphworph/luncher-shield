@@ -427,7 +427,11 @@ class SmartHomeSettingsActivity:Activity() {
         dialog.show()
     }
     /** Control Center only: local color/opacity draft, cancel never writes settings. */
-    private fun chooseCenterColor(title:String,current:Int?,opacity:Int,allowDefault:Boolean=false,fallback:Int=0xffd3dce5.toInt(),chosen:(Int?,Int)->Unit) {
+    private fun chooseCenterColor(title:String,current:Int?,opacity:Int,allowDefault:Boolean=false,fallback:Int=0xffd3dce5.toInt(),chosen:(Int?,Int)->Unit) =
+        chooseCenterColorDraft(title,current,opacity,allowDefault,fallback,null) { color,alpha,_ -> chosen(color,alpha) }
+
+    private fun chooseCenterColorDraft(title:String,current:Int?,opacity:Int,allowDefault:Boolean,fallback:Int,
+                                       rightEdge:Int?,chosen:(Int?,Int,Int?)->Unit) {
         var baseColor=current
         val initialColor=current ?: fallback
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(10),dp(18),dp(10)) }
@@ -435,35 +439,42 @@ class SmartHomeSettingsActivity:Activity() {
         val rgb=TextView(this).apply { gravity=android.view.Gravity.CENTER }
         val sliders=mutableListOf<SeekBar>()
         val labels=mutableListOf<TextView>()
-        val names=listOf("Red","Green","Blue","Opacity")
-        val initial=intArrayOf(Color.red(initialColor),Color.green(initialColor),Color.blue(initialColor),opacity)
+        val names=listOf("Red","Green","Blue","Opacity")+(if(rightEdge!=null) listOf("Right edge opacity") else emptyList())
+        val initial=intArrayOf(Color.red(initialColor),Color.green(initialColor),Color.blue(initialColor),opacity,rightEdge ?: 0)
         var colorChanged=false
         fun selectedColor():Int?=if(!colorChanged) baseColor else Color.rgb(sliders[0].progress,sliders[1].progress,sliders[2].progress)
         fun update() {
             val selected=selectedColor();val color=selected ?: fallback
             val alpha=sliders[3].progress*255/100
             swatch.background=GradientDrawable().apply { setColor(Color.argb(alpha,Color.red(color),Color.green(color),Color.blue(color)));cornerRadius=dp(6).toFloat();setStroke(dp(1),0xff8b929a.toInt()) }
-            rgb.text=if(selected==null) "Default" else String.format("#%06X",color and 0xffffff)
-            for(i in names.indices) labels[i].text=names[i]+" · "+sliders[i].progress+(if(i==3) "%" else "")
+            rgb.text=if(selected==null && rightEdge!=null) "Default (legacy border & separators)" else if(selected==null) "Default" else String.format("#%06X",color and 0xffffff)
+            for(i in names.indices) labels[i].text=if(i==3 && selected==null && rightEdge!=null) "Opacity · Legacy"
+                else names[i]+" · "+sliders[i].progress+(if(i>=3) "%" else "")
         }
         panel.addView(swatch,LinearLayout.LayoutParams(-1,dp(48)));panel.addView(rgb)
         for(i in names.indices) {
             val label=TextView(this)
             val bar=SeekBar(this).apply {
                 id=View.generateViewId();max=if(i<3) 255 else 100;progress=initial[i].coerceIn(0,max)
-                keyProgressIncrement=if(i==3) 5 else 1
+                keyProgressIncrement=if(i>=3) 5 else 1
                 isFocusable=true;isFocusableInTouchMode=true;contentDescription=names[i]
             }
             labels.add(label);sliders.add(bar);panel.addView(label);panel.addView(bar)
         }
         update()
         for(i in sliders.indices) sliders[i].setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(b:SeekBar,p:Int,fromUser:Boolean) { if(fromUser && i<3) colorChanged=true;update() }
+            override fun onProgressChanged(b:SeekBar,p:Int,fromUser:Boolean) {
+                if(fromUser && i<3) colorChanged=true
+                // Altering the common opacity explicitly leaves the legacy two-color mode.
+                if(fromUser && i==3 && rightEdge!=null && selectedColor()==null) baseColor=fallback
+                update()
+            }
             override fun onStartTrackingTouch(b:SeekBar)=Unit
             override fun onStopTrackingTouch(b:SeekBar)=Unit
         })
-        val dialog=AlertDialog.Builder(this).setTitle(title).setView(panel)
-            .setPositiveButton("OK") { _,_->chosen(selectedColor(),sliders[3].progress) }
+        val body:View=if(rightEdge!=null) ScrollView(this).apply {addView(panel)} else panel
+        val dialog=AlertDialog.Builder(this).setTitle(title).setView(body)
+            .setPositiveButton("OK") { _,_->chosen(selectedColor(),sliders[3].progress,sliders.getOrNull(4)?.progress) }
             .setNegativeButton("Cancel",null).setNeutralButton("Presets",null).create()
         dialog.setOnShowListener {
             val ok=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -486,6 +497,7 @@ class SmartHomeSettingsActivity:Activity() {
                     baseColor=colors[i].second;colorChanged=false
                     val v=baseColor ?: fallback
                     sliders[0].progress=Color.red(v);sliders[1].progress=Color.green(v);sliders[2].progress=Color.blue(v)
+                    if(rightEdge!=null && baseColor==null) {sliders[3].progress=27;sliders[4].progress=0}
                     update();presets.requestFocus()
                 }.setNegativeButton("Back",null).create()
                 picker.setOnShowListener {picker.listView.isFocusable=true;picker.listView.setSelection(colors.indexOfFirst {it.second==selectedColor()}.coerceAtLeast(0));picker.listView.requestFocus()}
@@ -521,6 +533,13 @@ class SmartHomeSettingsActivity:Activity() {
         button("Shortcut icon / label spacing · ${a.shortcutIconLabelGap} dp") { number("Shortcut icon / label spacing (dp)",0,50,a.shortcutIconLabelGap,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconLabelGap=v)) };centerAppearance() } }
         button("List text and icon size · ${a.listTextPercent}%") { number("List text and icon size (%)",25,200,a.listTextPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(listTextPercent=v)) };centerAppearance() } }
         button("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity)) };centerAppearance() } }
+        button("Panel border & separators") {
+            chooseCenterColorDraft("Panel border & separators",a.panelBorderColor,a.panelBorderOpacity,true,
+                0xff6a7b8d.toInt(),a.rightEdgeOpacity) { color,opacity,right ->
+                save { c -> c.copy(appearance=c.appearance.copy(panelBorderColor=color,panelBorderOpacity=opacity,rightEdgeOpacity=right ?: a.rightEdgeOpacity)) }
+                centerAppearance()
+            }
+        }
         button("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity)) };centerAppearance() } }
         button("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity)) };centerAppearance() } }
         button("Frame focus color") { chooseCenterColor("Frame focus color",a.frameFocusColor,a.frameFocusOpacity) { v,opacity -> save { c -> val old=c.appearance;val color=v ?: old.frameFocusColor;c.copy(appearance=old.copy(frameFocusColor=color,frameFocusOpacity=opacity,moveFocusColor=if(color!=a.frameFocusColor) color else old.moveFocusColor)) };centerAppearance() } }
