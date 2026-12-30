@@ -104,7 +104,7 @@ class SmartHomeTest {
         val custom=old.copy(widthPercent=28,shortcutTextPercent=125,shortcutIconPercent=85,listTextPercent=115)
         assertEquals(custom,ControlCenterAppearance.decode(custom.encode()))
         val clamped=ControlCenterAppearance.decode(JSONObject().put("widthPercent",100).put("shortcutTextPercent",1).put("shortcutIconPercent",200).put("listTextPercent",0))
-        assertEquals(28,clamped.widthPercent);assertEquals(85,clamped.shortcutTextPercent);assertEquals(125,clamped.shortcutIconPercent);assertEquals(85,clamped.listTextPercent)
+        assertEquals(28,clamped.widthPercent);assertEquals(25,clamped.shortcutTextPercent);assertEquals(200,clamped.shortcutIconPercent);assertEquals(25,clamped.listTextPercent)
         for(sizes in listOf(ControlCenterAppearance(),ControlCenterAppearance(shortcutTextPercent=125,shortcutIconPercent=125,listTextPercent=125),
             ControlCenterAppearance(shortcutTextPercent=85,shortcutIconPercent=85,listTextPercent=85))) {
             val rows=centerRowSizes(960,1f,4,7,sizes)

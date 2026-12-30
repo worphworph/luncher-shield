@@ -50,6 +50,11 @@ internal fun cycleModeTitle(mode:String?):String?=when(mode) {
     "GAME"->"Game Pro"
     else->null
 }
+/** Verified actions and expected asynchronous Hue scene/fade requests are quiet.
+ * Readback mismatches and genuine failures remain visible; no protocol semantics change. */
+internal fun ActionResult.needsUserFeedback():Boolean = !success ||
+    !(message=="Verified" || message.startsWith("Verified · ") ||
+        (action.kind.area==DeviceArea.LIGHTING && (message=="Accepted · scene recall" || message=="Accepted · transition requested")))
 internal fun HomeProfile.isSingleModeCycle()=actions.size==1 && actions[0].kind==ActionKind.SOUNDBAR_NEXT_MODE
 internal fun shortcutPageCount(count:Int)=maxOf(1,(count+SHORTCUT_PAGE_SIZE-1)/SHORTCUT_PAGE_SIZE)
 internal fun pagedMoveNeighbor(index:Int,count:Int,key:Int):Int? {
@@ -67,15 +72,15 @@ internal fun pagedMoveNeighbor(index:Int,count:Int,key:Int):Int? {
 }
 internal data class CenterRowSizes(val tile:Int,val action:Int)
 /** Fit a uniform row grid to the real viewport, keeping text/icon minima and sensible caps. */
-internal fun centerRowSizes(viewport:Int,scale:Float,gridRows:Int,actions:Int,a:ControlCenterAppearance):CenterRowSizes {
+internal fun centerRowSizes(viewport:Int,scale:Float,gridRows:Int,actions:Int,a:ControlCenterAppearance,measuredTileMin:Int=0,measuredActionMin:Int=0):CenterRowSizes {
     fun px(n:Float)=(n*scale+.5f).toInt().coerceAtLeast(1)
     val gap=2*px(3f)
     val divider=if(gridRows>0 && actions>0) px(1f)+2*px(6f) else 0
     val free=(viewport-gap*(gridRows+actions)-divider).coerceAtLeast(0)
-    val minTile=px(34f*a.shortcutIconPercent/100f+3f+2*16f*a.shortcutTextPercent/100f*1.25f+8f)
-    val minAction=px(maxOf(24f*a.listTextPercent/100f,18f*a.listTextPercent/100f*1.25f)+8f)
+    val minTile=maxOf(measuredTileMin,px(34f*a.shortcutIconPercent/100f+a.shortcutIconLabelGap+2*16f*a.shortcutTextPercent/100f*1.25f+2*a.shortcutVerticalPadding))
+    val minAction=maxOf(measuredActionMin,px(maxOf(24f*a.listTextPercent/100f,18f*a.listTextPercent/100f*1.25f)+8f))
     val maxTile=maxOf(minTile,px(108f));val maxAction=maxOf(minAction,px(76f))
-    fun tile(u:Float)=(u*1.38f+.5f).toInt().coerceIn(minTile,maxTile)
+    fun tile(u:Float)=(u*1.38f+2*(a.shortcutVerticalPadding-4)*scale+.5f).toInt().coerceIn(minTile,maxTile)
     fun row(u:Float)=(u+.5f).toInt().coerceIn(minAction,maxAction)
     if(minTile*gridRows+minAction*actions>free) return CenterRowSizes(minTile,minAction)
     var low=0f;var high=maxOf(maxTile/1.38f,maxAction.toFloat())+1f
@@ -181,7 +186,7 @@ internal class SmartHomePanel(
             if(custom==null) setTint(profile?.let { it.iconColor ?: profileColor(it.icon) } ?: adaptiveForeground(rowColor))
         }
         if(tab || tile) {
-            button.setCompoundDrawables(null,graphic,null,null);button.compoundDrawablePadding=dp(if(tile)3 else 0)
+            button.setCompoundDrawables(null,graphic,null,null);button.compoundDrawablePadding=dp(if(tile)appearance.shortcutIconLabelGap else 0)
             button.gravity=Gravity.CENTER;button.includeFontPadding=false
             button.visualText(if(tile) 16f*appearance.shortcutTextPercent/100f else 13f)
         } else {
@@ -257,13 +262,29 @@ internal class SmartHomePanel(
     private fun separatorParams()=LayoutParams(-1,dp(1)).apply {
         topMargin=dp(6);bottomMargin=dp(6);marginStart=dp(5);marginEnd=dp(5)
     }
-    private fun rowSizes(gridRows:Int,actions:Int):CenterRowSizes {
+    private fun rowSizes(gridRows:Int,actions:Int,measure:Boolean=false):CenterRowSizes {
         val available=scroll.height.takeIf { it>0 } ?: (resources.displayMetrics.heightPixels-dp(95)).coerceAtLeast(1)
-        return centerRowSizes(available,visualScale,gridRows,actions,appearance)
+        // Actual wrapping can be much taller at 200%, especially for a narrow panel.
+        // Preserve the selected text size and let the existing ScrollView expose all rows.
+        fun textHeight(view:Button):Int {
+            val w=view.width-view.compoundPaddingLeft-view.compoundPaddingRight
+            if(w<=0) return 0
+            return android.text.StaticLayout.Builder.obtain(view.text,0,view.text.length,view.paint,w)
+                .setIncludePad(view.includeFontPadding).build().height
+        }
+        val tileMin=if(measure) rootGridRows.flatMap { row ->
+            (0 until row.childCount).mapNotNull { row.getChildAt(it) as? Button }
+        }.maxOfOrNull { tile ->
+            textHeight(tile)+(tile.compoundDrawables[1]?.bounds?.height() ?: 0)+tile.compoundDrawablePadding+2*dp(appearance.shortcutVerticalPadding)
+        } ?: 0 else 0
+        val actionMin=if(measure) rootActionRows.maxOfOrNull { b ->
+            maxOf(textHeight(b),b.compoundDrawablesRelative[0]?.bounds?.height() ?: 0)+b.paddingTop+b.paddingBottom
+        } ?: 0 else 0
+        return centerRowSizes(available,visualScale,gridRows,actions,appearance,tileMin,actionMin)
     }
     private fun resizeRootRows() {
         if(active!=Category.SHORTCUTS || backPage!=null || scroll.height<=0) return
-        val m=rowSizes(rootGridCount,rootActionRows.size)
+        val m=rowSizes(rootGridCount,rootActionRows.size,measure=true)
         fun update(view:View,height:Int) { if(view.layoutParams.height!=height) view.layoutParams=view.layoutParams.apply { this.height=height } }
         rootGridArea?.let { update(it,rootGridCount*(m.tile+2*dp(3))) }
         rootGridRows.forEach { update(it,m.tile) };rootActionRows.forEach { update(it,m.action) }
@@ -332,6 +353,10 @@ internal class SmartHomePanel(
         when(a) {
             QuickAction.DEVICE_CONTROLS->deviceControls()
             QuickAction.LAUNCHER_SETUP->launcherSetup()
+            QuickAction.FIND_REMOTE->{
+                if(!SettingsActivity.launchRemoteLocator(context)) message("Remote finder is unavailable.")
+                // Keep this overlay and its current focus. Do not open ordinary Launcher Settings.
+            }
             else->{
                 val intent=when(a) {
                     QuickAction.SYSTEM_SETTINGS->Intent(android.provider.Settings.ACTION_SETTINGS)
@@ -408,10 +433,10 @@ internal class SmartHomePanel(
             gridArea.addView(row,LayoutParams(-1,sizes.tile).apply { topMargin=dp(3);bottomMargin=dp(3) })
             for((column,profile) in rowProfiles.withIndex()) {
                 val index=start+rowIndex*2+column
-                val tile=Button(context).apply {
+                val tile=CenteredShortcutButton(context,dp(appearance.shortcutIconLabelGap)).apply {
                     text=labelFor(profile);contentDescription=labelFor(profile)+(if(profile.isSingleModeCycle()) " · Next sound mode" else "");isAllCaps=false;isFocusable=true
                     id=View.generateViewId();minWidth=0;minimumWidth=0;setPadding(dp(4),dp(4),dp(4),dp(4))
-                    maxLines=2;ellipsize=TextUtils.TruncateAt.END
+                    maxLines=Int.MAX_VALUE;ellipsize=null
                     decorate(this,profile.icon.drawable,tile=true,moving=movingIndex==index,profile=profile)
                     isActivated=movingIndex==index
                     if(movingIndex==index) contentDescription=labelFor(profile)+", moving"
@@ -748,17 +773,18 @@ internal class SmartHomePanel(
             if(actions.any { it.kind.area==DeviceArea.TV }) tvCache=null
             if(actions.any { it.kind.area==DeviceArea.SOUNDBAR }) soundbarCache=null
             if(modeChange) { cycleMode=actual;updateCycleTiles() }
+            val problems=results.filter { it.needsUserFeedback() }
             if(cycle) {
-                // Do not replace the root with Result and do not move focus on success or mismatch.
-                // The displayed mode always comes from the actual fresh read, never the attempted write.
+                // Keep the current shortcut and actual readback. Only problems need a notice.
                 message("")
-                android.widget.Toast.makeText(context,results.joinToString(" · ") { it.message }.ifBlank { "No command result" },android.widget.Toast.LENGTH_SHORT).show()
-            } else if(results.isNotEmpty() && results.all { it.message.startsWith("Verified") }) {
+                if(problems.isNotEmpty() || results.isEmpty())
+                    android.widget.Toast.makeText(context,problems.joinToString(" · ") { it.message }.ifBlank { "No command result" },android.widget.Toast.LENGTH_SHORT).show()
+            } else if(results.isNotEmpty() && problems.isEmpty()) {
                 returnPage()
-                android.widget.Toast.makeText(context,results.joinToString(" · ") { it.message },android.widget.Toast.LENGTH_SHORT).show()
             } else {
                 page("Result",returnPage)
-                for(r in results) label(r.action.pretty()+" · "+r.message)
+                if(results.isEmpty()) label("No command result")
+                for(r in problems) label(r.action.pretty()+" · "+r.message)
                 requestFirstFocus()
             }
         }

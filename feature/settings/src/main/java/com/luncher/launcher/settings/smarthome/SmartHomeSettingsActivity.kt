@@ -83,6 +83,11 @@ class SmartHomeSettingsActivity:Activity() {
         button(if(cfg.enabled) "Smart Home: On" else "Smart Home: Off") {
             save { it.copy(enabled=!it.enabled) };showMain()
         }.requestFocus()
+        button("Control Center appearance") { centerAppearance() }
+        button("Control Center quick actions") { quickActions() }
+        label("Custom shortcuts and profiles")
+        for((index,p) in cfg.profiles.withIndex()) showIcon(button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) },p.icon,p.materialIcon,p.iconColor)
+        button("New shortcut / profile") { editProfile(null,HomeProfile("",emptyList())) }
         label("Optional local control. No background polling. The global hotkey needs Android Accessibility permission; it observes only the assigned non-text remote key and does not read screen content. Other hotkey accessibility services may take precedence.")
         button("Accessibility permission: "+if(accessibilityEnabled()) "Granted" else "Not granted") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -112,11 +117,6 @@ class SmartHomeSettingsActivity:Activity() {
             save { it.copy(soundbarIp="",soundbarPin="") };showMain()
         }
         label("Local IP Control must be enabled on the soundbar. No cloud account or credentials are used.")
-        button("Control Center appearance") { centerAppearance() }
-        button("Control Center quick actions") { quickActions() }
-        label("Custom shortcuts and profiles")
-        for((index,p) in cfg.profiles.withIndex()) showIcon(button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) },p.icon,p.materialIcon,p.iconColor)
-        button("New shortcut / profile") { editProfile(null,HomeProfile("",emptyList())) }
     }
     private fun stopCapture() { capture=false;keyDown=0;SmartHomeHotkeyService.configuring=false }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
@@ -453,9 +453,11 @@ class SmartHomeSettingsActivity:Activity() {
         val a=store.read().appearance
         button("Corner radius · ${a.radius} dp") { number("Corner radius",0,24,a.radius,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(radius=v)) };centerAppearance() } }
         button("Panel width · ${if(a.widthPercent==20) "20.16% (default)" else "${a.widthPercent}%"}") { number("Panel width (%)",18,28,a.widthPercent,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(widthPercent=v)) };centerAppearance() } }
-        button("Shortcut text size · ${a.shortcutTextPercent}%") { number("Shortcut text size (%)",85,125,a.shortcutTextPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutTextPercent=v)) };centerAppearance() } }
-        button("Shortcut icon size · ${a.shortcutIconPercent}%") { number("Shortcut icon size (%)",85,125,a.shortcutIconPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconPercent=v)) };centerAppearance() } }
-        button("List text and icon size · ${a.listTextPercent}%") { number("List text and icon size (%)",85,125,a.listTextPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(listTextPercent=v)) };centerAppearance() } }
+        button("Shortcut text size · ${a.shortcutTextPercent}%") { number("Shortcut text size (%)",25,200,a.shortcutTextPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutTextPercent=v)) };centerAppearance() } }
+        button("Shortcut icon size · ${a.shortcutIconPercent}%") { number("Shortcut icon size (%)",25,200,a.shortcutIconPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconPercent=v)) };centerAppearance() } }
+        button("Shortcut vertical padding · ${a.shortcutVerticalPadding} dp") { number("Shortcut vertical padding (dp)",0,16,a.shortcutVerticalPadding,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutVerticalPadding=v)) };centerAppearance() } }
+        button("Shortcut icon / label spacing · ${a.shortcutIconLabelGap} dp") { number("Shortcut icon / label spacing (dp)",0,12,a.shortcutIconLabelGap,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconLabelGap=v)) };centerAppearance() } }
+        button("List text and icon size · ${a.listTextPercent}%") { number("List text and icon size (%)",25,200,a.listTextPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(listTextPercent=v)) };centerAppearance() } }
         button("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity ?: a.opacity)) };centerAppearance() } }
         button("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity ?: a.surfaceOpacity)) };centerAppearance() } }
         button("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity ?: a.focusOpacity)) };centerAppearance() } }
