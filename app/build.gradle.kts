@@ -14,8 +14,8 @@ android {
         // written out, as literals and before any other line naming them: F-Droid finds a
         // release's version by reading this file. The check after the android block keeps them
         // in step.
-        versionCode = 1_000_044
-        versionName = "1.0.44"
+        versionCode = 1_000_045
+        versionName = "1.0.45"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The system tier (UI Automator, the system/ package) runs only from API 24; below that
