@@ -67,9 +67,9 @@ class SmartHomeTest {
         assertEquals(77,roundtrip.profiles.single().actions.single().value)
     }
     @Test fun compactPanelWidthPaletteAndSevenTileGridAreDeterministic() {
-        assertEquals(422,smartHomePanelWidthPx(1920,2f)) // 22% default
-        assertEquals(422,smartHomePanelWidthPx(1920,1.5f))
-        assertEquals(844,smartHomePanelWidthPx(3840,2f))
+        assertEquals(387,smartHomePanelWidthPx(1920,2f)) // exact old default
+        assertEquals(387,smartHomePanelWidthPx(1920,1.5f))
+        assertEquals(775,smartHomePanelWidthPx(3840,2f))
         assertEquals(180,smartHomePanelWidthPx(180,1f)) // never clip beyond actual screen
         assertEquals(0xffff7043.toInt(),com.luncher.domain.appearance.colorRoles(com.luncher.domain.appearance.ThemeAppearance()).homeAccent)
         val left=KeyEvent.KEYCODE_DPAD_LEFT;val right=KeyEvent.KEYCODE_DPAD_RIGHT
@@ -98,7 +98,7 @@ class SmartHomeTest {
         assertEquals(2f,screenVisualScale(3840,2f),.0001f)
         val old=ControlCenterAppearance.decode(JSONObject().put("radius",11).put("opacity",73).put("panel",0xff102030.toInt()))
         assertEquals(11,old.radius);assertEquals(73,old.opacity);assertEquals(0xff102030.toInt(),old.panel)
-        assertEquals(22,old.widthPercent);assertEquals(100,old.shortcutTextPercent);assertEquals(100,old.shortcutIconPercent);assertEquals(100,old.listTextPercent)
+        assertEquals(20,old.widthPercent);assertEquals(100,old.shortcutTextPercent);assertEquals(100,old.shortcutIconPercent);assertEquals(100,old.listTextPercent)
         val custom=old.copy(widthPercent=28,shortcutTextPercent=125,shortcutIconPercent=85,listTextPercent=115)
         assertEquals(custom,ControlCenterAppearance.decode(custom.encode()))
         val clamped=ControlCenterAppearance.decode(JSONObject().put("widthPercent",100).put("shortcutTextPercent",1).put("shortcutIconPercent",200).put("listTextPercent",0))

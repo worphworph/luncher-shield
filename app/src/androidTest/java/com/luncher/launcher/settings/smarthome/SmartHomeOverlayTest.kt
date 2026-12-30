@@ -505,7 +505,7 @@ class SmartHomeOverlayTest {
             }
             var defaultText=0f;var defaultIcon=0
             var pass=0
-            for((width,size) in listOf(22 to 100,18 to 100,28 to 100,18 to 85,28 to 125,18 to 125,22 to 100)) {
+            for((width,size) in listOf(20 to 100,18 to 100,28 to 100,18 to 85,28 to 125,18 to 125,20 to 100)) {
                 pass++
                 configure(width,size);instrumentation.runOnMainSync { SmartHomeHotkeyService::class.java.declaredMethods.single {it.name.startsWith("reload") && it.parameterCount==0}.apply {isAccessible=true}.invoke(service) }
                 toggle()
@@ -515,7 +515,7 @@ class SmartHomeOverlayTest {
                     val panel=checkNotNull(panelView(service));val bounds=android.graphics.Rect()
                     assertTrue(panel.getGlobalVisibleRect(bounds))
                     val screen=panel.resources.displayMetrics.widthPixels
-                    val desired=(screen*width/100f).toInt()
+                    val desired=if(width==20) { val d=panel.resources.displayMetrics.density;(screen*.202f).toInt().coerceIn((180*d).toInt(),(420*d).toInt()).coerceAtMost(screen) } else (screen*width/100f).toInt()
                     assertEquals("Width $width",desired,bounds.width())
                     val header=panel.findViewWithTag<View>("control_center_header_separator")
                     val divider=panel.findViewWithTag<View>("control_center_quick_separator")
@@ -525,7 +525,7 @@ class SmartHomeOverlayTest {
                     assertEquals(top.topMargin,bottom.topMargin);assertEquals(top.bottomMargin,bottom.bottomMargin)
                     val tile=panelTexts(panel).first {it.text.toString()=="Bright"}
                     val icon=checkNotNull(tile.compoundDrawables[1]).bounds.height()
-                    if(width==22 && size==100) { defaultText=tile.textSize;defaultIcon=icon }
+                    if(width==20 && size==100) { defaultText=tile.textSize;defaultIcon=icon }
                     if(size==100) { assertEquals(defaultText,tile.textSize,.01f);assertEquals(defaultIcon,icon) }
                     assertEquals(android.view.Gravity.CENTER,tile.gravity)
                     for(name in initial.take(7)+listOf("Standard")+lower) {
@@ -583,7 +583,7 @@ class SmartHomeOverlayTest {
                 waitForFocus(SmartHomeSettingsActivity::class.java)
                 click("Control Center appearance")
                 val fields=listOf(
-                    Triple("Panel width · 22%","widthPercent",23),
+                    Triple("Panel width · 20.16% (default)","widthPercent",21),
                     Triple("Shortcut text size · 100%","shortcutTextPercent",105),
                     Triple("Shortcut icon size · 100%","shortcutIconPercent",105),
                     Triple("List text and icon size · 100%","listTextPercent",105))

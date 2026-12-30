@@ -40,4 +40,45 @@ class HdrLogEvidenceTest {
         assertEquals(HdrEvidence.UNKNOWN,classify(flip(200),clear(100,4000)))
         assertEquals(HdrEvidence.UNKNOWN,classify(clear(100),flip(200)))
     }
+    @Test fun activeResourceMustMatchExactRetainedDolbyClient() {
+        val start=now-100
+        val date=java.text.SimpleDateFormat("MM-dd HH:mm:ss",java.util.Locale.US).format(java.util.Date(start))
+        fun dump(id:Long=167494004560,extra:String="",eventId:Long=167494004560):ActiveVideoSnapshot? =
+            ActivePlaybackEvidence.parseResources("""
+                ResourceManagerService: 0x1
+                 Policies:
+                 Processes:
+                  Pid: 8463
+                   Client:
+                    Id: $id
+                    Name: video
+                    Resources:
+                     non-secure-codec/video-codec:[]:1
+                     battery/video-codec:[]:1
+                $extra
+                 Events logs (most recent at top):
+                  $date addResource(pid 8463, clientId $eventId, resources non-secure-codec/video-codec:[]:1 )
+            """.trimIndent().lineSequence(),now)
+        val snapshot=HdrLogEvidence.inspect(dv(100).asSequence(),now,6L*60*60*1000)
+        val active=checkNotNull(dump())
+        assertEquals(1,active.clients.size)
+        assertEquals(true,ActivePlaybackEvidence.corroboratesDolby(snapshot,active))
+        assertEquals(PanelPlaybackMode.DOLBY_VISION,corroboratedPlaybackMode(snapshot,true,active,false))
+        assertEquals(false,ActivePlaybackEvidence.corroboratesDolby(snapshot,checkNotNull(dump(eventId=123))))
+        val second="Pid: 1111\\nClient:\\nId: 888\\nResources:\\nsecure-codec/video-codec:[]:1".replace("\\n","\n")
+        assertEquals(false,ActivePlaybackEvidence.corroboratesDolby(snapshot,checkNotNull(dump(extra=second))))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(snapshot,true,null,false))
+        assertEquals(null,ActivePlaybackEvidence.parseResources(sequenceOf("Permission Denial"),now))
+    }
+    @Test fun ownHomeWithNoVideoCanUseSdrButNotOtherAppsOrConflict() {
+        val inactive=checkNotNull(ActivePlaybackEvidence.parseResources(sequenceOf("ResourceManagerService: 0x1","Processes:","Pid: 8463","Events logs (most recent at top):"),now))
+        val own="mResumedActivity: ActivityRecord{abc u0 com.luncher.launcher.shield/com.luncher.launcher.home.HomeActivity t1}"
+        val other="mResumedActivity: ActivityRecord{def u0 com.other/.MainActivity t2}"
+        assertEquals(true,ActivePlaybackEvidence.knownOwnHome(sequenceOf(own),"com.luncher.launcher.shield"))
+        assertEquals(false,ActivePlaybackEvidence.knownOwnHome(sequenceOf(other),"com.luncher.launcher.shield"))
+        assertEquals(PanelPlaybackMode.SDR,corroboratedPlaybackMode(HdrSnapshot(HdrEvidence.HDR10_METADATA_CLEARED),true,inactive,true))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(HdrSnapshot(HdrEvidence.HDR10_METADATA_CLEARED),true,inactive,false))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(HdrSnapshot(HdrEvidence.HDR10_METADATA_RECENT,composerAgeMs=200),true,inactive,true))
+        assertEquals(PanelPlaybackMode.UNKNOWN,corroboratedPlaybackMode(HdrSnapshot(HdrEvidence.UNKNOWN,contradictory=true),true,inactive,true))
+    }
 }

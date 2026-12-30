@@ -431,8 +431,15 @@ class SmartHomeSettingsActivity:Activity() {
             }
             for(b in listOf(ok,cancel,presets)) if(b.id==View.NO_ID) b.id=View.generateViewId()
             for(i in sliders.indices) {
-                sliders[i].nextFocusUpId=if(i==0) sliders[0].id else sliders[i-1].id
-                sliders[i].nextFocusDownId=if(i==sliders.lastIndex) ok.id else sliders[i+1].id
+                val up=if(i==0) sliders[0] else sliders[i-1]
+                val down:View=if(i==sliders.lastIndex) ok else sliders[i+1]
+                sliders[i].nextFocusUpId=up.id;sliders[i].nextFocusDownId=down.id
+                // Android TV's AlertDialog may otherwise pick its leftmost neutral button.
+                // Explicit vertical movement keeps the slider-to-OK path deterministic.
+                sliders[i].setOnKeyListener { _,key,event ->
+                    if(key!=KeyEvent.KEYCODE_DPAD_UP && key!=KeyEvent.KEYCODE_DPAD_DOWN) false
+                    else { if(event.action==KeyEvent.ACTION_DOWN) (if(key==KeyEvent.KEYCODE_DPAD_UP) up else down).requestFocus();true }
+                }
             }
             ok.nextFocusUpId=sliders.last().id;cancel.nextFocusUpId=sliders.last().id;presets.nextFocusUpId=sliders.last().id
             ok.nextFocusLeftId=cancel.id;cancel.nextFocusRightId=ok.id;cancel.nextFocusLeftId=presets.id;presets.nextFocusRightId=cancel.id
@@ -444,7 +451,7 @@ class SmartHomeSettingsActivity:Activity() {
         configuringCenter=true;screen("Control Center appearance")
         val a=store.read().appearance
         button("Corner radius · ${a.radius} dp") { number("Corner radius",0,24,a.radius) { v -> save { it.copy(appearance=it.appearance.copy(radius=v)) };centerAppearance() } }
-        button("Panel width · ${a.widthPercent}%") { number("Panel width (%)",18,28,a.widthPercent) { v -> save { it.copy(appearance=it.appearance.copy(widthPercent=v)) };centerAppearance() } }
+        button("Panel width · ${if(a.widthPercent==20) "20.16% (default)" else "${a.widthPercent}%"}") { number("Panel width (%)",18,28,a.widthPercent) { v -> save { it.copy(appearance=it.appearance.copy(widthPercent=v)) };centerAppearance() } }
         button("Shortcut text size · ${a.shortcutTextPercent}%") { number("Shortcut text size (%)",85,125,a.shortcutTextPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(shortcutTextPercent=v)) };centerAppearance() } }
         button("Shortcut icon size · ${a.shortcutIconPercent}%") { number("Shortcut icon size (%)",85,125,a.shortcutIconPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconPercent=v)) };centerAppearance() } }
         button("List text and icon size · ${a.listTextPercent}%") { number("List text and icon size (%)",85,125,a.listTextPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(listTextPercent=v)) };centerAppearance() } }

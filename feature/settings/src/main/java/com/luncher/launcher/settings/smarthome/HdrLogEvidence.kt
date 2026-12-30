@@ -4,6 +4,7 @@ package com.luncher.launcher.settings.smarthome
  * Raw log records are never persisted, returned, or sent anywhere. No color correction is applied.
  */
 internal enum class HdrEvidence { UNKNOWN, HDR10_METADATA_RECENT, HDR10_METADATA_CLEARED, DOLBY_DECODER_RECENT }
+internal data class HdrSnapshot(val evidence:HdrEvidence,val dvPid:Int?=null,val dvStartMs:Long?=null,val dvAgeMs:Long?=null,val composerAgeMs:Long?=null,val contradictory:Boolean=false)
 internal object HdrLogEvidence {
     private val epoch=Regex("^([0-9]{10})\\.([0-9]{3,6})\\s+(\\d+)\\s+(\\d+)\\s+[VDIWEF]\\s+([^:]+):\\s*(.*)$")
     private val resource=Regex("(?:removeResource|markClientForPendingRemoval)\\(pid\\s+(\\d+)(?:,|\\))")
@@ -33,27 +34,33 @@ internal object HdrLogEvidence {
     }
     /** Only fresh, consistent events qualify; a removed resource invalidates decoder evidence
      * rather than proving SDR. Metadata clear likewise does not distinguish SDR from DV. */
-    fun classify(lines:Sequence<String>,nowMillis:Long,freshMillis:Long=30_000L):HdrEvidence {
-        val records=lines.mapNotNull(::record).filter { it.at in (nowMillis-freshMillis)..nowMillis }.toList()
-        if(records.isEmpty() || records.zipWithNext().any { (a,b)->b.at<a.at }) return HdrEvidence.UNKNOWN
+    fun classify(lines:Sequence<String>,nowMillis:Long,freshMillis:Long=30_000L):HdrEvidence =
+        inspect(lines,nowMillis,freshMillis).evidence
+
+    /** Keep fresh-only classification for stand-alone readback. The caller may inspect a longer
+     * retained window solely when an independently active client ID corroborates decoder start. */
+    fun inspect(lines:Sequence<String>,nowMillis:Long,retainedMillis:Long=30_000L):HdrSnapshot {
+        val records=lines.mapNotNull(::record).filter { it.at in (nowMillis-retainedMillis)..nowMillis }.toList()
+        if(records.isEmpty()) return HdrSnapshot(HdrEvidence.UNKNOWN)
+        if(records.zipWithNext().any { (a,b)->b.at<a.at }) return HdrSnapshot(HdrEvidence.UNKNOWN,contradictory=true)
         val composer=records.filter {it.kind==Kind.FLIP || it.kind==Kind.CLEAR}
-        if(composer.map {it.pid}.distinct().size>1) return HdrEvidence.UNKNOWN
+        if(composer.map {it.pid}.distinct().size>1) return HdrSnapshot(HdrEvidence.UNKNOWN,contradictory=true)
         val lastComposer=composer.lastOrNull()
-        // Component creation is in the hardware process. Require all three independently observed
-        // markers in a tight interval, and require surface+attributes in the same player process.
+        val age=lastComposer?.let {nowMillis-it.at}
         val attributes=records.lastOrNull {it.kind==Kind.DOVI_ATTRIBUTES}
         val dv=attributes?.let { a ->
             val surface=records.lastOrNull { it.kind==Kind.DOVI_SURFACE && it.pid==a.pid && it.at in (a.at-2000)..a.at }
             val component=surface?.let { sf -> records.lastOrNull {it.kind==Kind.DOVI_COMPONENT && it.at in (sf.at-2000)..sf.at} }
             a.takeIf { surface!=null && component!=null && records.none {it.kind==Kind.REMOVED && it.owner==a.pid && it.at>=a.at} }
         }
-        if(dv!=null && lastComposer?.kind==Kind.FLIP) return HdrEvidence.UNKNOWN
-        if(dv!=null && lastComposer?.kind==Kind.CLEAR && lastComposer.at>=dv.at) return HdrEvidence.UNKNOWN
-        return when {
+        if(dv!=null && lastComposer?.kind==Kind.FLIP) return HdrSnapshot(HdrEvidence.UNKNOWN,contradictory=true)
+        if(dv!=null && lastComposer?.kind==Kind.CLEAR && lastComposer.at>=dv.at) return HdrSnapshot(HdrEvidence.UNKNOWN,contradictory=true)
+        val evidence=when {
             dv!=null -> HdrEvidence.DOLBY_DECODER_RECENT
             lastComposer?.kind==Kind.FLIP -> HdrEvidence.HDR10_METADATA_RECENT
             lastComposer?.kind==Kind.CLEAR -> HdrEvidence.HDR10_METADATA_CLEARED
             else -> HdrEvidence.UNKNOWN
         }
+        return HdrSnapshot(evidence,dv?.pid,dv?.at,dv?.let {nowMillis-it.at},age)
     }
 }

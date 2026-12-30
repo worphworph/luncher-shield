@@ -120,7 +120,7 @@ internal data class ControlCenterAppearance(
     val radius:Int=6,val opacity:Int=87,
     val panel:Int=0xff18212b.toInt(),val surface:Int=0xff242b36.toInt(),
     val accent:Int=0xffb1e6e4.toInt(),
-    val widthPercent:Int=22,val shortcutTextPercent:Int=100,val shortcutIconPercent:Int=100,val listTextPercent:Int=100,
+    val widthPercent:Int=20,val shortcutTextPercent:Int=100,val shortcutIconPercent:Int=100,val listTextPercent:Int=100,
     val surfaceOpacity:Int=100,val focusOpacity:Int=100,val textColor:Int?=null,
     val sdrBrightness:Int=100,val hdr10Brightness:Int=100,val dolbyBrightness:Int=100
 ) {
@@ -132,7 +132,7 @@ internal data class ControlCenterAppearance(
             (j?.optInt("panel",0xff18212b.toInt()) ?: 0xff18212b.toInt()) or 0xff000000.toInt(),
             (j?.optInt("surface",0xff242b36.toInt()) ?: 0xff242b36.toInt()) or 0xff000000.toInt(),
             (j?.optInt("accent",0xffb1e6e4.toInt()) ?: 0xffb1e6e4.toInt()) or 0xff000000.toInt(),
-            j?.optInt("widthPercent",22)?.coerceIn(18,28) ?: 22,
+            j?.optInt("widthPercent",20)?.coerceIn(18,28) ?: 20,
             j?.optInt("shortcutTextPercent",100)?.coerceIn(85,125) ?: 100,
             j?.optInt("shortcutIconPercent",100)?.coerceIn(85,125) ?: 100,
             j?.optInt("listTextPercent",100)?.coerceIn(85,125) ?: 100,

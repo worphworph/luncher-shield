@@ -13,15 +13,24 @@ import android.view.accessibility.AccessibilityEvent
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 
-/** Width is independent of text/icon scale; maintain a readable minimum on very small screens. */
-internal fun smartHomePanelWidthPx(screenWidth:Int,density:Float,percent:Int=22):Int {
+/** Width 20 is the exact installed 1.0.38 geometry (387px on a 1920px display).
+ * Custom width does not change the independent icon/text metrics. */
+internal fun legacySmartHomePanelWidthPx(screenWidth:Int,density:Float):Int {
+    val available=screenWidth.coerceAtLeast(1)
+    val scale=density.coerceAtLeast(.1f)
+    val min=(180*scale).toInt().coerceAtLeast(1)
+    val max=(420*scale).toInt().coerceAtLeast(min)
+    return (available*.202f).toInt().coerceIn(min,max).coerceAtMost(available)
+}
+internal fun smartHomePanelWidthPx(screenWidth:Int,density:Float,percent:Int=20):Int {
+    if(percent==20) return legacySmartHomePanelWidthPx(screenWidth,density)
     val available=screenWidth.coerceAtLeast(1)
     val readable=(160*density.coerceAtLeast(.1f)).toInt().coerceAtLeast(1)
     if(available<=2*readable) return available
     val max=(available*.28f).toInt().coerceAtLeast(1)
     return (available*percent.coerceIn(18,28)/100f).toInt().coerceIn(minOf(readable,max),max)
 }
-internal fun screenVisualScale(screenWidth:Int,density:Float)=minOf(density.coerceAtLeast(.1f),(screenWidth/1920f).coerceAtLeast(.1f))
+internal fun screenVisualScale(screenWidth:Int,density:Float)=minOf(density.coerceAtLeast(.1f),legacySmartHomePanelWidthPx(screenWidth,density)/387f)
 
 /** No window-content access, accessibility event capture, text capture, polling or background commands. */
 class SmartHomeHotkeyService:AccessibilityService() {
