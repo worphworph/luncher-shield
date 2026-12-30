@@ -34,4 +34,19 @@ class ControlCenterColorModelTest {
         assertEquals(adaptive,HomeProfile.decode(adaptive.encode()))
         assertEquals(100,HomeProfile.decode(p.encode().put("iconOpacity",101)).iconOpacity)
     }
+
+    @Test fun commonBorderStyleMigratesLegacyAndRoundTripsRightEdge() {
+        val legacy=ControlCenterAppearance.decode(JSONObject().put("opacity",55))
+        assertNull(legacy.panelBorderColor)
+        assertEquals(0,legacy.rightEdgeOpacity)
+        assertEquals(27,legacy.panelBorderOpacity)
+        val customized=legacy.copy(panelBorderColor=0xff13579b.toInt(),panelBorderOpacity=73,rightEdgeOpacity=42)
+        assertEquals(customized,ControlCenterAppearance.decode(customized.encode()))
+        val clamped=ControlCenterAppearance.decode(JSONObject().put("panelBorderColor",0x0013579b)
+            .put("panelBorderOpacity",-5).put("rightEdgeOpacity",150))
+        assertEquals(0xff13579b.toInt(),clamped.panelBorderColor)
+        assertEquals(0,clamped.panelBorderOpacity);assertEquals(100,clamped.rightEdgeOpacity)
+        assertNull(ControlCenterAppearance().panelBorderColor)
+        assertEquals(0,ControlCenterAppearance().rightEdgeOpacity)
+    }
 }
