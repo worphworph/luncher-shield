@@ -247,8 +247,16 @@ internal class SmartHomePanel(
     }
     init {
         orientation=VERTICAL;setPadding(dp(7),dp(7),dp(7),dp(7))
-        val border=Color.argb((0x50*appearance.opacity/87).coerceIn(0,0x50),0x7f,0x8b,0x97)
-        background=rounded(opacityColor(panelColor,appearance.opacity),stroke=border,top=opacityColor(mix(panelColor,0xff4b5c69.toInt(),.17f),appearance.opacity))
+        val border=appearance.borderPaint()
+        val fill=opacityColor(panelColor,appearance.opacity)
+        val top=opacityColor(mix(panelColor,0xff4b5c69.toInt(),.17f),appearance.opacity)
+        val normal=rounded(fill,stroke=border,top=top)
+        background=if(appearance.rightEdgeOpacity==100) normal else {
+            val rightBorder=appearance.rightBorderPaint()
+            val plain=rounded(fill,top=top)
+            val right=if(rightBorder ushr 24==0) plain else rounded(fill,stroke=rightBorder,top=top)
+            PanelEdgeDrawable(normal,right,plain,appearance.radius*resources.displayMetrics.density,dp(1))
+        }
         // A fully transparent background must not provide the hardware outline for its children.
         // At zero opacity use the same geometric round-rect clip directly instead.
         clipToOutline=appearance.opacity!=0;isFocusable=false
@@ -309,7 +317,7 @@ internal class SmartHomePanel(
     }
     private fun px(n:Float)=(n*visualScale+.5f).toInt().coerceAtLeast(1)
     private fun dp(n:Int)=if(n==0) 0 else px(n.toFloat())
-    private fun separator()=View(context).apply { setBackgroundColor(rgb(0x456a7b8d)) }
+    private fun separator()=View(context).apply { setBackgroundColor(rgb(appearance.separatorPaint())) }
     private fun separatorParams()=LayoutParams(-1,dp(1)).apply {
         topMargin=dp(6);bottomMargin=dp(6);marginStart=dp(5);marginEnd=dp(5)
     }
