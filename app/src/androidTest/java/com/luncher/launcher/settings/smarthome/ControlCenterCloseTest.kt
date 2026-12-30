@@ -183,19 +183,27 @@ class ControlCenterCloseTest {
         fun text(label:String)=androidx.test.uiautomator.By.text(label)
         fun await(label:String)=assertTrue("Missing "+label,until { device.hasObject(text(label)) })
         fun click(label:String) { await(label);device.findObject(text(label)).click() }
-        ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use {
+        ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use { scenario ->
             waitForFocus(SmartHomeSettingsActivity::class.java)
             val entry=androidx.test.uiautomator.UiScrollable(androidx.test.uiautomator.UiSelector().scrollable(true))
             entry.scrollIntoView(androidx.test.uiautomator.UiSelector().text("Wake TV"))
-            click("Wake TV")
-            await("Assign key: Not assigned")
+            scenario.onActivity { activity ->
+                fun views(v:View):List<View> = listOf(v)+(if(v is android.view.ViewGroup) (0 until v.childCount).flatMap { views(v.getChildAt(it)) } else emptyList())
+                val wake=views(activity.findViewById(android.R.id.content)).filterIsInstance<android.widget.Button>().single { it.text.toString()=="Wake TV" }
+                assertTrue(wake.requestFocusFromTouch())
+            }
             device.pressDPadCenter()
+            await("Assign key: Not assigned")
+            assertTrue("Assign is focused after D-pad dialog open",device.findObject(text("Assign key: Not assigned")).isFocused)
+            device.pressDPadCenter()
+            await("Press the desired remote key. Back cancels assignment.")
             device.pressKeyCode(KeyEvent.KEYCODE_F9)
             await("Assign key: KEYCODE_F9")
             click("Gesture: Long press")
             await("Gesture: Long press")
             await("A shared Control Center key requires Long press. Assign a different key to select Short or Double.")
             click("Assign key: KEYCODE_F9")
+            await("Press the desired remote key. Back cancels assignment.")
             device.pressKeyCode(KeyEvent.KEYCODE_F10)
             await("Assign key: KEYCODE_F10")
             click("Gesture: Long press");await("Gesture: Double press")
