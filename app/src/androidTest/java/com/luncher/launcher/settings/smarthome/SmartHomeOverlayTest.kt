@@ -782,7 +782,7 @@ class SmartHomeOverlayTest {
                 for(name in names) assertTrue(panelTexts(panel).any {it.text.toString()==name && it.isShown})
                 println("DEFAULT_1_0_38_GEOMETRY screen=${dm.widthPixels} panel=${bounds.width()} expected=$expected")
                 val apply=panel.javaClass.declaredMethods.single {it.name=="applyPlaybackBrightness"}.apply {isAccessible=true}
-                val modes=apply.parameterTypes[0].enumConstants
+                val modes=checkNotNull(apply.parameterTypes[0].enumConstants)
                 fun selected(name:String)=modes.first {(it as Enum<*>).name==name}
                 for(mode in listOf("SDR","HDR10","DOLBY_VISION")) {
                     apply.invoke(panel,selected(mode));assertEquals(View.LAYER_TYPE_HARDWARE,panel.layerType)
