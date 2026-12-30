@@ -81,7 +81,7 @@ internal class HueClient(private val transport:LanTransport=DirectLanTransport()
                     val item=if(relevant.size>1) batch?.optJSONObject(id) else runCatching { get(config,"/$target") }.getOrNull()
                     val state=item?.optJSONObject("state")
                     val on=if(kind=="groups") state?.opt("any_on") as? Boolean
-                        else if(state?.opt("reachable")==true) state?.opt("on") as? Boolean else null
+                        else if(state?.opt("reachable")==true) state.opt("on") as? Boolean else null
                     states[target]=HueToggleState.fromOn(on)
                     if(kind=="groups") item?.optJSONArray("lights")?.let { ids ->
                         memberships[target]=(0 until ids.length()).mapNotNull { i ->
