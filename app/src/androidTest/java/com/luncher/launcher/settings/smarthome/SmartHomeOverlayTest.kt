@@ -920,14 +920,18 @@ class SmartHomeOverlayTest {
                 assertEquals(head.topMargin,lower.topMargin);assertEquals(head.bottomMargin,lower.bottomMargin)
                 for(name in names) assertTrue(panelTexts(panel).any {it.text.toString()==name && it.isShown})
                 println("DEFAULT_1_0_38_GEOMETRY screen=${dm.widthPixels} panel=${bounds.width()} expected=$expected")
-                val apply=panel.javaClass.declaredMethods.single {it.name=="applyPlaybackBrightness"}.apply {isAccessible=true}
-                val modes=checkNotNull(apply.parameterTypes[0].enumConstants)
-                fun selected(name:String)=modes.first {(it as Enum<*>).name==name}
-                for(mode in listOf("SDR","HDR10","DOLBY_VISION")) {
-                    apply.invoke(panel,selected(mode));assertEquals(View.LAYER_TYPE_HARDWARE,panel.layerType)
-                    assertTrue(panel.isAttachedToWindow)
+                // The new panel uses immutable pre-dim paint before attach rather than a
+                // mutable full-window filter. Actual first visible frame and boost layer are
+                // exercised by SmoothPanelOpenTest; keep this existing test's no-grant and
+                // slider/pixel invariants on the same public-facing paths.
+                val rgbFunction=Class.forName("com.luncher.launcher.settings.smarthome.LocalPlaybackBrightnessKt").declaredMethods.single {it.name=="scalePanelRgb"}
+                for(percent in listOf(95,90,85)) {
+                    val dimmed=rgbFunction.invoke(null,0x80c8643c.toInt(),percent) as Int
+                    assertEquals(128,android.graphics.Color.alpha(dimmed))
+                    assertEquals((200*percent+50)/100,android.graphics.Color.red(dimmed))
+                    assertEquals((100*percent+50)/100,android.graphics.Color.green(dimmed))
+                    assertEquals((60*percent+50)/100,android.graphics.Color.blue(dimmed))
                 }
-                apply.invoke(panel,selected("UNKNOWN"));assertEquals(View.LAYER_TYPE_NONE,panel.layerType)
                 val function=Class.forName("com.luncher.launcher.settings.smarthome.LocalPlaybackBrightnessKt").declaredMethods.single {it.name.startsWith("brightnessMatrix")}
                 val filter=android.graphics.ColorMatrixColorFilter(function.invoke(null,50) as FloatArray)
                 val src=android.graphics.Bitmap.createBitmap(2,1,android.graphics.Bitmap.Config.ARGB_8888)
