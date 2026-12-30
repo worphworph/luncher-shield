@@ -1,0 +1,22 @@
+name: Isolated HDR log evidence fixture tests
+on:
+  push:
+    branches: [shield-hdr-evidence-prototype-test]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Run HDR evidence fixture tests only
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests com.luncher.launcher.settings.smarthome.HdrLogEvidenceTest
