@@ -46,6 +46,8 @@ internal fun corroboratedPlaybackMode(snapshot:HdrSnapshot,displaySupportsHdr:Bo
  * logcat, persists raw lines, starts a watcher, or changes playback/system settings. */
 internal object LocalPlaybackBrightness {
     private const val PERMISSION="android.permission.READ_LOGS"
+    // Android TV 11/Shield exposes supported types through HdrCapabilities; do not use API 34-only methods.
+    @Suppress("DEPRECATION")
     fun detect(context:Context):PanelPlaybackMode {
         if(Build.VERSION.SDK_INT<26 ||
             context.checkSelfPermission(PERMISSION)!=PackageManager.PERMISSION_GRANTED ||
