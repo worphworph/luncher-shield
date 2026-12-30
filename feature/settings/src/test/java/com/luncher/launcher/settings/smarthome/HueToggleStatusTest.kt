@@ -20,6 +20,10 @@ class HueToggleStatusTest {
         assertEquals(3,HueToggleState.entries.map { it.description }.distinct().size)
         assertEquals("star",profile.materialIcon)
         assertEquals(0xffabcdef.toInt(),profile.iconColor)
+        assertEquals(0xffabcdef.toInt(),HueToggleState.ON.colorFor(profile))
+        assertEquals(0xffa9d7ce.toInt(),HueToggleState.ON.colorFor(profile.copy(iconColor=null)))
+        assertEquals(HueToggleState.OFF.color,HueToggleState.OFF.colorFor(profile))
+        assertEquals(HueToggleState.UNKNOWN.color,HueToggleState.UNKNOWN.colorFor(profile))
         val context=RuntimeEnvironment.getApplication()
         val icons=MaterialIconCatalog.entries(context).associateBy { it.name }
         val codes=HueToggleState.entries.map { checkNotNull(icons[it.glyph]).codepoint }

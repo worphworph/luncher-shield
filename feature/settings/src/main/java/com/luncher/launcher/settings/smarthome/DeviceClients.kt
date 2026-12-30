@@ -71,22 +71,30 @@ internal class HueClient(private val transport:LanTransport=DirectLanTransport()
         }.toSet()
         val (version,read)=fadeCoordinator.readToggleStatus {
             val memberships=mutableMapOf<String,Set<String>>()
+            val allLights by lazy { runCatching { get(config,"/lights") }.getOrNull() }
             val states=mutableMapOf<String,HueToggleState>()
             for(kind in listOf("groups","lights")) {
                 val relevant=selected.filter { it.startsWith("$kind/") }
                 if(relevant.isEmpty()) continue
-                val batch=if(relevant.size>1) runCatching { get(config,"/$kind") }.getOrNull() else null
+                val useBatch=relevant.size>1 || kind=="lights" && selected.any { it.startsWith("groups/") }
+                val batch=if(useBatch) { if(kind=="lights") allLights else runCatching { get(config,"/$kind") }.getOrNull() } else null
                 for(target in relevant) {
                     val id=target.substringAfter('/')
-                    val item=if(relevant.size>1) batch?.optJSONObject(id) else runCatching { get(config,"/$target") }.getOrNull()
+                    val item=if(useBatch) batch?.optJSONObject(id) else runCatching { get(config,"/$target") }.getOrNull()
                     val state=item?.optJSONObject("state")
-                    val on=if(kind=="groups") state?.opt("any_on") as? Boolean
-                        else if(state?.opt("reachable")==true) state.opt("on") as? Boolean else null
-                    states[target]=HueToggleState.fromOn(on)
-                    if(kind=="groups") item?.optJSONArray("lights")?.let { ids ->
-                        memberships[target]=(0 until ids.length()).mapNotNull { i ->
-                            ids.optString(i).takeIf(::validId)
-                        }.toSet()
+                    if(kind=="groups") {
+                        val ids=item?.optJSONArray("lights")
+                        val members=ids?.let { list -> (0 until list.length()).mapNotNull { i -> list.optString(i).takeIf(::validId) }.toSet() }.orEmpty()
+                        memberships[target]=members
+                        val lights=members.map { member ->
+                            val st=allLights?.optJSONObject(member)?.optJSONObject("state")
+                            FadeLight(member,st?.optBoolean("on")==true,st?.optInt("bri",-1) ?: -1,
+                                st?.opt("reachable")==true && st.opt("on") is Boolean)
+                        }
+                        states[target]=HueToggleState.fromLights(lights)
+                    } else {
+                        val on=if(state?.opt("reachable")==true) state.opt("on") as? Boolean else null
+                        states[target]=HueToggleState.fromOn(on)
                     }
                 }
             }
@@ -241,7 +249,8 @@ internal class ProfileRunner(private val hue:HueClient=HueClient(),private val t
                 }
             }
             // Do not expose raw paths, credentials, or exception strings in UI/logs.
-            out.add(ActionResult(a,result.getOrNull() ?: "Local command failed; check connection or capability.",result.isSuccess))
+            val message=result.getOrNull() ?: "Local command failed; check connection or capability."
+            out.add(ActionResult(a,message,result.isSuccess && !message.startsWith("Partial ·")))
         }
         return out
     }

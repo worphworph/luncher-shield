@@ -205,7 +205,7 @@ internal class SmartHomePanel(
         if(appearance.surfaceOpacity<35 && !moving) button.setShadowLayer(dp(2).toFloat(),0f,0f,rgb(if(Color.red(rowText)>128) Color.BLACK else Color.WHITE))
         val size=px(if(tile) 34f*appearance.shortcutIconPercent/100f else if(tab)26f else 24f*appearance.listTextPercent/100f)
         val toggle=profile?.singleHueToggleTarget()?.let(toggleStatus::state)
-        val custom=if(toggle!=null) toggleDrawable(toggle,size) else profile?.let { MaterialIconCatalog.drawable(context,it.materialIcon,rgb(it.iconColor ?: profileColor(it.icon))) }
+        val custom=if(toggle!=null) toggleDrawable(toggle,size,checkNotNull(profile)) else profile?.let { MaterialIconCatalog.drawable(context,it.materialIcon,rgb(it.iconColor ?: profileColor(it.icon))) }
         val graphic=(custom ?: (if(icon!=0) context.getDrawable(icon)?.mutate() else null))?.apply {
             setBounds(0,0,size,size)
             if(custom==null) setTint(rgb(profile?.let { it.iconColor ?: profileColor(it.icon) } ?: adaptiveForeground(rowColor)))
@@ -414,15 +414,15 @@ internal class SmartHomePanel(
             button(a.title,actionIcon(a)) { openQuickAction(a) }
         requestFirstFocus()
     }
-    private fun toggleDrawable(state:HueToggleState,size:Int):android.graphics.drawable.Drawable? =
-        (MaterialIconCatalog.drawable(context,state.glyph,rgb(state.color))
-            ?: context.getDrawable(R.drawable.smart_home_lightbulb)?.mutate()?.apply { setTint(rgb(state.color)) })
+    private fun toggleDrawable(state:HueToggleState,size:Int,profile:HomeProfile):android.graphics.drawable.Drawable? =
+        (MaterialIconCatalog.drawable(context,state.glyph,rgb(state.colorFor(profile)))
+            ?: context.getDrawable(R.drawable.smart_home_lightbulb)?.mutate()?.apply { setTint(rgb(state.colorFor(profile))) })
             ?.apply { setBounds(0,0,size,size) }
     private fun updateToggleTile(tile:Button,profile:HomeProfile) {
         val target=profile.singleHueToggleTarget() ?: return
         val state=toggleStatus.state(target)
         val size=px(34f*appearance.shortcutIconPercent/100f)
-        tile.setCompoundDrawables(null,toggleDrawable(state,size),null,null)
+        tile.setCompoundDrawables(null,toggleDrawable(state,size,profile),null,null)
         tile.contentDescription=profile.name+" · "+state.description+(if(tile.isActivated) ", moving" else "")
     }
     private fun updateToggleTiles() {

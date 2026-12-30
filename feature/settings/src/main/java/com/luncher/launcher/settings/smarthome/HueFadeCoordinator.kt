@@ -95,7 +95,7 @@ internal class HueFadeCoordinator(
     }
     private fun states(io:HueFadeIo,target:String):List<FadeLight> {
         val lamps=io.lights(target)
-        require(lamps.isNotEmpty() && lamps.size<=100 && lamps.all { it.reachable && it.brightness in 1..254 }) {
+        require(lamps.isNotEmpty() && lamps.size<=100 && lamps.any { it.reachable }) {
             "Hue light state unavailable."
         }
         return lamps
@@ -106,15 +106,19 @@ internal class HueFadeCoordinator(
     }
     @Synchronized fun toggle(io:HueFadeIo,target:String,fade:Int):String {
         revision.incrementAndGet()
-        val lamps=states(io,target)
+        val members=states(io,target)
+        val lamps=members.filter { it.reachable }
+        val partial=members.any { !it.reachable }
+        val result=if(partial) "Partial · unavailable lights skipped" else "Accepted · transition requested"
         val oldPending=lamps.associate { it.id to (key(io,it.id) in pending) }
         val turnOn=lamps.none { it.on && oldPending[it.id]!=true }
-        removePending(lamps.map { key(io,it.id) })
+        removePending(members.map { key(io,it.id) })
         if(turnOn) {
-            val restored=lamps.associate { it.id to restore(io,it,oldPending[it.id]==true) }
+            val restored=lamps.filter { it.brightness in 1..254 }.associate { it.id to restore(io,it,oldPending[it.id]==true) }
             for(lamp in lamps) {
-                val desired=restored.getValue(lamp.id)
-                if(fade<=0) write(io,lamp.id,true,desired,0)
+                val desired=restored[lamp.id]
+                if(desired==null) write(io,lamp.id,true,null,0)
+                else if(fade<=0) write(io,lamp.id,true,desired,0)
                 else if(lamp.on) write(io,lamp.id,null,desired,fade)
                 else {
                     write(io,lamp.id,true,1,0)
@@ -122,21 +126,23 @@ internal class HueFadeCoordinator(
                 }
                 memory.update(remove=setOf(key(io,lamp.id)))
             }
-            return "Accepted · transition requested"
+            return result
         }
         val lit=lamps.filter { it.on }
         // Save before the first write so even a killed process cannot lose brightness.
-        memory.update(add=lit.associate { key(io,it.id) to restore(io,it,oldPending[it.id]==true) })
+        memory.update(add=lit.filter { it.brightness in 1..254 }.associate { key(io,it.id) to restore(io,it,oldPending[it.id]==true) })
         if(fade<=0) {
             for(lamp in lit) write(io,lamp.id,false,null,0)
-            return "Accepted · transition requested"
+            return result
         }
         val batch=Batch()
         var failure:Exception?=null
         for(lamp in lit) {
             try {
-                write(io,lamp.id,null,1,fade)
-                pending[key(io,lamp.id)]=batch
+                if(lamp.brightness in 1..254) {
+                    write(io,lamp.id,null,1,fade)
+                    pending[key(io,lamp.id)]=batch
+                } else write(io,lamp.id,false,null,0)
             } catch(e:Exception) { failure=e;break }
         }
         // If only part of the batch was acknowledged, finish only these confirmed dims
@@ -145,7 +151,7 @@ internal class HueFadeCoordinator(
             batch.cancel=timer.after(fade*100L+50L) { finish(io,target,batch,lit.map { it.id }) }
         }
         failure?.let { throw it }
-        return "Accepted · transition requested"
+        return result
     }
     @Synchronized private fun finish(io:HueFadeIo,target:String,batch:Batch,ids:List<String>) {
         val affected=ids.filter { pending[key(io,it)]===batch }

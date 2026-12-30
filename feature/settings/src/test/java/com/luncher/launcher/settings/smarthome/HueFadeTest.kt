@@ -30,7 +30,7 @@ class HueFadeTest {
         var reject:(Write)->Boolean={false}
         var failRead=false
         fun state(id:String)=lamps.getValue(id).let {
-            JSONObject().put("state",JSONObject().put("on",it.on).put("bri",it.bri).put("reachable",it.reachable).put("ct",it.ct))
+            JSONObject().put("state",JSONObject().put("on",it.on).put("reachable",it.reachable).put("ct",it.ct).apply { if(it.bri>=0) put("bri",it.bri) })
         }
         override fun request(endpoint:LocalEndpoint,method:String,path:String,json:JSONObject?):String {
             val target=path.removePrefix("/api/testtoken123/")
@@ -40,7 +40,7 @@ class HueFadeTest {
                 if(target=="lights") return JSONObject().also { obj->lamps.keys.forEach { obj.put(it,state(it)) } }.toString()
                 if(target.startsWith("lights/")) return state(target.substringAfter('/')).toString()
                 fun group(id:String):JSONObject {
-                    val ids=if(id=="2") listOf("3") else listOf("1","2","3")
+                    val ids=if(id=="82") listOf("13","6","7","8") else if(id=="2") listOf("3") else listOf("1","2","3")
                     return JSONObject().put("lights",JSONArray(ids)).put("state",JSONObject().put("any_on",ids.any { lamps.getValue(it).on }))
                 }
                 if(target=="groups") return JSONObject().put("1",group("1")).put("2",group("2")).toString()
@@ -51,7 +51,7 @@ class HueFadeTest {
             val cmd=Write(id,JSONObject(json.toString()),clock.time)
             writes.add(cmd)
             if(reject(cmd)) return "[{\"error\":{\"type\":201}}]"
-            val targets=if(target.startsWith("groups/")) if(id=="2") listOf("3") else listOf("1","2","3") else listOf(id)
+            val targets=if(target.startsWith("groups/")) if(id=="82") listOf("13","6","7","8") else if(id=="2") listOf("3") else listOf("1","2","3") else listOf(id)
             for(lampId in targets) lamps.getValue(lampId).apply {
                 if(json.has("on")) on=json.getBoolean("on")
                 if(json.has("bri")) bri=json.getInt("bri")
@@ -143,8 +143,8 @@ class HueFadeTest {
         val unknown=Rig()
         unknown.bridge.lamps.getValue("2").reachable=false
         assertFalse(ProfileRunner(unknown.hue()).run(config,listOf(toggle)).single().success)
-        assertTrue(unknown.bridge.writes.isEmpty())
-        assertTrue(unknown.clock.tasks.isEmpty())
+        assertEquals(listOf("1"),unknown.bridge.writes.map { it.id })
+        assertEquals(1,unknown.clock.tasks.size)
         val later=Rig()
         later.hue().apply(config,toggle)
         later.bridge.failRead=true
@@ -188,7 +188,7 @@ class HueFadeTest {
     @Test fun toggleStateUsesSingleTargetOrTwoBatchedReadsAndUnknownOnFailure() {
         val r=Rig()
         val single=r.hue().toggleStatus(config,setOf("groups/1"))
-        assertEquals(listOf("groups/1"),r.bridge.reads)
+        assertEquals(listOf("groups/1","lights"),r.bridge.reads)
         assertEquals(HueToggleState.ON,single.states["groups/1"])
         r.bridge.reads.clear()
         r.bridge.lamps.getValue("2").reachable=false
@@ -225,4 +225,37 @@ class HueFadeTest {
         assertEquals(1,events.size)
     }
 
+
+    @Test fun shieldMixedRoomSkipsOfflineAndHandlesNondimmableWithoutFabricatedBrightness() {
+        val r=Rig()
+        r.bridge.lamps.clear()
+        r.bridge.lamps.putAll(linkedMapOf("13" to Lamp(true,-1),"6" to Lamp(true,1),
+            "7" to Lamp(true,1,false),"8" to Lamp(true,1)))
+        val action=toggle.copy(target="groups/82")
+        val hue=r.hue()
+        assertEquals(HueToggleState.ON,hue.toggleStatus(config,setOf("groups/82")).states["groups/82"])
+        val result=ProfileRunner(hue).run(config,listOf(action)).single()
+        assertFalse(result.success)
+        assertEquals("Partial · unavailable lights skipped",result.message)
+        assertEquals(listOf("13","6","8"),r.bridge.writes.map { it.id })
+        assertEquals(false,r.bridge.writes.first().body.getBoolean("on"))
+        assertFalse(r.bridge.writes.first().body.has("bri"))
+        assertTrue(r.bridge.writes.drop(1).all { it.body.getInt("bri")==1 && it.body.getInt("transitiontime")==15 })
+        r.clock.fireEvenCanceled()
+        assertTrue(r.bridge.lamps.getValue("7").on)
+        assertTrue(listOf("13","6","8").all { !r.bridge.lamps.getValue(it).on })
+        assertEquals(HueToggleState.UNKNOWN,hue.toggleStatus(config,setOf("groups/82")).states["groups/82"])
+        hue.apply(config,action)
+        assertTrue(listOf("13","6","8").all { r.bridge.lamps.getValue(it).on })
+        assertFalse(r.bridge.writes.any { it.id=="7" || it.id=="13" && it.body.has("bri") })
+        assertEquals(HueToggleState.ON,hue.toggleStatus(config,setOf("groups/82")).states["groups/82"])
+        hue.apply(config,action)
+        hue.apply(config,action)
+        val count=r.bridge.writes.size
+        r.clock.fireEvenCanceled(1)
+        assertEquals(count,r.bridge.writes.size)
+        assertTrue(listOf("13","6","8").all { r.bridge.lamps.getValue(it).on })
+        assertEquals("Accepted · scene recall",hue.apply(config,HomeAction(ActionKind.HUE_SCENE,"groups/82",detail="scene123")))
+        assertEquals("scene123",r.bridge.writes.last().body.getString("scene"))
+    }
 }

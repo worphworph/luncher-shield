@@ -1,9 +1,10 @@
 package com.luncher.launcher.settings.smarthome
 
 internal enum class HueToggleState(val glyph:String,val color:Int,val description:String) {
-    ON("toggle_on",0xff34c759.toInt(),"Lights on"),
+    ON("toggle_on",0xffa9d7ce.toInt(),"Lights on"),
     OFF("toggle_off",0xff9e9e9e.toInt(),"Lights off"),
     UNKNOWN("lightbulb",0xff9aa7b4.toInt(),"Light status unknown");
+    fun colorFor(profile:HomeProfile):Int = if(this==ON) profile.iconColor ?: color else color
     companion object {
         fun fromOn(value:Boolean?)=when(value) { true->ON;false->OFF;null->UNKNOWN }
         fun fromLights(lights:List<FadeLight>):HueToggleState=when {

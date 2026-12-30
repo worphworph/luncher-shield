@@ -99,7 +99,7 @@ class HueToggleVisualTest {
                     }
                     val unknown=set("UNKNOWN",1L,0xff9aa7b4.toInt())
                     assertTrue(tile.contentDescription.toString().contains("unknown"))
-                    val on=set("ON",2L,0xff34c759.toInt())
+                    val on=set("ON",2L,0xffffc107.toInt())
                     assertTrue(tile.contentDescription.toString().contains("Lights on"))
                     val off=set("OFF",3L,0xff9e9e9e.toInt())
                     assertTrue(tile.contentDescription.toString().contains("Lights off"))
