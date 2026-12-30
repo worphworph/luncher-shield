@@ -20,6 +20,13 @@ internal fun ControlCenterAppearance.brightnessFor(mode:PanelPlaybackMode):Int=w
     PanelPlaybackMode.UNKNOWN -> 100
 }
 
+/** Static linear dimming before composition; preserve all alpha bits including zero opacity. */
+internal fun scalePanelRgb(color:Int,percent:Int):Int {
+    val p=percent.coerceIn(10,100)
+    if(p==100) return color
+    fun channel(shift:Int)=((((color ushr shift) and 0xff)*p+50)/100) shl shift
+    return (color and 0xff000000.toInt()) or channel(16) or channel(8) or channel(0)
+}
 internal fun brightnessMatrix(percent:Int):FloatArray {
     val factor=percent.coerceIn(10,200)/100f
     // RGB multiplier only. Alpha stays precisely unchanged, including a transparent panel.

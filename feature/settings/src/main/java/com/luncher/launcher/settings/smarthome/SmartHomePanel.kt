@@ -143,6 +143,9 @@ internal class SmartHomePanel(
     private val cfg get()=store.read()
     // Smart Home has a stable default Luncher palette, independent of adaptive wallpaper/tile colors.
     private val appearance=store.read().appearance
+    private val playbackPercent=appearance.brightnessFor(initialPlaybackMode)
+    private val directDimPercent=playbackPercent.takeIf {it<100} ?: 100
+    private fun rgb(color:Int)=scalePanelRgb(color,directDimPercent)
     private val transparentClip=android.graphics.Path()
     private val accent=appearance.accent
     private val panelColor=appearance.panel
@@ -161,13 +164,14 @@ internal class SmartHomePanel(
         val layer=rounded(opacityColor(focusBottom,a),stroke=if(a==100) accent else mix(0xffd3dce5.toInt(),accent,a/100f),top=opacityColor(focusTop,a))
         return if(a==100) layer else LayerDrawable(arrayOf(surfaceDrawable(),layer))
     }
-    private fun rounded(color:Int,radius:Int=appearance.radius,stroke:Int?=null,top:Int=color)=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(top,color)).apply {
-        cornerRadius=radius*resources.displayMetrics.density;if(stroke!=null) setStroke(dp(1),stroke)
+    private fun rounded(color:Int,radius:Int=appearance.radius,stroke:Int?=null,top:Int=color)=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(rgb(top),rgb(color))).apply {
+        cornerRadius=radius*resources.displayMetrics.density;if(stroke!=null) setStroke(dp(1),rgb(stroke))
     }
     private fun decorate(button:Button,icon:Int,tab:Boolean=false,tile:Boolean=false,moving:Boolean=false,profile:HomeProfile?=null) {
         val colors=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused),intArrayOf()),
             if(moving) intArrayOf(appearance.textColor ?: adaptiveForeground(accent),appearance.textColor ?: adaptiveForeground(accent)) else intArrayOf(if(appearance.focusOpacity<35) rowText else focusText,rowText))
-        button.setTextColor(colors);button.backgroundTintList=null
+        button.setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused),intArrayOf()),intArrayOf(rgb(colors.getColorForState(intArrayOf(android.R.attr.state_focused),colors.defaultColor)),rgb(colors.defaultColor))))
+        button.backgroundTintList=null
         button.background=StateListDrawable().apply {
             if(moving) {
                 addState(intArrayOf(android.R.attr.state_focused),rounded(accent,stroke=0xffffffff.toInt()))
@@ -178,12 +182,12 @@ internal class SmartHomePanel(
             }
         }
         button.stateListAnimator=null;button.elevation=if(appearance.surfaceOpacity==0 && !moving) 0f else dp(2).toFloat()
-        if(appearance.surfaceOpacity<35 && !moving) button.setShadowLayer(dp(2).toFloat(),0f,0f,if(Color.red(rowText)>128) Color.BLACK else Color.WHITE)
+        if(appearance.surfaceOpacity<35 && !moving) button.setShadowLayer(dp(2).toFloat(),0f,0f,rgb(if(Color.red(rowText)>128) Color.BLACK else Color.WHITE))
         val size=px(if(tile) 34f*appearance.shortcutIconPercent/100f else if(tab)26f else 24f*appearance.listTextPercent/100f)
-        val custom=profile?.let { MaterialIconCatalog.drawable(context,it.materialIcon,it.iconColor ?: profileColor(it.icon)) }
+        val custom=profile?.let { MaterialIconCatalog.drawable(context,it.materialIcon,rgb(it.iconColor ?: profileColor(it.icon))) }
         val graphic=(custom ?: (if(icon!=0) context.getDrawable(icon)?.mutate() else null))?.apply {
             setBounds(0,0,size,size)
-            if(custom==null) setTint(profile?.let { it.iconColor ?: profileColor(it.icon) } ?: adaptiveForeground(rowColor))
+            if(custom==null) setTint(rgb(profile?.let { it.iconColor ?: profileColor(it.icon) } ?: adaptiveForeground(rowColor)))
         }
         if(tab || tile) {
             button.setCompoundDrawables(null,graphic,null,null);button.compoundDrawablePadding=dp(if(tile)appearance.shortcutIconLabelGap else 0)
@@ -204,7 +208,7 @@ internal class SmartHomePanel(
         // A fully transparent background must not provide the hardware outline for its children.
         // At zero opacity use the same geometric round-rect clip directly instead.
         clipToOutline=appearance.opacity!=0;isFocusable=false
-        status.setTextColor(appearance.textColor ?: adaptiveForeground(panelColor))
+        status.setTextColor(rgb(appearance.textColor ?: adaptiveForeground(panelColor)))
         decorate(sectionTitle,0)
         sectionTitle.setCompoundDrawables(null,null,null,null)
         sectionTitle.gravity=Gravity.CENTER;sectionTitle.visualText(23f)
@@ -227,7 +231,7 @@ internal class SmartHomePanel(
         addView(scroll,LayoutParams(-1,0,1f))
         scroll.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_-> resizeRootRows() }
         shortcuts()
-        applyPlaybackBrightness(initialPlaybackMode)
+        applyPlaybackBoost()
         refreshCycleModeOnOpen()
     }
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
@@ -244,9 +248,11 @@ internal class SmartHomePanel(
         try {canvas.clipPath(transparentClip);super.dispatchDraw(canvas)}
         finally {canvas.restoreToCount(saved)}
     }
-    private fun applyPlaybackBrightness(mode:PanelPlaybackMode) {
-        val percent=appearance.brightnessFor(mode)
-        if(percent==100) {
+    private fun applyPlaybackBoost() {
+        // Linear dimming was applied to the existing paint colors before layout. Keep the
+        // whole-panel filter only for >100%: saturating after blend differs from pre-saturation.
+        val percent=playbackPercent
+        if(percent<=100) {
             if(layerType!=View.LAYER_TYPE_NONE) setLayerType(View.LAYER_TYPE_NONE,null)
             return
         }
@@ -258,7 +264,7 @@ internal class SmartHomePanel(
     }
     private fun px(n:Float)=(n*visualScale+.5f).toInt().coerceAtLeast(1)
     private fun dp(n:Int)=if(n==0) 0 else px(n.toFloat())
-    private fun separator()=View(context).apply { setBackgroundColor(0x456a7b8d) }
+    private fun separator()=View(context).apply { setBackgroundColor(rgb(0x456a7b8d)) }
     private fun separatorParams()=LayoutParams(-1,dp(1)).apply {
         topMargin=dp(6);bottomMargin=dp(6);marginStart=dp(5);marginEnd=dp(5)
     }
@@ -290,7 +296,7 @@ internal class SmartHomePanel(
         rootGridRows.forEach { update(it,m.tile) };rootActionRows.forEach { update(it,m.action) }
     }
     private fun TextView.visualText(size:Float) { setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size*visualScale) }
-    private fun label(text:String) { contents.addView(TextView(context).apply { this.text=text;visualText(16f);setTextColor(appearance.textColor ?: adaptiveForeground(panelColor));setPadding(0,dp(5),0,dp(5)) }) }
+    private fun label(text:String) { contents.addView(TextView(context).apply { this.text=text;visualText(16f);setTextColor(rgb(appearance.textColor ?: adaptiveForeground(panelColor)));setPadding(0,dp(5),0,dp(5)) }) }
     private fun button(text:String, icon:Int=R.drawable.smart_home_tune, action:()->Unit):Button=Button(context).apply {
         this.text=text;isAllCaps=false;isFocusable=true;id=View.generateViewId();setOnClickListener { if(!busy) action() }
         decorate(this,icon,false)
@@ -636,7 +642,7 @@ internal class SmartHomePanel(
         focusOn(restore)
     }
     private fun slider(title:String,min:Int,max:Int,current:Int,step:Int=1,apply:(Int)->Unit) {
-        val value=TextView(context).apply { text="$title: $current";setTextColor(appearance.textColor ?: adaptiveForeground(panelColor)) }
+        val value=TextView(context).apply { text="$title: $current";setTextColor(rgb(appearance.textColor ?: adaptiveForeground(panelColor))) }
         contents.addView(value)
         val seek=SeekBar(context).apply {
             this.max=(max-min)/step;progress=((current-min)/step).coerceIn(0,this.max);keyProgressIncrement=if(this.max>100) 10 else 1
@@ -647,6 +653,9 @@ internal class SmartHomePanel(
                 override fun onStopTrackingTouch(bar:SeekBar)=Unit
             })
         }
+        if(directDimPercent<100) seek.setLayerType(View.LAYER_TYPE_HARDWARE,android.graphics.Paint().apply {
+            colorFilter=android.graphics.ColorMatrixColorFilter(brightnessMatrix(directDimPercent))
+        })
         contents.addView(seek,LayoutParams(-1,-2))
         button("Apply $title") { apply(seek.progress*step+min) }
     }

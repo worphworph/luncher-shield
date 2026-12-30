@@ -78,8 +78,18 @@ class SmartHomeHotkeyService:AccessibilityService() {
             config.enabled && SafeRemoteKeys.allowed(config.key),config.key,ownScreenOff)
         when(result) {
             HotkeySequence.Result.PASS -> return false
-            HotkeySequence.Result.CONSUME -> return true
-            HotkeySequence.Result.TOGGLE -> { matchedToggles++;if(panel==null && !opening.pending) openPanel() else closePanel(); return true }
+            HotkeySequence.Result.CONSUME -> {
+                if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0 && event.keyCode==config.key &&
+                    panel==null && !opening.pending && !ownScreenOff && config.appearance.needsPlaybackBrightnessDetection())
+                    preparePanelOpen()
+                return true
+            }
+            HotkeySequence.Result.TOGGLE -> {
+                if(event.isCanceled) {cancelPendingOpen();return true}
+                matchedToggles++
+                if(panel!=null || opening.released) closePanel() else openPanel()
+                return true
+            }
             HotkeySequence.Result.WAKE -> { wakeScreen(); return true }
         }
     }
@@ -98,31 +108,36 @@ class SmartHomeHotkeyService:AccessibilityService() {
         }
     }
     private fun openPanel() {
-        if(panel!=null || opening.pending || !config.enabled) return
+        if(panel!=null || !config.enabled) return
         if(!config.appearance.needsPlaybackBrightnessDetection()) {
-            attachPanel(PanelPlaybackMode.UNKNOWN)
-            return
+            cancelPendingOpen();attachPanel(PanelPlaybackMode.UNKNOWN);return
         }
+        if(!opening.pending) preparePanelOpen()
+        opening.release()?.let { attachPanel(it) }
+    }
+    /** Begin the same on-demand snapshot on the accepted first key-down; never show before key-up. */
+    private fun preparePanelOpen() {
+        if(panel!=null || !config.enabled) return
         val request=opening.begin() ?: return
         val worker=Executors.newSingleThreadExecutor()
         openingWorker=worker
         val timeout=Runnable {
-            if(opening.complete(request)) {
-                openingTimeout=null;openingWorker?.shutdownNow();openingWorker=null
-                if(config.enabled) attachPanel(PanelPlaybackMode.UNKNOWN)
+            if(opening.acceptsResult(request)) {
+                openingWorker?.shutdownNow()
+                finishOpeningRead(request,PanelPlaybackMode.UNKNOWN)
             }
         }
         openingTimeout=timeout;main.postDelayed(timeout,3000)
         worker.execute {
             val mode=runCatching {LocalPlaybackBrightness.detect(this)}.getOrDefault(PanelPlaybackMode.UNKNOWN)
-            main.post {
-                if(!opening.complete(request)) return@post
-                openingTimeout?.let(main::removeCallbacks);openingTimeout=null
-                openingWorker=null
-                if(config.enabled) attachPanel(mode)
-            }
+            main.post { finishOpeningRead(request,mode) }
             worker.shutdown()
         }
+    }
+    private fun finishOpeningRead(request:Long,mode:PanelPlaybackMode) {
+        if(!opening.acceptsResult(request)) return
+        openingTimeout?.let(main::removeCallbacks);openingTimeout=null;openingWorker=null
+        opening.offer(request,mode)?.let { if(config.enabled) attachPanel(it) }
     }
     private fun cancelPendingOpen() {
         opening.cancel()
@@ -146,11 +161,19 @@ class SmartHomeHotkeyService:AccessibilityService() {
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT).apply { gravity=Gravity.END or Gravity.TOP; x=margin; y=margin; title="Luncher Control Center" }
+            // The first layout is offscreen, at its final brightness. Start the unchanged
+            // slide only after the layout (including icon/text measurements) is ready.
+            created.translationX=width.toFloat()
             windowManager.addView(created,lp)
             panel=created
             lastOverlayFailure=null
-            created.translationX=width.toFloat()
-            created.animate().translationX(0f).setDuration(160).start()
+            created.viewTreeObserver.addOnPreDrawListener(object:android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw():Boolean {
+                    if(created.viewTreeObserver.isAlive) created.viewTreeObserver.removeOnPreDrawListener(this)
+                    if(panel===created) created.animate().translationX(0f).setDuration(160).start()
+                    return true
+                }
+            })
             created.requestFirstFocus()
         } catch(e:Exception) {
             lastOverlayFailure=e.javaClass.simpleName
@@ -181,17 +204,33 @@ internal class PendingPanelOpen {
     private var generation=0L
     var pending=false
         private set
+    var released=false
+        private set
+    private var prepared:PanelPlaybackMode?=null
     fun begin():Long? {
         if(pending) return null
-        pending=true
+        pending=true;released=false;prepared=null
         return ++generation
+    }
+    fun acceptsResult(request:Long):Boolean=pending && request==generation && prepared==null
+    fun offer(request:Long,mode:PanelPlaybackMode):PanelPlaybackMode? {
+        if(!acceptsResult(request)) return null
+        prepared=mode
+        return if(released) {complete(request);mode} else null
+    }
+    fun release():PanelPlaybackMode? {
+        if(!pending || released) return null
+        released=true
+        val mode=prepared ?: return null
+        complete(generation)
+        return mode
     }
     fun complete(request:Long):Boolean {
         if(!pending || request!=generation) return false
-        pending=false
+        pending=false;released=false;prepared=null
         return true
     }
-    fun cancel() {pending=false;generation++}
+    fun cancel() {pending=false;released=false;prepared=null;generation++}
 }
 internal object SafeRemoteKeys {
     const val SHIELD_NETFLIX=199

@@ -35,13 +35,15 @@ internal class CenteredShortcutButton(context:Context,private val requestedGap:I
         return ink
     }
 
-    override fun onDraw(canvas:Canvas) {
-        val icon=compoundDrawables[1]
-        val lines=layout
-        if(icon==null || lines==null || lines.lineCount==0) {super.onDraw(canvas);return}
-        val visible=iconInk(icon)
-        var textTop=Int.MAX_VALUE;var textBottom=Int.MIN_VALUE
+    private var measuredLayout:android.text.Layout?=null
+    private var measuredText:String?=null
+    private var textTop=Int.MAX_VALUE
+    private var textBottom=Int.MIN_VALUE
+    private fun prepareTextInk(lines:android.text.Layout) {
         val source=lines.text.toString()
+        if(measuredLayout===lines && measuredText==source) return
+        measuredLayout=lines;measuredText=source
+        textTop=Int.MAX_VALUE;textBottom=Int.MIN_VALUE
         // TextView supplies actual wrapping, ellipsis and baselines. Measure drawn glyphs per line.
         for(line in 0 until lines.lineCount) {
             val from=lines.getLineStart(line);val end=lines.getLineVisibleEnd(line)
@@ -54,6 +56,18 @@ internal class CenteredShortcutButton(context:Context,private val requestedGap:I
                 textBottom=maxOf(textBottom,lines.getLineBaseline(line)+textInk.bottom)
             }
         }
+    }
+    override fun onLayout(changed:Boolean,l:Int,t:Int,r:Int,b:Int) {
+        super.onLayout(changed,l,t,r,b)
+        compoundDrawables[1]?.let(::iconInk)
+        layout?.let(::prepareTextInk)
+    }
+    override fun onDraw(canvas:Canvas) {
+        val icon=compoundDrawables[1]
+        val lines=layout
+        if(icon==null || lines==null || lines.lineCount==0) {super.onDraw(canvas);return}
+        val visible=iconInk(icon)
+        prepareTextInk(lines)
         if(textBottom<=textTop || visible.isEmpty) {super.onDraw(canvas);return}
         val textHeight=textBottom-textTop
         val available=(height-paddingTop-paddingBottom).coerceAtLeast(1)

@@ -144,8 +144,8 @@ internal data class ControlCenterAppearance(
             j?.optInt("sdrBrightness",100)?.coerceIn(10,200) ?: 100,
             j?.optInt("hdr10Brightness",100)?.coerceIn(10,200) ?: 100,
             j?.optInt("dolbyBrightness",100)?.coerceIn(10,200) ?: 100,
-            j?.optInt("shortcutVerticalPadding",4)?.coerceIn(0,16) ?: 4,
-            j?.optInt("shortcutIconLabelGap",3)?.coerceIn(0,12) ?: 3
+            j?.optInt("shortcutVerticalPadding",4)?.coerceIn(0,50) ?: 4,
+            j?.optInt("shortcutIconLabelGap",3)?.coerceIn(0,50) ?: 3
         )
     }
 }
