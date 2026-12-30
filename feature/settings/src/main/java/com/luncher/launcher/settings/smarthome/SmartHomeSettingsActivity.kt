@@ -432,31 +432,36 @@ class SmartHomeSettingsActivity:Activity() {
 
     private fun chooseCenterColorDraft(title:String,current:Int?,opacity:Int,allowDefault:Boolean,fallback:Int,
                                        rightEdge:Int?,chosen:(Int?,Int,Int?)->Unit) {
-        var baseColor=current
-        val initialColor=current ?: fallback
+        val draft=HueRgbDraft(current,fallback)
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(10),dp(18),dp(10)) }
         val swatch=View(this)
         val rgb=TextView(this).apply { gravity=android.view.Gravity.CENTER }
         val sliders=mutableListOf<SeekBar>()
         val labels=mutableListOf<TextView>()
-        val names=listOf("Red","Green","Blue","Opacity")+(if(rightEdge!=null) listOf("Right edge opacity (% of border)") else emptyList())
-        val initial=intArrayOf(Color.red(initialColor),Color.green(initialColor),Color.blue(initialColor),opacity,rightEdge ?: 0)
-        var colorChanged=false
-        fun selectedColor():Int?=if(!colorChanged) baseColor else Color.rgb(sliders[0].progress,sliders[1].progress,sliders[2].progress)
+        val names=listOf("Hue","Red","Green","Blue","Opacity")+(if(rightEdge!=null) listOf("Right edge opacity (% of border)") else emptyList())
+        val initial=intArrayOf(draft.hue,Color.red(draft.rgb),Color.green(draft.rgb),Color.blue(draft.rgb),opacity,rightEdge ?: 0)
+        var syncing=false
+        fun syncColorSliders() {
+            syncing=true
+            try {
+                sliders[0].progress=draft.hue
+                sliders[1].progress=Color.red(draft.rgb);sliders[2].progress=Color.green(draft.rgb);sliders[3].progress=Color.blue(draft.rgb)
+            } finally {syncing=false}
+        }
         fun update() {
-            val selected=selectedColor();val color=selected ?: fallback
-            val alpha=sliders[3].progress*255/100
+            val selected=draft.selectedColor;val color=draft.rgb
+            val alpha=sliders[4].progress*255/100
             swatch.background=GradientDrawable().apply { setColor(Color.argb(alpha,Color.red(color),Color.green(color),Color.blue(color)));cornerRadius=dp(6).toFloat();setStroke(dp(1),0xff8b929a.toInt()) }
             rgb.text=if(selected==null && rightEdge!=null) "Default (legacy border & separators)" else if(selected==null) "Default" else String.format("#%06X",color and 0xffffff)
-            for(i in names.indices) labels[i].text=if(i==3 && selected==null && rightEdge!=null) "Opacity · Legacy"
-                else names[i]+" · "+sliders[i].progress+(if(i>=3) "%" else "")
+            for(i in names.indices) labels[i].text=if(i==4 && selected==null && rightEdge!=null) "Opacity · Legacy"
+                else names[i]+" · "+sliders[i].progress+(if(i==0) "°" else if(i>=4) "%" else "")
         }
         panel.addView(swatch,LinearLayout.LayoutParams(-1,dp(48)));panel.addView(rgb)
         for(i in names.indices) {
             val label=TextView(this)
             val bar=SeekBar(this).apply {
-                id=View.generateViewId();max=if(i<3) 255 else 100;progress=initial[i].coerceIn(0,max)
-                keyProgressIncrement=if(i>=3) 5 else 1
+                id=View.generateViewId();max=if(i==0) 359 else if(i<4) 255 else 100;progress=initial[i].coerceIn(0,max)
+                keyProgressIncrement=if(i==0 || i>=4) 5 else 1
                 isFocusable=true;isFocusableInTouchMode=true;contentDescription=names[i]
             }
             labels.add(label);sliders.add(bar);panel.addView(label);panel.addView(bar)
@@ -464,17 +469,21 @@ class SmartHomeSettingsActivity:Activity() {
         update()
         for(i in sliders.indices) sliders[i].setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(b:SeekBar,p:Int,fromUser:Boolean) {
-                if(fromUser && i<3) colorChanged=true
-                // Altering the common opacity explicitly leaves the legacy two-color mode.
-                if(fromUser && i==3 && rightEdge!=null && selectedColor()==null) baseColor=fallback
+                if(!fromUser || syncing) return
+                when(i) {
+                    0 -> {draft.setHue(p);syncColorSliders()}
+                    in 1..3 -> {draft.setChannel(i-1,p);syncColorSliders()}
+                    // Altering common opacity explicitly leaves the legacy two-color mode.
+                    4 -> if(rightEdge!=null && draft.selectedColor==null) {draft.setPreset(fallback);syncColorSliders()}
+                }
                 update()
             }
             override fun onStartTrackingTouch(b:SeekBar)=Unit
             override fun onStopTrackingTouch(b:SeekBar)=Unit
         })
-        val body:View=if(rightEdge!=null) ScrollView(this).apply {addView(panel)} else panel
+        val body=ScrollView(this).apply {addView(panel)}
         val dialog=AlertDialog.Builder(this).setTitle(title).setView(body)
-            .setPositiveButton("OK") { _,_->chosen(selectedColor(),sliders[3].progress,sliders.getOrNull(4)?.progress) }
+            .setPositiveButton("OK") { _,_->chosen(draft.selectedColor,sliders[4].progress,sliders.getOrNull(5)?.progress) }
             .setNegativeButton("Cancel",null).setNeutralButton("Presets",null).create()
         dialog.setOnShowListener {
             val ok=dialog.getButton(AlertDialog.BUTTON_POSITIVE)
@@ -494,13 +503,11 @@ class SmartHomeSettingsActivity:Activity() {
                     }
                 }
                 val picker=AlertDialog.Builder(this).setTitle("Color presets").setAdapter(adapter) { _,i ->
-                    baseColor=colors[i].second;colorChanged=false
-                    val v=baseColor ?: fallback
-                    sliders[0].progress=Color.red(v);sliders[1].progress=Color.green(v);sliders[2].progress=Color.blue(v)
-                    if(rightEdge!=null && baseColor==null) {sliders[3].progress=27;sliders[4].progress=0}
+                    draft.setPreset(colors[i].second);syncColorSliders()
+                    if(rightEdge!=null && draft.selectedColor==null) {sliders[4].progress=27;sliders[5].progress=0}
                     update();presets.requestFocus()
                 }.setNegativeButton("Back",null).create()
-                picker.setOnShowListener {picker.listView.isFocusable=true;picker.listView.setSelection(colors.indexOfFirst {it.second==selectedColor()}.coerceAtLeast(0));picker.listView.requestFocus()}
+                picker.setOnShowListener {picker.listView.isFocusable=true;picker.listView.setSelection(colors.indexOfFirst {it.second==draft.selectedColor}.coerceAtLeast(0));picker.listView.requestFocus()}
                 picker.show()
             }
             for(b in listOf(ok,cancel,presets)) if(b.id==View.NO_ID) b.id=View.generateViewId()
