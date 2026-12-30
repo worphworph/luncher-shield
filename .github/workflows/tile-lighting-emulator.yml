@@ -122,7 +122,7 @@ jobs:
           result=$?
           mkdir -p "$RUNNER_TEMP/final-test-results/ink"
           cp -a app/build/outputs/androidTest-results/connected/. "$RUNNER_TEMP/final-test-results/ink/" || true
-          for name in smooth-neutral.jpg smooth-dim.jpg smooth-dim-alpha-zero.jpg smooth-boost.jpg; do
+          for name in smooth-neutral.jpg smooth-dim.jpg smooth-dim-alpha-zero.jpg smooth-boost.jpg smooth-spacing-25-0.jpg smooth-spacing-100-50.jpg smooth-spacing-200-50.jpg smooth-spacing-200-scroll.jpg; do
             adb exec-out run-as com.luncher.launcher.shield cat "files/$name" > "$RUNNER_TEMP/$name" || true
             python3 - "$RUNNER_TEMP/$name" "$name" <<'PY'
           import pathlib,base64,sys
@@ -130,6 +130,16 @@ jobs:
           if data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9'):
               encoded=base64.b64encode(data).decode()
               for i in range(0,len(encoded),4096): print('SMOOTH_JPG '+sys.argv[2]+' '+encoded[i:i+4096])
+          PY
+          done
+          for name in smooth-tile-100-4-3-100.png smooth-tile-100-4-3-50.png smooth-tile-25-0-0-100.png smooth-tile-100-50-50-100.png smooth-tile-200-50-50-100.png; do
+            adb exec-out run-as com.luncher.launcher.shield cat "files/$name" > "$RUNNER_TEMP/$name" || true
+            python3 - "$RUNNER_TEMP/$name" "$name" <<'PY'
+          import pathlib,base64,sys
+          data=pathlib.Path(sys.argv[1]).read_bytes()
+          if data.startswith(b'\x89PNG\r\n\x1a\n'):
+              encoded=base64.b64encode(data).decode()
+              for i in range(0,len(encoded),4096): print('SMOOTH_TILE_PNG '+sys.argv[2]+' '+encoded[i:i+4096])
           PY
           done
           exit "$result"
