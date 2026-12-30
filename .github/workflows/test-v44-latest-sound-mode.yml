@@ -1,0 +1,24 @@
+name: Latest sound mode regression
+on:
+  push:
+    branches: [test-v44-latest-sound-mode]
+permissions:
+  contents: read
+jobs:
+  mode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Verify stale selection, delayed readback, real failures and cycle
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.smarthome.SmartHomeTest.soundModeLatestSelectionVerifiesDelayedReadbackWithoutReplayingOrStaleNotice' --tests 'com.luncher.launcher.settings.smarthome.SmartHomeTest.nextSoundModeReadsActualModeEachTimeAndNeverWritesUnknownMode' --tests 'com.luncher.launcher.settings.smarthome.SmartHomeTest.soundbarLocalSessionPinnedReadbackAndNoReplayOnDenial' :app:assembleDebug
