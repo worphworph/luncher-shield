@@ -1,0 +1,26 @@
+name: Control Center menu reorder and Wake TV threshold tests
+on:
+  push:
+    branches: [test-v48-menu-reorder]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Targeted menu persistence, gesture and threshold tests
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.smarthome.MenuOrderTest' --tests 'com.luncher.launcher.settings.smarthome.WakeTvThresholdTest' --tests 'com.luncher.launcher.settings.smarthome.SmartHomeTest'
+      - name: Compile exact app
+        run: ./gradlew :app:assembleDebug
