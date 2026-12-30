@@ -46,6 +46,8 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private var panelSlide:ControlCenterSlide?=null
     private var launcherEntry=false
     private var keys=HotkeySequence()
+    private var longWakeTicket:HotkeySequence.LongPress?=null
+    private var longWakeTask:Runnable?=null
     private var captureCallback:((Int?)->Unit)?=null
     private var captureDown:Pair<Int,Int>?=null
     private var captureDownCallback:((Int?)->Unit)?=null
@@ -67,7 +69,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         if(!::store.isInitialized) return
         val previous=config
         config=store.read()
-        if(previous!=config) keys.reset()
+        if(previous!=config) resetKeys()
         if(previous!=config && panelSlide?.isClosing==true) closePanel()
         val centerEnabled=config.enabled && SafeRemoteKeys.allowed(config.key)
         val enabled=config.enabled && (centerEnabled || config.wakeTv.validFor(config.key))
@@ -86,7 +88,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         } else source
         playbackPreflight.foregroundChanged(identity)
     }
-    override fun onInterrupt() { keys.reset();captureDown=null;captureDownCallback=null;val callback=captureCallback;endKeyCapture();callback?.invoke(null);closePanel() }
+    override fun onInterrupt() { resetKeys();captureDown=null;captureDownCallback=null;val callback=captureCallback;endKeyCapture();callback?.invoke(null);closePanel() }
 
     private fun refreshKeyFilter() {
         val info=serviceInfo ?: return
@@ -101,7 +103,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         serviceInfo=info
     }
     private fun beginKeyCapture(callback:(Int?)->Unit) {
-        keys.reset()
+        resetKeys()
         captureCallback=callback
         refreshKeyFilter()
     }
@@ -141,6 +143,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         val result=keys.accept(event.keyCode,event.deviceId,event.action,event.repeatCount,
             config.enabled,config.key,ownScreenOff,config.wakeTv,event.eventTime,event.isCanceled,
             android.view.ViewConfiguration.getLongPressTimeout().toLong(),android.view.ViewConfiguration.getDoubleTapTimeout().toLong())
+        syncLongWakeTimer()
         when(result) {
             HotkeySequence.Result.PASS -> return false
             HotkeySequence.Result.CONSUME -> return true
@@ -154,6 +157,29 @@ class SmartHomeHotkeyService:AccessibilityService() {
             HotkeySequence.Result.WAKE_TV -> { wakeTv();return true }
             HotkeySequence.Result.CANCEL -> return true
         }
+    }
+    private fun cancelLongWakeTimer() {
+        longWakeTask?.let(main::removeCallbacks)
+        longWakeTask=null;longWakeTicket=null
+    }
+    private fun resetKeys() {
+        cancelLongWakeTimer()
+        keys.reset()
+    }
+    private fun syncLongWakeTimer() {
+        val ticket=keys.pendingLongPress()
+        if(ticket==longWakeTicket) return
+        cancelLongWakeTimer()
+        if(ticket==null) return
+        val task=Runnable {
+            if(longWakeTicket==ticket) {
+                longWakeTask=null;longWakeTicket=null
+                if(captureCallback==null && keys.fireLongPress(ticket,android.os.SystemClock.uptimeMillis(),
+                    config.enabled,config.key,config.wakeTv)) wakeTv()
+            }
+        }
+        longWakeTicket=ticket;longWakeTask=task
+        main.postAtTime(task,ticket.deadline)
     }
     private fun wakeTv() {
         val snapshot=config
@@ -219,7 +245,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
             val lp=WindowManager.LayoutParams(width,(metrics.heightPixels-2*margin).coerceAtLeast(1),
                 WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT).apply { gravity=Gravity.END or Gravity.TOP; x=margin; y=margin; title="Luncher Control Center" }
+                PixelFormat.TRANSLUCENT).apply { gravity=Gravity.END or Gravity.TOP; x=0; y=margin; title="Luncher Control Center" }
             // The first layout is offscreen, at its final brightness. Start the unchanged
             // slide only after the layout (including icon/text measurements) is ready.
             val slide=ControlCenterSlide(created,width.toFloat(),{
@@ -268,7 +294,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         runCatching { windowManager.removeViewImmediate(current) }
     }
     override fun onDestroy() {
-        captureCallback=null;captureDown=null;captureDownCallback=null
+        resetKeys();captureCallback=null;captureDown=null;captureDownCallback=null
         playbackPreflight.stop(); closePanel(); if(active?.get()===this) active=null
         super.onDestroy()
     }
@@ -339,26 +365,47 @@ internal object SafeRemoteKeys {
 internal class HotkeySequence {
     enum class Result { PASS, CONSUME, TOGGLE, WAKE, WAKE_TV, CANCEL }
     private data class Key(val code:Int,val device:Int,val wake:Boolean,val control:Boolean,
-        val startedAt:Long,val wakeTv:WakeTvShortcut?,val secondTap:Boolean)
+        val startedAt:Long,val wakeTv:WakeTvShortcut?,val secondTap:Boolean,
+        val longPress:LongPress?,var longFired:Boolean=false)
+    data class LongPress(val generation:Long,val deadline:Long)
     private data class Tap(val code:Int,val device:Int,val releasedAt:Long)
     private var pressed:Key?=null
     private var firstTap:Tap?=null
-    fun reset() { pressed=null;firstTap=null }
+    private var generation=0L
+    private var suppressedRelease:Pair<Int,Int>?=null
+    fun reset() {
+        pressed?.let { suppressedRelease=it.code to it.device }
+        pressed=null;firstTap=null
+    }
+    fun pendingLongPress():LongPress?=pressed?.takeUnless {it.longFired}?.longPress
+    /** Called once by the main-looper deadline, not by the key UP. */
+    fun fireLongPress(ticket:LongPress,at:Long,enabled:Boolean,selected:Int,wakeTv:WakeTvShortcut):Boolean {
+        val held=pressed ?: return false
+        if(!enabled || held.longFired || held.longPress!=ticket || at<ticket.deadline ||
+            held.wakeTv!=wakeTv || !wakeTv.validFor(selected)) return false
+        held.longFired=true;firstTap=null
+        return true
+    }
     fun accept(code:Int,device:Int,action:Int,repeat:Int,enabled:Boolean,selected:Int,ownScreenOff:Boolean,
         wakeTv:WakeTvShortcut=WakeTvShortcut(),at:Long=0L,canceled:Boolean=false,
         shortMillis:Long=500L,doubleMillis:Long=300L):Result {
+        if(suppressedRelease==(code to device)) {
+            if(action==KeyEvent.ACTION_UP) {suppressedRelease=null;return Result.CONSUME}
+            if(action==KeyEvent.ACTION_DOWN && repeat==0) suppressedRelease=null
+            else return Result.CONSUME
+        }
         val old=pressed
         if(old!=null && old.code==code && old.device==device) {
             if(action==KeyEvent.ACTION_UP) {
                 pressed=null
-                if(!enabled) {firstTap=null;return Result.CONSUME}
+                if(old.longFired || !enabled) {firstTap=null;return Result.CONSUME}
                 if(canceled && old.wakeTv!=null) {firstTap=null;return Result.CANCEL}
                 val shortcut=old.wakeTv
                 if(shortcut!=null) {
                     if(shortcut!=wakeTv || !wakeTv.validFor(selected)) {firstTap=null;return Result.CANCEL}
                     val elapsed=(at-old.startedAt).coerceAtLeast(0L)
                     when(shortcut.gesture) {
-                        WakeTvGesture.LONG -> if(elapsed>=shortcut.holdMillis) {firstTap=null;return Result.WAKE_TV}
+                        WakeTvGesture.LONG -> if(elapsed>=shortcut.holdMillis) {firstTap=null;return Result.CONSUME}
                         WakeTvGesture.SHORT -> if(elapsed<shortMillis) {firstTap=null;return Result.WAKE_TV}
                         WakeTvGesture.DOUBLE -> {
                             if(elapsed<shortMillis) {
@@ -370,6 +417,7 @@ internal class HotkeySequence {
                 }
                 return if(old.wake) Result.WAKE else if(old.control) Result.TOGGLE else Result.CONSUME
             }
+            if(canceled) {reset();return Result.CANCEL}
             return Result.CONSUME
         }
         if(!enabled) {firstTap=null;return Result.PASS}
@@ -382,7 +430,8 @@ internal class HotkeySequence {
             at>=tap.releasedAt && at-tap.releasedAt<=doubleMillis
         firstTap=null
         if(!control && !wake && shortcut==null) return Result.PASS
-        pressed=Key(code,device,wake,control,at,shortcut,second)
+        val ticket=shortcut?.takeIf {it.gesture==WakeTvGesture.LONG}?.let {LongPress(++generation,at+it.holdMillis)}
+        pressed=Key(code,device,wake,control,at,shortcut,second,ticket)
         return Result.CONSUME
     }
 }
