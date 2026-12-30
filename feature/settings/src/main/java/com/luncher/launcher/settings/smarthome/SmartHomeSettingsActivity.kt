@@ -439,7 +439,7 @@ class SmartHomeSettingsActivity:Activity() {
         val rgb=TextView(this).apply { gravity=android.view.Gravity.CENTER }
         val sliders=mutableListOf<SeekBar>()
         val labels=mutableListOf<TextView>()
-        val names=listOf("Red","Green","Blue","Opacity")+(if(rightEdge!=null) listOf("Right edge opacity") else emptyList())
+        val names=listOf("Red","Green","Blue","Opacity")+(if(rightEdge!=null) listOf("Right edge opacity (% of border)") else emptyList())
         val initial=intArrayOf(Color.red(initialColor),Color.green(initialColor),Color.blue(initialColor),opacity,rightEdge ?: 0)
         var colorChanged=false
         fun selectedColor():Int?=if(!colorChanged) baseColor else Color.rgb(sliders[0].progress,sliders[1].progress,sliders[2].progress)
