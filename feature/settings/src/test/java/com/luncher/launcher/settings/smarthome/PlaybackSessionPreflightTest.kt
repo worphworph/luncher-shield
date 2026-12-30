@@ -80,8 +80,8 @@ class PlaybackSessionPreflightTest {
     @Test fun filmCadenceGetsMorePresentedFramesWithoutChangingTvRefresh() {
         for(rate in listOf(23.976f,24f,25f)) {
             val duration=panelSlideDuration(rate)
-            assertEquals(250L,duration)
-            assertTrue(duration*rate/1000f in 5.5f..6.5f)
+            assertEquals(334L,duration)
+            assertTrue(duration*rate/1000f in 7.9f..8.5f)
         }
         for(rate in listOf(50f,59.94f,60f,0f,Float.NaN)) assertEquals(160L,panelSlideDuration(rate))
     }
