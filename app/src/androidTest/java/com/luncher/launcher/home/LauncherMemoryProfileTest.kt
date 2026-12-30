@@ -114,7 +114,7 @@ class LauncherMemoryProfileTest {
             }
             fun bytes(b:Set<Bitmap>)=b.sumOf { it.allocationByteCount.toLong() }
             val dimensions=tileImages.groupingBy { "${it.width}x${it.height}" }.eachCount()
-            val stages=Stage.entries.filter { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it).contains(home) }.joinToString(",")
+            val stages=Stage.values().filter { ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it).contains(home) }.joinToString(",")
             data="tiles=${views.size} tileBitmaps=${tileImages.size} tileBytes=${bytes(tileImages)} tileDimensions=$dimensions masks=${masks.size} maskBytes=${bytes(masks)} wallpaperBitmaps=${wallpaper.size} wallpaperBytes=${bytes(wallpaper)} totalUniqueBytes=${bytes(unique)} wallpaperDimensions=${wallpaper.map { "${it.width}x${it.height}" }} recent=${recent?.size} homeStage=$stages views=${walk(home.findViewById(android.R.id.content)).size}"
         }
         return data
