@@ -437,7 +437,8 @@ class SmartHomeSettingsActivity:Activity() {
                 // Android TV's AlertDialog may otherwise pick its leftmost neutral button.
                 // Explicit vertical movement keeps the slider-to-OK path deterministic.
                 sliders[i].setOnKeyListener { _,key,event ->
-                    if(key!=KeyEvent.KEYCODE_DPAD_UP && key!=KeyEvent.KEYCODE_DPAD_DOWN) false
+                    if(horizontalSliderBoundary(sliders[i],key)) true
+                    else if(key!=KeyEvent.KEYCODE_DPAD_UP && key!=KeyEvent.KEYCODE_DPAD_DOWN) false
                     else { if(event.action==KeyEvent.ACTION_DOWN) (if(key==KeyEvent.KEYCODE_DPAD_UP) up else down).requestFocus();true }
                 }
             }
@@ -450,18 +451,18 @@ class SmartHomeSettingsActivity:Activity() {
     private fun centerAppearance() {
         configuringCenter=true;screen("Control Center appearance")
         val a=store.read().appearance
-        button("Corner radius · ${a.radius} dp") { number("Corner radius",0,24,a.radius) { v -> save { it.copy(appearance=it.appearance.copy(radius=v)) };centerAppearance() } }
-        button("Panel width · ${if(a.widthPercent==20) "20.16% (default)" else "${a.widthPercent}%"}") { number("Panel width (%)",18,28,a.widthPercent) { v -> save { it.copy(appearance=it.appearance.copy(widthPercent=v)) };centerAppearance() } }
-        button("Shortcut text size · ${a.shortcutTextPercent}%") { number("Shortcut text size (%)",85,125,a.shortcutTextPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(shortcutTextPercent=v)) };centerAppearance() } }
-        button("Shortcut icon size · ${a.shortcutIconPercent}%") { number("Shortcut icon size (%)",85,125,a.shortcutIconPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconPercent=v)) };centerAppearance() } }
-        button("List text and icon size · ${a.listTextPercent}%") { number("List text and icon size (%)",85,125,a.listTextPercent,5) { v -> save { it.copy(appearance=it.appearance.copy(listTextPercent=v)) };centerAppearance() } }
+        button("Corner radius · ${a.radius} dp") { number("Corner radius",0,24,a.radius,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(radius=v)) };centerAppearance() } }
+        button("Panel width · ${if(a.widthPercent==20) "20.16% (default)" else "${a.widthPercent}%"}") { number("Panel width (%)",18,28,a.widthPercent,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(widthPercent=v)) };centerAppearance() } }
+        button("Shortcut text size · ${a.shortcutTextPercent}%") { number("Shortcut text size (%)",85,125,a.shortcutTextPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutTextPercent=v)) };centerAppearance() } }
+        button("Shortcut icon size · ${a.shortcutIconPercent}%") { number("Shortcut icon size (%)",85,125,a.shortcutIconPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconPercent=v)) };centerAppearance() } }
+        button("List text and icon size · ${a.listTextPercent}%") { number("List text and icon size (%)",85,125,a.listTextPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(listTextPercent=v)) };centerAppearance() } }
         button("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity ?: a.opacity)) };centerAppearance() } }
         button("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity ?: a.surfaceOpacity)) };centerAppearance() } }
         button("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity ?: a.focusOpacity)) };centerAppearance() } }
         button("Text color") { chooseCenterColor("Text color",a.textColor,null) { v,_ -> save { it.copy(appearance=it.appearance.copy(textColor=v)) };centerAppearance() } }
-        button("SDR brightness · ${a.sdrBrightness}%") { number("SDR brightness (%)",40,100,a.sdrBrightness,5) { v -> save { it.copy(appearance=it.appearance.copy(sdrBrightness=v)) };centerAppearance() } }
-        button("HDR10 brightness · ${a.hdr10Brightness}%") { number("HDR10 brightness (%)",40,100,a.hdr10Brightness,5) { v -> save { it.copy(appearance=it.appearance.copy(hdr10Brightness=v)) };centerAppearance() } }
-        button("Dolby Vision brightness · ${a.dolbyBrightness}%") { number("Dolby Vision brightness (%)",40,100,a.dolbyBrightness,5) { v -> save { it.copy(appearance=it.appearance.copy(dolbyBrightness=v)) };centerAppearance() } }
+        button("SDR brightness · ${a.sdrBrightness}%") { number("SDR brightness (%)",40,100,a.sdrBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(sdrBrightness=v)) };centerAppearance() } }
+        button("HDR10 brightness · ${a.hdr10Brightness}%") { number("HDR10 brightness (%)",40,100,a.hdr10Brightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(hdr10Brightness=v)) };centerAppearance() } }
+        button("Dolby Vision brightness · ${a.dolbyBrightness}%") { number("Dolby Vision brightness (%)",40,100,a.dolbyBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(dolbyBrightness=v)) };centerAppearance() } }
         if(android.os.Build.VERSION.SDK_INT<23 || checkSelfPermission("android.permission.READ_LOGS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
             label("Automatic playback brightness needs one-time ADB permission. Unknown playback mode keeps 100%.")
         button("Reset appearance") { save { it.copy(appearance=ControlCenterAppearance()) };centerAppearance() }
@@ -511,11 +512,21 @@ class SmartHomeSettingsActivity:Activity() {
         if(labels.isEmpty()) { toast("No supported options reported.");return }
         AlertDialog.Builder(this).setTitle(title).setItems(labels.toTypedArray()) { _,i->choose(i) }.setNegativeButton("Cancel",null).show()
     }
-    private fun number(title:String,min:Int,max:Int,current:Int,step:Int=1,result:(Int)->Unit) {
+    /** Do not let an extra horizontal key at either end leave a Control Center slider. */
+    private fun horizontalSliderBoundary(bar:SeekBar,key:Int):Boolean {
+        val rtl=bar.layoutDirection==View.LAYOUT_DIRECTION_RTL
+        return when(key) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> if(rtl) bar.progress>=bar.max else bar.progress<=0
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if(rtl) bar.progress<=0 else bar.progress>=bar.max
+            else -> false
+        }
+    }
+    private fun number(title:String,min:Int,max:Int,current:Int,step:Int=1,stayOnHorizontalBounds:Boolean=false,result:(Int)->Unit) {
         val panel=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(8),dp(16),dp(8)) }
         val label=TextView(this).apply { text=current.toString() }
         val slider=SeekBar(this).apply {
             this.max=(max-min)/step;progress=((current-min)/step).coerceIn(0,this.max);keyProgressIncrement=if(this.max>100) 10 else 1;isFocusable=true
+            if(stayOnHorizontalBounds) setOnKeyListener { _,key,_->horizontalSliderBoundary(this,key) }
             setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar:SeekBar,p:Int,fromUser:Boolean) { label.text=(p*step+min).toString() }
                 override fun onStartTrackingTouch(bar:SeekBar)=Unit

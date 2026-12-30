@@ -646,13 +646,29 @@ class SmartHomeOverlayTest {
                 waitForFocus(SmartHomeSettingsActivity::class.java)
                 click("Control Center appearance")
                 assertFalse(device.hasObject(By.text("Panel opacity · 87%")))
+                click("SDR brightness · 100%")
+                fun focusedClass()=device.findObject(By.focused(true))?.className
+                device.pressDPadDown()
+                for(step in 0..4) {if(focusedClass()=="android.widget.SeekBar") break;device.pressDPadUp();SystemClock.sleep(80)}
+                for(step in 0..5) {if(focusedClass()=="android.widget.SeekBar") break;device.pressDPadDown();SystemClock.sleep(80)}
+                assertEquals("Brightness slider focus "+hierarchy(),"android.widget.SeekBar",focusedClass())
+                repeat(14){device.pressDPadLeft()}
+                assertTrue(device.wait(Until.hasObject(By.text("40")),5000))
+                assertEquals("Brightness minimum must retain focus "+hierarchy(),"android.widget.SeekBar",focusedClass())
+                repeat(14){device.pressDPadRight()}
+                assertTrue(device.wait(Until.hasObject(By.text("100")),5000))
+                assertEquals("Brightness maximum must retain focus "+hierarchy(),"android.widget.SeekBar",focusedClass())
+                device.pressBack()
+                assertEquals(100,read().optJSONObject("appearance")?.optInt("sdrBrightness",100) ?: 100)
+
                 for((label,field,rgb) in listOf(Triple("Panel color","opacity","panel"),Triple("Tile / row color","surfaceOpacity","surface"),Triple("Focus color","focusOpacity","accent"))) {
                     click(label);assertEquals("Hue",focusedDescription())
                     repeat(3){assertTrue(device.pressDPadDown())}
                     assertEquals("Opacity",focusedDescription())
                     repeat(21){device.pressDPadLeft()}
                     assertTrue(device.wait(Until.hasObject(By.text("Opacity · 0%")),5000))
-                    assertTrue(device.pressDPadDown());assertEquals("OK",device.findObject(By.focused(true))?.text)
+                    assertEquals("Opacity minimum retained focus "+hierarchy(),"Opacity",focusedDescription())
+                    assertTrue(device.pressDPadDown());assertEquals("Slider to OK focus "+hierarchy(),"OK",device.findObject(By.focused(true))?.text)
                     assertTrue(device.pressDPadCenter())
                     await(field) {read().getJSONObject("appearance").optInt(field,-1)==0}
                     val expected=when(rgb) {"panel"->0xff18212b.toInt();"surface"->0xff242b36.toInt();else->0xffb1e6e4.toInt()}
