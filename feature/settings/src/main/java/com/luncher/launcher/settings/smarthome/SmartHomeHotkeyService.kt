@@ -14,7 +14,6 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
-import java.util.concurrent.ExecutorService
 
 /** Width 20 is the exact installed 1.0.38 geometry (387px on a 1920px display).
  * Custom width does not change the independent icon/text metrics. */
@@ -46,10 +45,6 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private var panel:SmartHomePanel?=null
     private var panelSlide:ControlCenterSlide?=null
     private var launcherEntry=false
-    private val opening=PendingPanelOpen()
-    private var openingWorker:ExecutorService?=null
-    private var openingTimeout:Runnable?=null
-    private var openingCachedMode:PanelPlaybackMode?=null
     private var keys=HotkeySequence()
     private var captureCallback:((Int?)->Unit)?=null
     private var captureDown:Pair<Int,Int>?=null
@@ -62,7 +57,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private var lastOverlayFailure:String?=null
     private val windowManager by lazy { getSystemService(WINDOW_SERVICE) as WindowManager }
     private val main=Handler(Looper.getMainLooper())
-    private val playbackPreflight by lazy { PlaybackSessionPreflight(this,main,::onPlaybackChanged) }
+    private val playbackPreflight by lazy { PlaybackSessionPreflight(this,main,{}) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -72,7 +67,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         if(!::store.isInitialized) return
         val previous=config
         config=store.read()
-        if(previous!=config) { keys.reset(); if(opening.pending) cancelPendingOpen() }
+        if(previous!=config) keys.reset()
         if(previous!=config && panelSlide?.isClosing==true) closePanel()
         val centerEnabled=config.enabled && SafeRemoteKeys.allowed(config.key)
         val enabled=config.enabled && (centerEnabled || config.wakeTv.validFor(config.key))
@@ -80,12 +75,25 @@ class SmartHomeHotkeyService:AccessibilityService() {
         playbackPreflight.configure(centerEnabled && config.appearance.needsPlaybackBrightnessDetection())
         if(!enabled) { closePanel(); ownScreenOff=false }
     }
-    override fun onAccessibilityEvent(event:AccessibilityEvent?) = Unit
+    override fun onAccessibilityEvent(event:AccessibilityEvent?) {
+        if(event?.eventType!=AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val source=event.packageName?.toString() ?: return
+        // Ignore our overlay's own window events; never inspect event text, nodes or views.
+        val identity=if(source==packageName) {
+            val name=event.className?.toString() ?: return
+            if(!name.startsWith("com.luncher.launcher.") || !name.endsWith("Activity")) return
+            "$source/$name"
+        } else source
+        playbackPreflight.foregroundChanged(identity)
+    }
     override fun onInterrupt() { keys.reset();captureDown=null;captureDownCallback=null;val callback=captureCallback;endKeyCapture();callback?.invoke(null);closePanel() }
 
     private fun refreshKeyFilter() {
         val info=serviceInfo ?: return
-        info.eventTypes=0
+        info.eventTypes=if(config.enabled && SafeRemoteKeys.allowed(config.key) &&
+            config.appearance.needsPlaybackBrightnessDetection() && LocalPlaybackBrightness.supported(this) &&
+            checkSelfPermission("android.permission.DUMP")==android.content.pm.PackageManager.PERMISSION_GRANTED)
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED else 0
         val enabled=config.enabled && (SafeRemoteKeys.allowed(config.key) || config.wakeTv.validFor(config.key))
         info.flags=if(enabled || captureCallback!=null || captureDown!=null)
             info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
@@ -93,7 +101,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         serviceInfo=info
     }
     private fun beginKeyCapture(callback:(Int?)->Unit) {
-        keys.reset();cancelPendingOpen()
+        keys.reset()
         captureCallback=callback
         refreshKeyFilter()
     }
@@ -135,21 +143,16 @@ class SmartHomeHotkeyService:AccessibilityService() {
             android.view.ViewConfiguration.getLongPressTimeout().toLong(),android.view.ViewConfiguration.getDoubleTapTimeout().toLong())
         when(result) {
             HotkeySequence.Result.PASS -> return false
-            HotkeySequence.Result.CONSUME -> {
-                if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0 && event.keyCode==config.key &&
-                    panel==null && !opening.pending && !ownScreenOff && config.appearance.needsPlaybackBrightnessDetection())
-                    preparePanelOpen()
-                return true
-            }
+            HotkeySequence.Result.CONSUME -> return true
             HotkeySequence.Result.TOGGLE -> {
-                if(event.isCanceled) {cancelPendingOpen();return true}
+                if(event.isCanceled) return true
                 matchedToggles++
-                if(panel!=null) toggleVisiblePanel() else if(opening.released) closePanel() else openPanel()
+                if(panel!=null) toggleVisiblePanel() else openPanel()
                 return true
             }
             HotkeySequence.Result.WAKE -> { wakeScreen(); return true }
-            HotkeySequence.Result.WAKE_TV -> { if(event.keyCode==config.key) cancelPendingOpen();wakeTv();return true }
-            HotkeySequence.Result.CANCEL -> { if(event.keyCode==config.key) cancelPendingOpen();return true }
+            HotkeySequence.Result.WAKE_TV -> { wakeTv();return true }
+            HotkeySequence.Result.CANCEL -> return true
         }
     }
     private fun wakeTv() {
@@ -189,77 +192,18 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private fun openLauncherPanel():Boolean {
         if(captureCallback!=null || !config.enabled || !SafeRemoteKeys.allowed(config.key) || ownScreenOff) return false
         if(panel!=null) { toggleVisiblePanel();return true }
-        if(launcherEntry && opening.released) {closePanel();return true}
-        cancelPendingOpen()
         launcherEntry=true
         openPanel()
         return true
     }
+    /** No subprocess, timer or await on either launch route. Freeze the mode for this
+     * panel instance; incomplete/invalid evidence stays neutral until the next opening. */
     private fun openPanel() {
         if(panel!=null || !config.enabled) return
-        if(!config.appearance.needsPlaybackBrightnessDetection()) {
-            cancelPendingOpen();attachPanel(PanelPlaybackMode.UNKNOWN);return
-        }
-        // The event reader revokes the cache atomically even if its main-thread callback has
-        // not yet arrived. Do not attach a proof staged on DOWN after a relevant transition.
-        if(openingCachedMode!=null && playbackPreflight.cachedMode()!=openingCachedMode) cancelPendingOpen()
-        if(!opening.pending) preparePanelOpen()
-        opening.release()?.let { openingCachedMode=null;attachPanel(it) }
-    }
-    private fun onPlaybackChanged() {
-        // A prepared mode can become obsolete between DOWN and UP, including an in-flight read.
-        if(!opening.pending) return
-        val released=opening.released
-        cancelPendingOpen()
-        // A transition during an already released opening is ambiguous. Never repeatedly
-        // reset the opening deadline or repaint a brighter/dimmer panel after attachment.
-        if(released && panel==null && config.enabled) attachPanel(PanelPlaybackMode.UNKNOWN)
-    }
-    /** Begin the same on-demand snapshot on the accepted first key-down; never show before key-up. */
-    private fun preparePanelOpen() {
-        if(panel!=null || !config.enabled) return
-        val request=opening.begin() ?: return
-        playbackPreflight.cachedMode()?.let {
-            openingCachedMode=it
-            finishOpeningRead(request,it)
-            return
-        }
-        val worker=Executors.newSingleThreadExecutor()
-        openingWorker=worker
-        val timeout=Runnable {
-            if(opening.acceptsResult(request)) {
-                openingWorker?.shutdownNow()
-                finishOpeningRead(request,PanelPlaybackMode.UNKNOWN)
-            }
-        }
-        openingTimeout=timeout;main.postDelayed(timeout,3000)
-        val session=playbackPreflight.takeOverRead()
-        worker.execute {
-            val reading=runCatching {LocalPlaybackBrightness.read(this,session?.packageName)}
-                .getOrDefault(LocalPlaybackBrightness.Reading(PanelPlaybackMode.UNKNOWN))
-            main.post {
-                if(opening.acceptsResult(request)) {
-                    val stillCurrent=playbackPreflight.readStillCurrent(session)
-                    if(stillCurrent) {
-                        playbackPreflight.remember(session,reading)
-                        openingCachedMode=reading.mode.takeIf {playbackPreflight.cachedMode()==it}
-                    }
-                    finishOpeningRead(request,if(stillCurrent) reading.mode else PanelPlaybackMode.UNKNOWN)
-                }
-            }
-            worker.shutdown()
-        }
-    }
-    private fun finishOpeningRead(request:Long,mode:PanelPlaybackMode) {
-        if(!opening.acceptsResult(request)) return
-        openingTimeout?.let(main::removeCallbacks);openingTimeout=null;openingWorker=null
-        opening.offer(request,mode)?.let { openingCachedMode=null;if(config.enabled) attachPanel(it) }
-    }
-    private fun cancelPendingOpen() {
-        opening.cancel();openingCachedMode=null
-        openingTimeout?.let(main::removeCallbacks);openingTimeout=null
-        openingWorker?.shutdownNow()
-        openingWorker=null
+        val mode=if(config.appearance.needsPlaybackBrightnessDetection())
+            playbackPreflight.cachedMode() ?: PanelPlaybackMode.UNKNOWN
+            else PanelPlaybackMode.UNKNOWN
+        attachPanel(mode)
     }
     @Suppress("DEPRECATION")
     private fun attachPanel(mode:PanelPlaybackMode) {
@@ -318,7 +262,6 @@ class SmartHomeHotkeyService:AccessibilityService() {
     }
     private fun closePanel() {
         launcherEntry=false
-        cancelPendingOpen()
         val current=panel ?: return
         panel=null
         panelSlide?.cancel()
