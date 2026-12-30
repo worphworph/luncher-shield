@@ -132,6 +132,7 @@ class SmartHomeSettingsActivity:Activity() {
     }
     private fun stopCapture() { capture=false;SmartHomeHotkeyService.stopKeyCapture() }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        if(capture && SmartHomeHotkeyService.captureFromFocusedWindow(event)) return true
         if(capture && event.keyCode==KeyEvent.KEYCODE_BACK) {
             if(event.action==KeyEvent.ACTION_UP) { stopCapture();status.text="Key assignment cancelled." }
             return true
@@ -203,6 +204,7 @@ class SmartHomeSettingsActivity:Activity() {
             .setPositiveButton("Save",null).setNeutralButton("Clear key",null).setNegativeButton("Cancel",null).create()
         dialog.setOnKeyListener { _,key,event ->
             if(!assigning) false
+            else if(SmartHomeHotkeyService.captureFromFocusedWindow(event)) true
             else {
                 if(key==KeyEvent.KEYCODE_BACK && event.action==KeyEvent.ACTION_UP) {
                     endAssignment();notice.text="Key assignment cancelled."
