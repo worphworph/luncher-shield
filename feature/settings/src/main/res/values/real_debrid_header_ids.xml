@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Existing IDs now identify the Device Status header account controls. -->
+    <item type="id" name="settings_rd_footer" />
+    <item type="id" name="settings_rd_status" />
+</resources>

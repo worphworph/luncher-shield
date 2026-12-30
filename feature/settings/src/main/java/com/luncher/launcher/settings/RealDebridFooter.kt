@@ -4,30 +4,20 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.os.Handler
 import android.os.Looper
-import android.view.View
-import android.widget.TextView
 import com.luncher.domain.accounts.RealDebridAccount
 import com.luncher.launcher.ui.LuncherAlertDialogBuilder
-import java.text.DateFormat
-import java.util.Date
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
-/** The last item of the scrolling menu. All work is bound to Settings' visible lifetime. */
-internal class RealDebridFooter(private val activity: Activity, private val account: RealDebridAccount) {
-    private val footer = activity.findViewById<View>(R.id.settings_rd_footer)
-    private val label = activity.findViewById<TextView>(R.id.settings_rd_status)
+/** Account controls and status, bound to the visible Device Status lifetime. */
+internal class RealDebridFooter(private val activity: Activity, private val account: RealDebridAccount,
+                                private val statusChanged: (RealDebridAccount.Status?) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private val generation = AtomicInteger()
     private var executor: ExecutorService? = null
     private var dialog: AlertDialog? = null
     private var current: RealDebridAccount.Status? = null
-
-    init {
-        footer.visibility = View.VISIBLE
-        footer.setOnClickListener { options() }
-    }
 
     fun start() {
         if (executor != null) return
@@ -55,28 +45,16 @@ internal class RealDebridFooter(private val activity: Activity, private val acco
     }
 
     private fun refresh(force: Boolean) {
-        if (current == null) label.setText(R.string.settings_rd_loading)
+        if (current == null) statusChanged(null)
         work({ account.refresh(force) }, ::show)
     }
 
     private fun show(value: RealDebridAccount.Status) {
         current = value
-        val now = System.currentTimeMillis()
-        val date = value.expiresAt?.let { DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(it)) }
-        val days = value.daysLeft(now)
-        val base = when {
-            !value.linked -> activity.getString(R.string.settings_rd_not_linked)
-            value.needsLink -> activity.getString(R.string.settings_rd_relink)
-            value.premium == null -> activity.getString(R.string.settings_rd_no_status)
-            value.premium == false || days == 0L -> if (date != null) activity.getString(R.string.settings_rd_expired,date) else activity.getString(R.string.settings_rd_free)
-            date != null && days != null -> activity.getString(if (days <= 7) R.string.settings_rd_soon else R.string.settings_rd_active, days, date)
-            else -> activity.getString(R.string.settings_rd_no_status)
-        }
-        label.text = base + if (value.unavailable && value.checkedAt != null && !value.needsLink)
-            activity.getString(R.string.settings_rd_stale) else ""
+        statusChanged(value)
     }
 
-    private fun options() {
+    fun options() {
         val value = current
         if (value == null) return
         if (!value.linked) { connect(); return }

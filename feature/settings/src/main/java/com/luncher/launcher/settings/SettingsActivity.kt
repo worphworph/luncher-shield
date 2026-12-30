@@ -47,7 +47,6 @@ class SettingsActivity : Activity() {
     private var bannerListener: (() -> Unit)? = null
     private lateinit var panel: View
     private lateinit var entries: LinearLayout
-    private var rdFooter: RealDebridFooter? = null
     private var rebootClient:DeviceShizukuClient?=null
     private var rebootWorker:Thread?=null
     private val theme by lazy { ScreenTheme(graph.appearanceSettings) { styleMenu(it) } }
@@ -63,7 +62,6 @@ class SettingsActivity : Activity() {
         }
         entries = findViewById(R.id.settings_entries)
         show(settingsMenu())
-        rdFooter = graph.realDebrid?.let { RealDebridFooter(this, it) }
         styleMenu(theme.roles)
         entries.getChildAt(0)?.requestFocus()
         consumeControlCenterRoute(intent)
@@ -96,12 +94,10 @@ class SettingsActivity : Activity() {
     override fun onStart() {
         super.onStart()
         theme.start()
-        rdFooter?.start()
     }
 
     override fun onStop() {
         super.onStop()
-        rdFooter?.stop()
         rebootWorker?.interrupt(); rebootWorker=null
         rebootClient?.stop(); rebootClient=null
         optimizing.stop()
@@ -128,8 +124,7 @@ class SettingsActivity : Activity() {
             view.findViewById<ImageView>(R.id.settings_entry_icon).setImageResource(icon(entry))
             view.findViewById<ImageView>(R.id.settings_entry_end).setImageResource(end(entry))
             view.setOnClickListener { open(entry) }
-            // The account status is part of the scroll, always after every normal menu entry.
-            entries.addView(view, entries.indexOfChild(findViewById<View>(R.id.settings_rd_footer)))
+            entries.addView(view)
         }
     }
 

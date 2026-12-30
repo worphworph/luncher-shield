@@ -109,6 +109,11 @@ class DeviceStatusActivity : Activity() {
     private lateinit var toolbar:LinearLayout
     private lateinit var statusStrip:LinearLayout
     private lateinit var refreshButton:ListEntry
+    private var rdController:RealDebridFooter?=null
+    private var rdStatus:com.luncher.domain.accounts.RealDebridAccount.Status?=null
+    private var rdHeaderIcon:ListEntry?=null
+    private var rdHeaderLabel:TextView?=null
+    private var rdHeaderSpacer:View?=null
     private lateinit var subheading:TextView
     private lateinit var dashboard:LinearLayout
     private lateinit var scroll:ScrollView
@@ -180,6 +185,13 @@ class DeviceStatusActivity : Activity() {
                 layoutParams=LinearLayout.LayoutParams(-2,-2)
             }
         }
+        rdController=graph.realDebrid?.let { account -> RealDebridFooter(this,account) { value ->
+            rdStatus=value
+            updateRealDebridHeader()
+        } }
+        statusStrip.addOnLayoutChangeListener { _,left,_,right,_,oldLeft,_,oldRight,_ ->
+            if(right-left != oldRight-oldLeft) updateRealDebridHeader()
+        }
         toolbar=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL }
         tabs=listOf(Page.PROCESSES,Page.ADVANCED,Page.USB).map { destination ->
             action("") { select(destination) }
@@ -217,6 +229,7 @@ class DeviceStatusActivity : Activity() {
         super.onStart()
         pool=Executors.newSingleThreadExecutor()
         theme.start()
+        rdController?.start()
         shizuku?.start()
         if(!managerLoaded) { loadVisibleApps(); render() }
         if(LocalShizukuLifecycle.enterPanel(applicationContext,lifecycleToken,::onLifecycleResult)) lifecycleRunning=true
@@ -230,6 +243,7 @@ class DeviceStatusActivity : Activity() {
 
     override fun onStop() {
         generation++
+        rdController?.stop()
         task?.cancel(true)
         shizukuRaw?.stop()
         if(isFinishing) LocalShizukuLifecycle.leavePanel(applicationContext,lifecycleToken)
@@ -787,6 +801,7 @@ class DeviceStatusActivity : Activity() {
         // Dashboard typography is sized for the TV viewport, independent of menu zoom/spacing.
         // Android accessibility font scale and the selected typeface remain respected.
         PopupAppearance.applyFonts(root,menu.copy(textScalePercent=100))
+        updateRealDebridHeader()
         emphasizeDashboardTitles(root)
         searchResultsChanged?.invoke()
         // Keep position through an asynchronous read or theme change; changing tabs resets it.
@@ -814,8 +829,39 @@ class DeviceStatusActivity : Activity() {
         } }
     }
 
+    /** Fit only inside the free header spacer. The existing fixed-size controls never shrink. */
+    private fun updateRealDebridHeader() {
+        val text=rdHeaderLabel ?: return
+        val icon=rdHeaderIcon ?: return
+        val width=statusStrip.width.takeIf { it>0 }
+            ?: ((root.width.takeIf { it>0 } ?: resources.displayMetrics.widthPixels)-root.paddingLeft-root.paddingRight)
+        val fixedWidth=(0 until statusStrip.childCount).sumOf { index ->
+            val child=statusStrip.getChildAt(index)
+            if(child===text || child===rdHeaderSpacer || child.visibility==View.GONE) 0 else {
+                val params=child.layoutParams as LinearLayout.LayoutParams
+                val measured=if(params.width>=0) params.width else {
+                    child.measure(View.MeasureSpec.UNSPECIFIED,View.MeasureSpec.UNSPECIFIED)
+                    child.measuredWidth
+                }
+                measured+params.marginStart+params.marginEnd
+            }
+        }
+        val candidates=RealDebridHeaderText.candidates(rdStatus,System.currentTimeMillis())
+        val available=(width-fixedWidth-dp(8)).coerceAtLeast(0)
+        val fitted=RealDebridHeaderText.fit(candidates,available) { value ->
+            kotlin.math.ceil(text.paint.measureText(value).toDouble()).toInt()+text.paddingLeft+text.paddingRight
+        }
+        if(text.text.toString()!=fitted) text.text=fitted
+        val description=getString(R.string.settings_rd_title)+" · "+candidates.first()
+        icon.contentDescription=description+if(rdStatus?.let { it.unavailable && it.checkedAt!=null && !it.needsLink }==true)
+            getString(R.string.settings_rd_stale) else ""
+    }
+
     private fun renderFixedHeader() {
         statusStrip.removeAllViews()
+        rdHeaderIcon=null
+        rdHeaderLabel=null
+        rdHeaderSpacer=null
         val result=advancedResult
         fun temp(value:Float?)=value?.let { String.format(Locale.ROOT,"%.1f °C",it) } ?: "—"
         fun metric(kind:OverviewIcon.Kind,text:String,category:Int) {
@@ -828,14 +874,16 @@ class DeviceStatusActivity : Activity() {
         metric(OverviewIcon.Kind.REMOTE,result?.remoteBattery?.let { "$it%" } ?: "—",2)
         metric(OverviewIcon.Kind.CPU,"CPU "+temp(result?.temperatures?.cpu),0)
         metric(OverviewIcon.Kind.GPU,"GPU "+temp(result?.temperatures?.gpu),4)
-        fun configIcon(kind:OverviewIcon.Kind,category:Int,description:String,focusTag:String,click:()->Unit) {
-            statusStrip.addView(ListEntry(this).apply {
+        fun configIcon(kind:OverviewIcon.Kind,category:Int,description:String,focusTag:String,click:()->Unit):ListEntry {
+            val entry=ListEntry(this).apply {
                 tag=focusTag; isFocusable=true; isFocusableInTouchMode=true; gravity=Gravity.CENTER
                 minimumHeight=dp(36); contentDescription=description
-                addView(OverviewIcon(this@DeviceStatusActivity,kind,DeviceChartColors.category(actualRoot,category)),LinearLayout.LayoutParams(dp(22),dp(22)))
+                addView(OverviewIcon(this@DeviceStatusActivity,kind,if(kind==OverviewIcon.Kind.REAL_DEBRID) rootText else DeviceChartColors.category(actualRoot,category)),LinearLayout.LayoutParams(dp(22),dp(22)))
                 style(roles)
                 setOnClickListener { click() }
-            },LinearLayout.LayoutParams(dp(36),-2))
+            }
+            statusStrip.addView(entry,LinearLayout.LayoutParams(dp(36),-2))
+            return entry
         }
         configIcon(OverviewIcon.Kind.VPN,1,getString(R.string.settings_vpn),"vpn-config") { VpnShortcutEditor.show(this) }
         // The status and bell form a compact group; the spacer belongs after the bell.
@@ -851,12 +899,26 @@ class DeviceStatusActivity : Activity() {
             }
             width + params.marginStart + params.marginEnd
         }
-        val statusWidth = (headerWidth - usedWidth - dp(36 + 36 + 92 + 99)).coerceAtLeast(0)
+        val statusWidth = (headerWidth - usedWidth - dp(36 + 36 + 92 + 99 + if(rdController!=null) 36 else 0)).coerceAtLeast(0)
         statusStrip.addView(label(snapshot?.let { "VPN "+DeviceVpnStatus.label(advancedResult?.vpn,it.vpn,managerRows.map { app -> DeviceVpnStatus.Installed(app.packageName,app.uid,app.system?.not()) },managerComplete)+" · "+DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(it.at)) } ?: "Device Status",12f,rootText).apply {
             maxLines=1; ellipsize=TextUtils.TruncateAt.END; maxWidth=statusWidth
         },LinearLayout.LayoutParams(-2,-2))
         configIcon(OverviewIcon.Kind.BELL,3,getString(R.string.settings_notification_filters),"notification-config") { NotificationFilterEditor.show(this) }
-        statusStrip.addView(View(this),LinearLayout.LayoutParams(0,1,1f))
+        rdController?.let { controller ->
+            rdHeaderIcon=configIcon(OverviewIcon.Kind.REAL_DEBRID,0,getString(R.string.settings_rd_title),"rd-account") {
+                controller.options()
+            }.apply { id=R.id.settings_rd_footer }
+            rdHeaderLabel=label("",13f,rootText).apply {
+                id=R.id.settings_rd_status
+                maxLines=1
+                isFocusable=false
+                isFocusableInTouchMode=false
+                isClickable=false
+                isLongClickable=false
+                importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            }.also { statusStrip.addView(it,LinearLayout.LayoutParams(-2,-2)) }
+        }
+        rdHeaderSpacer=View(this).also { statusStrip.addView(it,LinearLayout.LayoutParams(0,1,1f)) }
         val actual=shizukuRaw?.status()
         val state=when {
             actual==DeviceShizukuClient.Status.AUTHORIZED && shizukuPreference.enabled -> "Authorized"
@@ -1947,7 +2009,7 @@ class DeviceStatusActivity : Activity() {
     /** Lightweight drawing primitives: no images, animations, recurring work, or chart library. */
     /** Tiny semantic vector symbols, drawn with native paths rather than font emoji. */
     private class OverviewIcon(context:Context,private val kind:Kind,private val tint:Int):View(context) {
-        enum class Kind { DISK,RAM,USB,CPU,GPU,REMOTE,FAN,LINK,SEARCH,VPN,BELL }
+        enum class Kind { DISK,RAM,USB,CPU,GPU,REMOTE,FAN,LINK,SEARCH,VPN,BELL,REAL_DEBRID }
         private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE; strokeWidth=1.6f; strokeCap=Paint.Cap.ROUND; strokeJoin=Paint.Join.ROUND }
         private val rect=RectF()
         override fun onDraw(canvas:Canvas) {
@@ -1976,6 +2038,17 @@ class DeviceStatusActivity : Activity() {
                 Kind.BELL -> {
                     val path=android.graphics.Path().apply { moveTo(5f,17f); lineTo(7f,14f); lineTo(7f,10f); cubicTo(7f,6f,9f,4f,12f,4f); cubicTo(15f,4f,17f,6f,17f,10f); lineTo(17f,14f); lineTo(19f,17f); close() }
                     canvas.drawPath(path,paint); line(10f,20f,14f,20f); line(12f,2.5f,12f,4f)
+                }
+                Kind.REAL_DEBRID -> {
+                    // Monochrome RD monogram in the same 24-unit stroke style as the neighboring icons.
+                    val path=android.graphics.Path().apply {
+                        moveTo(3f,19f); lineTo(3f,5f); lineTo(7f,5f)
+                        cubicTo(12f,5f,12f,12f,7f,12f); lineTo(3f,12f)
+                        moveTo(7f,12f); lineTo(11f,19f)
+                        moveTo(14f,5f); lineTo(14f,19f); lineTo(16f,19f)
+                        cubicTo(24f,19f,24f,5f,16f,5f); close()
+                    }
+                    canvas.drawPath(path,paint)
                 }
                 Kind.SEARCH -> { circle(10f,10f,6f); line(14.5f,14.5f,21f,21f) }
                 Kind.LINK -> {

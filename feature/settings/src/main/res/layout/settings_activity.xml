@@ -5,7 +5,6 @@
     android:id="@+id/settings_panel"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:clipChildren="false"
     android:clipToPadding="false"
     android:elevation="@dimen/panel_elevation"
@@ -49,35 +48,6 @@
                 android:paddingTop="@dimen/settings_zoom_room_vertical"
                 android:paddingRight="@dimen/settings_zoom_room_horizontal"
                 android:paddingBottom="@dimen/settings_zoom_room_vertical">
-                <!-- Always the last, visually distinct item of the scrolling settings list. -->
-                <com.luncher.launcher.ui.ListEntry
-                    android:id="@+id/settings_rd_footer"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:focusable="true"
-                    android:focusableInTouchMode="true"
-                    android:orientation="vertical"
-                    android:paddingStart="12dp"
-                    android:paddingTop="18dp"
-                    android:paddingEnd="12dp"
-                    android:paddingBottom="18dp"
-                    android:visibility="gone"
-                    app:fill="high">
-                    <com.luncher.launcher.ui.ThemedText
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/settings_rd_title"
-                        android:duplicateParentState="true"
-                        android:textSize="@dimen/text_entry" />
-                    <com.luncher.launcher.ui.ThemedText
-                        android:id="@+id/settings_rd_status"
-                        android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
-                        android:text="@string/settings_rd_not_linked"
-                        android:duplicateParentState="true"
-                        android:textSize="14sp" />
-                </com.luncher.launcher.ui.ListEntry>
             </LinearLayout>
         </com.luncher.launcher.ui.LookAheadScrollView>
     </com.luncher.launcher.ui.ScrollFrame>
