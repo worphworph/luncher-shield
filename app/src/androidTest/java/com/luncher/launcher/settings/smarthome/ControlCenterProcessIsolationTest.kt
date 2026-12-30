@@ -93,8 +93,8 @@ class ControlCenterProcessIsolationTest {
             command("settings put secure enabled_accessibility_services "+listOfNotNull(prior,component).joinToString(":"))
             command("settings put secure accessibility_enabled 1")
             assertTrue("System binds isolated service",waitFor({boundService()!=null},10000))
-            val service=checkNotNull(boundService())
-            assertTrue(waitFor({service.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS!=0}))
+            val beforeEditorService=checkNotNull(boundService())
+            assertTrue(waitFor({beforeEditorService.serviceInfo.flags and android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS!=0}))
             // Real editor in that same process; configurationChanged must update the already-bound
             // service without broadcasts, cross-process preferences, or a separate application.
             ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use {
@@ -122,11 +122,15 @@ class ControlCenterProcessIsolationTest {
                 android.util.Log.i("TestRunner","ISOLATION_RADIUS persisted="+runCatching {read().optJSONObject("appearance")?.optInt("radius")}.getOrNull())
                 assertTrue("Radius persistence",persisted)
             }
+            assertTrue("Current service re-bound after editor",waitFor({boundService()!=null},5000))
+            val service=checkNotNull(boundService())
+            var cachedRadius=-1
             instrumentation.runOnMainSync {
                 val c=SmartHomeHotkeyService::class.java.getDeclaredField("config").apply {isAccessible=true}.get(service)
                 assertNotNull(c)
                 val appearance=checkNotNull(c).javaClass.getDeclaredField("appearance").apply {isAccessible=true}.get(c)
-                assertEquals(7,checkNotNull(appearance).javaClass.getDeclaredField("radius").apply {isAccessible=true}.getInt(appearance))
+                cachedRadius=checkNotNull(appearance).javaClass.getDeclaredField("radius").apply {isAccessible=true}.getInt(appearance)
+                android.util.Log.i("TestRunner","ISOLATION_ACTIVE old=${System.identityHashCode(beforeEditorService)} current=${System.identityHashCode(service)} cacheRadius=$cachedRadius")
             }
             command("am start -n $pkg/com.luncher.launcher.home.HomeActivity")
             assertTrue("Main home process exists",waitFor({pids(pkg).isNotEmpty()},10000))
@@ -168,6 +172,13 @@ class ControlCenterProcessIsolationTest {
                 instrumentation.runOnMainSync {shown=texts(panel(service)).any {it.text.toString()=="Isolation preview" && it.isShown}}
                 shown
             },5000))
+            instrumentation.runOnMainSync {
+                val opened=checkNotNull(panel(service))
+                val appearance=opened.javaClass.getDeclaredField("appearance").apply {isAccessible=true}.get(opened)
+                val actual=checkNotNull(appearance).javaClass.getDeclaredField("radius").apply {isAccessible=true}.getInt(appearance)
+                android.util.Log.i("TestRunner","ISOLATION_PANEL_RADIUS actual=$actual persisted=7")
+                assertEquals("Actual new panel uses saved radius",7,actual)
+            }
             fun focused():String? {
                 var value:String?=null
                 instrumentation.runOnMainSync {value=(panel(service)?.findFocus() as? android.widget.TextView)?.text?.toString()}
@@ -183,6 +194,7 @@ class ControlCenterProcessIsolationTest {
                 java.io.File(context.filesDir,"control-center-after-main-kill.jpg").outputStream().use {shot.compress(android.graphics.Bitmap.CompressFormat.JPEG,80,it)};shot.recycle()
             }
             assertTrue(device.pressBack());assertTrue(waitFor({panel(service)==null}))
+            assertEquals("Current bound service cache also updated after editor",7,cachedRadius)
         } finally {
             command("settings put secure enabled_accessibility_services "+priorServices)
             command("settings put secure accessibility_enabled "+priorEnabled)
