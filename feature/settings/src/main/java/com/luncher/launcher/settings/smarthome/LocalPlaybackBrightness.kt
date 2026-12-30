@@ -13,6 +13,10 @@ internal enum class PanelPlaybackMode { UNKNOWN, SDR, HDR10, DOLBY_VISION }
 internal fun ControlCenterAppearance.needsPlaybackBrightnessDetection()=
     sdrBrightness!=100 || hdr10Brightness!=100 || dolbyBrightness!=100
 
+/** Opening only samples the already prepared value. Neutral profiles skip even that. */
+internal fun ControlCenterAppearance.openingPlaybackMode(cached:()->PanelPlaybackMode?):PanelPlaybackMode =
+    if(needsPlaybackBrightnessDetection()) cached() ?: PanelPlaybackMode.UNKNOWN else PanelPlaybackMode.UNKNOWN
+
 internal fun ControlCenterAppearance.brightnessFor(mode:PanelPlaybackMode):Int=when(mode) {
     PanelPlaybackMode.SDR -> sdrBrightness
     PanelPlaybackMode.HDR10 -> hdr10Brightness
