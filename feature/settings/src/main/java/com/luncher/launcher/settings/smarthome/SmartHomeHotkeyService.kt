@@ -115,7 +115,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
                 val current=callback!=null && captureCallback===callback
                 if(current) captureCallback=null
                 refreshKeyFilter()
-                if(current) callback?.invoke(if(event.isCanceled || key==KeyEvent.KEYCODE_BACK) null else key)
+                if(current) callback.invoke(if(event.isCanceled || key==KeyEvent.KEYCODE_BACK) null else key)
             }
             return true
         }
