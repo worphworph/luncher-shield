@@ -1,0 +1,59 @@
+name: Wake TV full D-pad dialog persistence
+on:
+  push:
+    branches: [test-v46-wake-tv-dialog-final]
+permissions:
+  contents: read
+jobs:
+  hue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      AVD: android_tv_api30
+      API: 30
+      TAG: android-tv
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: CVasilakis/android-tv-wsl-dev-tools
+          ref: v2.0.0
+          path: .android-tv-wsl-dev-tools
+          persist-credentials: false
+      - run: echo "$GITHUB_WORKSPACE/.android-tv-wsl-dev-tools/bin" >> "$GITHUB_PATH"
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Build app and test APK
+        run: ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+      - run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"
+          df -h /
+      - run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - run: sudo apt-get update && sudo apt-get install -y libpulse0
+      - run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes 2>/dev/null | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" "emulator" "platform-tools" "system-images;android-$API;$TAG;x86"
+      - run: |
+          tv-create-avd.sh --api "$API" --if-missing "$AVD"
+          serial="$(tv-start-emulator.sh --wait-for-home "$AVD" -no-snapshot-save)"
+          echo "ANDROID_SERIAL=$serial" >> "$GITHUB_ENV"
+      - name: Bound service short and hold, actual key capture and same-dialog persistence
+        run: |
+          adb="$ANDROID_HOME/platform-tools/adb"
+          "$adb" install -t app/build/outputs/apk/debug/app-debug.apk
+          "$adb" install -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+          "$adb" shell am instrument -w -r -e class 'com.luncher.launcher.settings.smarthome.ControlCenterCloseTest#wakeTvSingleDialogCapturesPhysicalKeyAndPersistsGestureHoldScreenOnClear' com.luncher.launcher.shield.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/icon-test.txt"
+          "$adb" logcat -d -s TestRunner:I System.out:I AndroidRuntime:E | tail -120
+          grep -Eq 'OK \(1 test\)' "$RUNNER_TEMP/icon-test.txt"
