@@ -126,13 +126,16 @@ internal data class ControlCenterAppearance(
     val shortcutVerticalPadding:Int=4,val shortcutIconLabelGap:Int=3,
     val moveFocusColor:Int=0xffffffff.toInt(),
     val frameFocusColor:Int=0xffb1e6e4.toInt(),val frameFocusOpacity:Int=100,
-    val movingItemColor:Int=0xffb1e6e4.toInt(),val movingItemOpacity:Int=100,val textOpacity:Int=100
+    val movingItemColor:Int=0xffb1e6e4.toInt(),val movingItemOpacity:Int=100,val textOpacity:Int=100,
+    val panelBorderColor:Int?=null,val panelBorderOpacity:Int=27,val rightEdgeOpacity:Int=0
 ) {
     fun encode()=obj("radius" to radius,"opacity" to opacity,"panel" to panel,"surface" to surface,"accent" to accent,
         "widthPercent" to widthPercent,"shortcutTextPercent" to shortcutTextPercent,"shortcutIconPercent" to shortcutIconPercent,"listTextPercent" to listTextPercent,"surfaceOpacity" to surfaceOpacity,"focusOpacity" to focusOpacity,"textColor" to (textColor ?: JSONObject.NULL),"sdrBrightness" to sdrBrightness,"hdr10Brightness" to hdr10Brightness,"dolbyBrightness" to dolbyBrightness,
         "shortcutVerticalPadding" to shortcutVerticalPadding,"shortcutIconLabelGap" to shortcutIconLabelGap,
         "moveFocusColor" to (moveFocusColor or 0xff000000.toInt()),"frameFocusColor" to (frameFocusColor or 0xff000000.toInt()),
-        "frameFocusOpacity" to frameFocusOpacity,"movingItemColor" to (movingItemColor or 0xff000000.toInt()),"movingItemOpacity" to movingItemOpacity,"textOpacity" to textOpacity)
+        "frameFocusOpacity" to frameFocusOpacity,"movingItemColor" to (movingItemColor or 0xff000000.toInt()),"movingItemOpacity" to movingItemOpacity,"textOpacity" to textOpacity,
+        "panelBorderColor" to (panelBorderColor?.or(0xff000000.toInt()) ?: JSONObject.NULL),
+        "panelBorderOpacity" to panelBorderOpacity,"rightEdgeOpacity" to rightEdgeOpacity)
     companion object {
         private fun legacyAccent(j:JSONObject?)=(j?.optInt("accent",0xffb1e6e4.toInt()) ?: 0xffb1e6e4.toInt()) or 0xff000000.toInt()
         private fun legacyStroke(j:JSONObject?):Int {
@@ -165,7 +168,10 @@ internal data class ControlCenterAppearance(
             j?.optInt("frameFocusOpacity",100)?.coerceIn(0,100) ?: 100,
             (j?.optInt("movingItemColor",legacyAccent(j)) ?: legacyAccent(j)) or 0xff000000.toInt(),
             j?.optInt("movingItemOpacity",100)?.coerceIn(0,100) ?: 100,
-            j?.optInt("textOpacity",100)?.coerceIn(0,100) ?: 100
+            j?.optInt("textOpacity",100)?.coerceIn(0,100) ?: 100,
+            j?.takeIf {it.has("panelBorderColor") && !it.isNull("panelBorderColor")}?.optInt("panelBorderColor")?.or(0xff000000.toInt()),
+            j?.optInt("panelBorderOpacity",27)?.coerceIn(0,100) ?: 27,
+            j?.optInt("rightEdgeOpacity",0)?.coerceIn(0,100) ?: 0
         )
     }
 }
