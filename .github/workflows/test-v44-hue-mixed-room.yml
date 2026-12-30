@@ -1,0 +1,24 @@
+name: Hue mixed room regression
+on:
+  push:
+    branches: [test-v44-hue-mixed-room]
+permissions:
+  contents: read
+jobs:
+  hue:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Exact mixed room and palette regressions
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.smarthome.HueFadeTest' --tests 'com.luncher.launcher.settings.smarthome.HueToggleStatusTest' --tests 'com.luncher.launcher.settings.smarthome.SmartHomeTest.hueZeroFadeToggleReadsStateAndDirectBrightnessKeepsNativeTransition' :app:assembleDebug :app:assembleDebugAndroidTest
