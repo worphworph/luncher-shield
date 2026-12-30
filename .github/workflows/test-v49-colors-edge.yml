@@ -1,0 +1,26 @@
+name: Control Center independent color and edge tests
+on:
+  push:
+    branches: [test-v49-colors-edge]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Targeted independent alpha, migration, RGB and contour geometry tests
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.smarthome.ControlCenterColorsTest' --tests 'com.luncher.launcher.settings.smarthome.ControlCenterColorModelTest' --tests 'com.luncher.launcher.settings.smarthome.MenuOrderTest'
+      - name: Compile exact app
+        run: ./gradlew :app:assembleDebug
