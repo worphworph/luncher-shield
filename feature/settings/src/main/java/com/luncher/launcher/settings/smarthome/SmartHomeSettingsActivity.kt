@@ -460,9 +460,9 @@ class SmartHomeSettingsActivity:Activity() {
         button("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity ?: a.surfaceOpacity)) };centerAppearance() } }
         button("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity ?: a.focusOpacity)) };centerAppearance() } }
         button("Text color") { chooseCenterColor("Text color",a.textColor,null) { v,_ -> save { it.copy(appearance=it.appearance.copy(textColor=v)) };centerAppearance() } }
-        button("SDR brightness · ${a.sdrBrightness}%") { number("SDR brightness (%)",40,100,a.sdrBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(sdrBrightness=v)) };centerAppearance() } }
-        button("HDR10 brightness · ${a.hdr10Brightness}%") { number("HDR10 brightness (%)",40,100,a.hdr10Brightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(hdr10Brightness=v)) };centerAppearance() } }
-        button("Dolby Vision brightness · ${a.dolbyBrightness}%") { number("Dolby Vision brightness (%)",40,100,a.dolbyBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(dolbyBrightness=v)) };centerAppearance() } }
+        button("SDR brightness · ${a.sdrBrightness}%") { number("SDR brightness (%)",20,200,a.sdrBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(sdrBrightness=v)) };centerAppearance() } }
+        button("HDR10 brightness · ${a.hdr10Brightness}%") { number("HDR10 brightness (%)",20,200,a.hdr10Brightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(hdr10Brightness=v)) };centerAppearance() } }
+        button("Dolby Vision brightness · ${a.dolbyBrightness}%") { number("Dolby Vision brightness (%)",20,200,a.dolbyBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(dolbyBrightness=v)) };centerAppearance() } }
         if(android.os.Build.VERSION.SDK_INT<23 || checkSelfPermission("android.permission.READ_LOGS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
             label("Automatic playback brightness needs one-time ADB permission. Unknown playback mode keeps 100%.")
         button("Reset appearance") { save { it.copy(appearance=ControlCenterAppearance()) };centerAppearance() }
