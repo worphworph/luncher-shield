@@ -3,13 +3,16 @@ package com.luncher.launcher.settings.smarthome
 import android.os.SystemClock
 import org.json.JSONObject
 
+internal data class SoundbarModeResult(val message:String,val actual:String?)
+
 internal data class SoundbarSnapshot(val power:Boolean?,val volume:Int?,val muted:Boolean?,val input:String?,val mode:String?,val codec:String?)
 
 /** Samsung local IP Control JSON-RPC over pinned TLS, port 1516.
  * Protocol independently documented by c-kick/ha-smartthings-soundbar-extras (MIT).
  * Tokens live only in the process; no account login, cloud API, background polling, or replay of writes.
  */
-internal class SoundbarClient(private val transport:LanTransport=DirectLanTransport()) {
+internal class SoundbarClient(private val transport:LanTransport=DirectLanTransport(),
+    private val modePause:(Long)->Unit={Thread.sleep(it)}) {
     private data class Session(var token:String?=null,var requested:Long=0,var deniedUntil:Long=0)
     private val sessions=mutableMapOf<LocalEndpoint,Session>()
     private fun endpoint(c:SmartHomeConfig)=requireNotNull(c.soundbarEndpoint()) { "Connect and trust the soundbar first." }
@@ -64,26 +67,37 @@ internal class SoundbarClient(private val transport:LanTransport=DirectLanTransp
         require(power!=null || input!=null || mode!=null || volume!=null || muted!=null || codec!=null) {"Soundbar unavailable"}
         return SoundbarSnapshot(power,volume,muted,input,mode,codec)
     }
-    private fun nextMode(c:SmartHomeConfig):String=synchronized(lock) {
-        // One fresh read, one documented write, one readback. No persistent counter, guessing,
-        // polling, or replay. Hold the existing session lock for the entire read/write sequence.
-        val current=requireNotNull(text(call(c,"soundModeControl"),"soundMode")) {"Unknown current sound mode; no change made."}
-        val index=modes.indexOf(current)
-        require(index>=0) {"Unknown current sound mode; no change made."}
-        val next=modes[(index+1)%modes.size]
-        val result=call(c,"soundModeControl",obj("soundMode" to next))
+    /** At most three readbacks, and only for the latest request. Never replay a write. */
+    fun applyMode(c:SmartHomeConfig,a:HomeAction,isLatest:()->Boolean={true}):SoundbarModeResult=synchronized(lock) {
+        require(a.kind==ActionKind.SOUNDBAR_MODE || a.kind==ActionKind.SOUNDBAR_NEXT_MODE)
+        if(!isLatest() && a.kind==ActionKind.SOUNDBAR_MODE) return@synchronized SoundbarModeResult("Accepted · superseded",null)
+        val desired=if(a.kind==ActionKind.SOUNDBAR_NEXT_MODE) {
+            val current=requireNotNull(currentMode(c)) {"Unknown current sound mode; no change made."}
+            val index=modes.indexOf(current)
+            require(index>=0) {"Unknown current sound mode; no change made."}
+            modes[(index+1)%modes.size]
+        } else a.detail.also { require(it in modes) }
+        val result=call(c,"soundModeControl",obj("soundMode" to desired))
         if(result.opt("success")==false) throw IllegalStateException("Soundbar rejected command")
-        val after=runCatching { text(call(c,"soundModeControl"),"soundMode") }.getOrNull()
-        if(after==next) "Verified · "+next else "Accepted · readback not matched"
+        var actual:String?=null
+        repeat(3) { attempt ->
+            if(!isLatest()) return@synchronized SoundbarModeResult("Accepted · superseded",actual)
+            if(attempt>0) modePause(120)
+            if(!isLatest()) return@synchronized SoundbarModeResult("Accepted · superseded",actual)
+            val read=runCatching { currentMode(c) }
+            if(read.isFailure) return@synchronized SoundbarModeResult("Accepted · sound mode not confirmed",null)
+            actual=read.getOrNull()
+            if(actual==desired) return@synchronized SoundbarModeResult("Verified · "+desired,actual)
+        }
+        SoundbarModeResult("Accepted · sound mode not confirmed",actual)
     }
     fun apply(c:SmartHomeConfig,a:HomeAction):String {
-        if(a.kind==ActionKind.SOUNDBAR_NEXT_MODE) return nextMode(c)
+        if(a.kind==ActionKind.SOUNDBAR_NEXT_MODE || a.kind==ActionKind.SOUNDBAR_MODE) return applyMode(c,a).message
         val triple=when(a.kind) {
             ActionKind.SOUNDBAR_POWER_ON,ActionKind.SOUNDBAR_POWER_OFF -> Triple("powerControl","powerControl",obj("power" to if(a.kind==ActionKind.SOUNDBAR_POWER_ON) "powerOn" else "powerOff"))
             ActionKind.SOUNDBAR_VOLUME -> { require(a.value in 0..100);Triple("volumeControl","getVolume",obj("volume" to a.value)) }
             ActionKind.SOUNDBAR_MUTE,ActionKind.SOUNDBAR_UNMUTE -> Triple("muteControl","getMute",obj("mute" to (a.kind==ActionKind.SOUNDBAR_MUTE)))
             ActionKind.SOUNDBAR_INPUT -> { require(a.detail in inputs);Triple("inputSelectControl","inputSelectControl",obj("inputSource" to a.detail)) }
-            ActionKind.SOUNDBAR_MODE -> { require(a.detail in modes);Triple("soundModeControl","soundModeControl",obj("soundMode" to a.detail)) }
             else -> throw IllegalArgumentException("Unsupported local soundbar action")
         }
         val result=call(c,triple.first,triple.third)

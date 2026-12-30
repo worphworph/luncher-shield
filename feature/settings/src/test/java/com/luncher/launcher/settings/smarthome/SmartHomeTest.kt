@@ -368,10 +368,56 @@ class SmartHomeTest {
         assertThrows(IllegalArgumentException::class.java) { client.apply(cfg,action) }
         assertEquals(listOf("read:UNKNOWN"),commands.drop(before))
         actual="STANDARD";allowChange=false
-        assertEquals("Accepted · readback not matched",client.apply(cfg,action))
+        assertEquals("Accepted · sound mode not confirmed",client.apply(cfg,action))
         assertEquals("STANDARD",actual)
         assertEquals(action,HomeAction.decode(action.encode()))
         assertEquals("Next sound mode",action.defaultProfileName())
+    }
+    @Test fun soundModeLatestSelectionVerifiesDelayedReadbackWithoutReplayingOrStaleNotice() {
+        val cfg=config.copy(soundbarIp="192.168.10.13",soundbarPin=pin)
+        var generation=1
+        var actual="STANDARD"
+        var expected="STANDARD"
+        var reads=0
+        var settleAfter=2
+        var reject=false
+        val writes=mutableListOf<String>()
+        val waits=mutableListOf<Long>()
+        val fake=Fake { request ->
+            val body=JSONObject(request.body!!)
+            when(body.getString("method")) {
+                "createAccessToken" -> """{"result":{"AccessToken":"session-test"}}"""
+                "soundModeControl" -> {
+                    val args=body.getJSONObject("params")
+                    if(args.has("soundMode")) {
+                        expected=args.getString("soundMode");writes.add(expected);reads=0
+                        if(expected=="SURROUND") generation=2
+                        if(reject) """{"result":{"success":false}}""" else """{"result":{"success":true}}"""
+                    } else {
+                        reads++
+                        if(reads>=settleAfter) actual=expected
+                        obj("result" to obj("soundMode" to actual)).toString()
+                    }
+                }
+                else -> error("Unexpected soundbar RPC")
+            }
+        }
+        val client=SoundbarClient(fake) { waits.add(it) }
+        fun command(mode:String,id:Int)=client.applyMode(cfg,HomeAction(ActionKind.SOUNDBAR_MODE,detail=mode)) { generation==id }
+        val stale=command("SURROUND",1)
+        assertEquals("Accepted · superseded",stale.message);assertEquals(0,reads)
+        assertEquals("Accepted · superseded",command("STANDARD",1).message)
+        assertEquals(listOf("SURROUND"),writes)
+        val latest=command("ADAPTIVE",2)
+        assertEquals("Verified · ADAPTIVE",latest.message);assertEquals("ADAPTIVE",latest.actual)
+        assertEquals(2,reads);assertEquals(listOf(120L),waits)
+        generation=3;settleAfter=8
+        val mismatch=command("GAME",3)
+        assertEquals("Accepted · sound mode not confirmed",mismatch.message);assertEquals("ADAPTIVE",mismatch.actual)
+        assertEquals(3,reads);assertEquals(listOf("SURROUND","ADAPTIVE","GAME"),writes)
+        generation=4;reject=true
+        assertTrue(runCatching { command("STANDARD",4) }.isFailure)
+        assertEquals(1,writes.count { it=="STANDARD" })
     }
     @Test fun philipsAmbilightMenuUsesDynamicContextsAndAvailableValuesOnly() {
         var brightness=5

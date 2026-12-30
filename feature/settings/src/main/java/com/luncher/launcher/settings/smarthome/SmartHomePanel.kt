@@ -144,7 +144,7 @@ internal class SmartHomePanel(
     private var tvCache:TvSnapshot?=null
     private var soundbarCache:SoundbarSnapshot?=null
     private var cycleMode:String?=null
-    private var modeReadGeneration=0
+    @Volatile private var modeReadGeneration=0
     private val cycleTiles=mutableListOf<Pair<Button,HomeProfile>>()
     private val hueCoordinator by lazy { HueFadeCoordinator.app(context) }
     private val toggleStatus=HueToggleStatus()
@@ -848,12 +848,45 @@ internal class SmartHomePanel(
         }
         if(actions.any { it.kind==ActionKind.TV_SCREEN_OFF }) confirmScreenOff(actions) else runNow(actions)
     }
+    /** Single mode requests share the existing worker; only the latest accepted readback
+     * updates feedback. No retry of writes and no busy gate dropping rapid mode selections. */
+    private fun runSoundMode(config:SmartHomeConfig,action:HomeAction,returnPage:()->Unit) {
+        if(disposed || busy) return
+        val epoch=++modeReadGeneration
+        val pageRequest=request
+        val cycle=action.kind==ActionKind.SOUNDBAR_NEXT_MODE
+        message("")
+        worker.execute {
+            val result=runCatching { SoundbarClient().applyMode(config,action) { epoch==modeReadGeneration } }
+            main.post {
+                if(disposed) return@post
+                val failure=result.isFailure
+                if(epoch!=modeReadGeneration) {
+                    if(failure) android.widget.Toast.makeText(context,"Soundbar command failed; check connection or capability.",android.widget.Toast.LENGTH_SHORT).show()
+                    return@post
+                }
+                soundbarCache=null
+                result.onSuccess { outcome ->
+                    cycleMode=outcome.actual;updateCycleTiles()
+                    if(outcome.message.startsWith("Verified · ")) {
+                        message("")
+                        if(!cycle && pageRequest==request) returnPage()
+                    } else if(outcome.message!="Accepted · superseded") message("Sound mode not yet confirmed")
+                }.onFailure {
+                    cycleMode=null;updateCycleTiles()
+                    message("Soundbar command failed; check connection or capability.")
+                }
+            }
+        }
+    }
     private fun runNow(actions:List<HomeAction>,returnPage:()->Unit=::showSelected,keepToggleTile:Boolean=false) {
         val config=cfg
         if(launcherEntry && (!config.enabled || (actions.any { it.kind==ActionKind.TV_SCREEN_OFF } && !screenOffAvailable()))) {
             message("Enable Smart Home and its accessibility service before turning the screen off.")
             return
         }
+        val singleMode=actions.singleOrNull()?.takeIf { it.kind==ActionKind.SOUNDBAR_NEXT_MODE || it.kind==ActionKind.SOUNDBAR_MODE }
+        if(singleMode!=null) { runSoundMode(config,singleMode,returnPage);return }
         val cycle=actions.size==1 && actions[0].kind==ActionKind.SOUNDBAR_NEXT_MODE
         val modeChange=actions.any { it.kind==ActionKind.SOUNDBAR_NEXT_MODE || it.kind==ActionKind.SOUNDBAR_MODE }
         if(modeChange) modeReadGeneration++
