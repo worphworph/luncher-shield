@@ -26,9 +26,8 @@ internal class PanelEdgeDrawable(
     override fun onBoundsChange(bounds:Rect) {
         super.onBoundsChange(bounds)
         normal.bounds=bounds;right.bounds=bounds;fillOutline.bounds=bounds
-        val tangent=maxOf(radiusPx,strokePx.toFloat())
-        rightStrip.set(maxOf(bounds.left.toFloat(),bounds.right-strokePx*2f),
-            bounds.top+tangent,bounds.right.toFloat(),bounds.bottom-tangent)
+        val strip=panelRightEdgeStrip(bounds.left,bounds.top,bounds.right,bounds.bottom,radiusPx,strokePx)
+        rightStrip.set(strip.left,strip.top,strip.right,strip.bottom)
     }
 
     @Suppress("DEPRECATION")
@@ -53,4 +52,10 @@ internal class PanelEdgeDrawable(
         normal.colorFilter=colorFilter;right.colorFilter=colorFilter;fillOutline.colorFilter=colorFilter;invalidateSelf()
     }
     @Suppress("DEPRECATION","OVERRIDE_DEPRECATION") override fun getOpacity():Int=PixelFormat.TRANSLUCENT
+}
+
+internal data class PanelEdgeStrip(val left:Float,val top:Float,val right:Float,val bottom:Float)
+internal fun panelRightEdgeStrip(left:Int,top:Int,right:Int,bottom:Int,radiusPx:Float,strokePx:Int):PanelEdgeStrip {
+    val tangent=maxOf(radiusPx,strokePx.toFloat())
+    return PanelEdgeStrip(maxOf(left.toFloat(),right-strokePx*2f),top+tangent,right.toFloat(),bottom-tangent)
 }
