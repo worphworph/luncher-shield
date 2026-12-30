@@ -718,9 +718,13 @@ class SmartHomeOverlayTest {
         val component=context.packageName+"/"+SmartHomeHotkeyService::class.java.name
         fun read()=org.json.JSONObject(store.readFully().toString(Charsets.UTF_8))
         try {
-            val fixture=org.json.JSONObject().put("enabled",true).put("key",KeyEvent.KEYCODE_F9)
-                .put("profiles",org.json.JSONArray().put(org.json.JSONObject().put("name","Preview tile").put("icon","star")
-                    .put("actions",org.json.JSONArray().put(org.json.JSONObject().put("kind","TV_SCREEN_OFF")))))
+            val names=listOf("Screen off","Bright","Dimmed","Nightlight","Read","Relax","Very low","Next sound mode")
+            val glyphs=listOf("power_settings_new","brightness_6","lightbulb","nightlight","menu_book","weekend","lightbulb","surround_sound")
+            val colors=listOf(0xffb1c8d9.toInt(),0xffffd47b.toInt(),0xffc8bdec.toInt(),0xffa9b9f0.toInt(),0xffa8d2e5.toInt(),0xffb5a7de.toInt(),0xffb6c4b7.toInt(),0xff99ddd6.toInt())
+            val records=org.json.JSONArray()
+            for(i in names.indices) records.put(org.json.JSONObject().put("name",names[i]).put("icon","star").put("materialIcon",glyphs[i]).put("iconColor",colors[i])
+                .put("actions",org.json.JSONArray().put(org.json.JSONObject().put("kind","TV_SCREEN_OFF"))))
+            val fixture=org.json.JSONObject().put("enabled",true).put("key",KeyEvent.KEYCODE_F9).put("profiles",records)
             val f=store.startWrite();f.write(fixture.toString().toByteArray(Charsets.UTF_8));store.finishWrite(f)
             device.pressHome();waitForHomeScreen()
             ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use {
@@ -759,10 +763,24 @@ class SmartHomeOverlayTest {
                 assertEquals(true,cb.invoke(service,KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_F9,0)))
                 assertEquals(true,cb.invoke(service,KeyEvent(now,now+100,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_F9,0)))
             }
-            assertTrue(waitPanel(service,"Preview tile",5000));SystemClock.sleep(1100)
+            assertTrue(waitPanel(service,"Screen off",5000));SystemClock.sleep(1100)
+            instrumentation.getUiAutomation(flags).takeScreenshot()?.let {shot ->
+                val scaled=if(shot.width>1280) android.graphics.Bitmap.createScaledBitmap(shot,1280,(shot.height*1280f/shot.width).toInt(),true) else shot
+                java.io.File(context.filesDir,"control-center-1.0.38-default.jpg").outputStream().use {scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG,82,it)}
+                if(scaled!==shot) scaled.recycle();shot.recycle()
+            }
             instrumentation.runOnMainSync {
                 val panel=checkNotNull(panelView(service))
                 assertEquals("Without grant, leave unchanged",View.LAYER_TYPE_NONE,panel.layerType)
+                val dm=panel.resources.displayMetrics
+                val bounds=android.graphics.Rect();assertTrue(panel.getGlobalVisibleRect(bounds))
+                val expected=(dm.widthPixels*.202f).toInt().coerceIn((180*dm.density).toInt(),(420*dm.density).toInt()).coerceAtMost(dm.widthPixels)
+                assertEquals("Exact 1.0.38 default width",expected,bounds.width())
+                val head=panel.findViewWithTag<View>("control_center_header_separator").layoutParams as android.view.ViewGroup.MarginLayoutParams
+                val lower=panel.findViewWithTag<View>("control_center_quick_separator").layoutParams as android.view.ViewGroup.MarginLayoutParams
+                assertEquals(head.topMargin,lower.topMargin);assertEquals(head.bottomMargin,lower.bottomMargin)
+                for(name in names) assertTrue(panelTexts(panel).any {it.text.toString()==name && it.isShown})
+                println("DEFAULT_1_0_38_GEOMETRY screen=${dm.widthPixels} panel=${bounds.width()} expected=$expected")
                 val apply=panel.javaClass.declaredMethods.single {it.name=="applyPlaybackBrightness"}.apply {isAccessible=true}
                 val modes=apply.parameterTypes[0].enumConstants
                 fun selected(name:String)=modes.first {(it as Enum<*>).name==name}
