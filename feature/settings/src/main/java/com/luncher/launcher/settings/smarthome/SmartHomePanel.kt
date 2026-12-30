@@ -190,38 +190,48 @@ internal class SmartHomePanel(
     private val focusBottom=mix(rowColor,accent,.12f)
     private val rowText=appearance.textColor ?: adaptiveForeground(rowColor)
     private val focusText=appearance.textColor ?: adaptiveForeground(focusTop)
-    private fun opacityColor(color:Int,percent:Int)=Color.argb((percent.coerceIn(0,100)*255/100),Color.red(color),Color.green(color),Color.blue(color))
+    private fun opacityColor(color:Int,percent:Int)=uiColorOpacity(color,percent)
+    private fun textRgb(color:Int)=rgb(appearance.textPaint(color))
+    private fun iconRgb(profile:HomeProfile,color:Int)=rgb(profile.iconPaint(color))
     private fun surfaceDrawable()=rounded(opacityColor(mix(rowColor,0xff10151b.toInt(),.25f),appearance.surfaceOpacity),top=opacityColor(rowColor,appearance.surfaceOpacity))
     private fun focusDrawable():android.graphics.drawable.Drawable {
         val a=appearance.focusOpacity
-        val layer=rounded(opacityColor(focusBottom,a),stroke=if(a==100) accent else mix(0xffd3dce5.toInt(),accent,a/100f),top=opacityColor(focusTop,a))
+        val layer=rounded(opacityColor(focusBottom,a),stroke=appearance.framePaint(false),top=opacityColor(focusTop,a))
         return if(a==100) layer else LayerDrawable(arrayOf(surfaceDrawable(),layer))
+    }
+    private fun movingDrawable(focused:Boolean):android.graphics.drawable.Drawable {
+        val layer=rounded(appearance.movingFillPaint(),stroke=if(focused) appearance.framePaint(true) else null)
+        return if(appearance.movingItemOpacity==100) layer else LayerDrawable(arrayOf(surfaceDrawable(),layer))
     }
     private fun rounded(color:Int,radius:Int=appearance.radius,stroke:Int?=null,top:Int=color)=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(rgb(top),rgb(color))).apply {
         cornerRadius=radius*resources.displayMetrics.density;if(stroke!=null) setStroke(dp(1),rgb(stroke))
     }
     private fun decorate(button:Button,icon:Int,tab:Boolean=false,tile:Boolean=false,moving:Boolean=false,profile:HomeProfile?=null) {
-        val colors=ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused),intArrayOf()),
-            if(moving) intArrayOf(appearance.textColor ?: adaptiveForeground(accent),appearance.textColor ?: adaptiveForeground(accent)) else intArrayOf(if(appearance.focusOpacity<35) rowText else focusText,rowText))
-        button.setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused),intArrayOf()),intArrayOf(rgb(colors.getColorForState(intArrayOf(android.R.attr.state_focused),colors.defaultColor)),rgb(colors.defaultColor))))
+        val movingEffective=mix(rowColor,appearance.movingItemColor,appearance.movingItemOpacity/100f)
+        val movingText=appearance.textColor ?: adaptiveForeground(movingEffective)
+        val colors=if(moving) intArrayOf(movingText,movingText)
+            else intArrayOf(if(appearance.focusOpacity<35) rowText else focusText,rowText)
+        button.setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_focused),intArrayOf()),
+            intArrayOf(textRgb(colors[0]),textRgb(colors[1]))))
         button.backgroundTintList=null
         button.background=StateListDrawable().apply {
             if(moving) {
-                addState(intArrayOf(android.R.attr.state_focused),rounded(accent,stroke=appearance.moveFocusColor))
-                addState(intArrayOf(),rounded(accent))
+                addState(intArrayOf(android.R.attr.state_focused),movingDrawable(true))
+                addState(intArrayOf(),movingDrawable(false))
             } else {
                 addState(intArrayOf(android.R.attr.state_focused),focusDrawable())
                 addState(intArrayOf(),surfaceDrawable())
             }
         }
         button.stateListAnimator=null;button.elevation=if(appearance.surfaceOpacity==0 && !moving) 0f else dp(2).toFloat()
-        if(appearance.surfaceOpacity<35 && !moving) button.setShadowLayer(dp(2).toFloat(),0f,0f,rgb(if(Color.red(rowText)>128) Color.BLACK else Color.WHITE))
+        if(appearance.surfaceOpacity<35 && !moving) button.setShadowLayer(dp(2).toFloat(),0f,0f,textRgb(if(Color.red(rowText)>128) Color.BLACK else Color.WHITE))
+        else button.setShadowLayer(0f,0f,0f,Color.TRANSPARENT)
         val size=px(if(tile) 34f*appearance.shortcutIconPercent/100f else if(tab)26f else 24f*appearance.listTextPercent/100f)
         val toggle=profile?.singleHueToggleTarget()?.let(toggleStatus::state)
-        val custom=if(toggle!=null) toggleDrawable(toggle,size,checkNotNull(profile)) else profile?.let { MaterialIconCatalog.drawable(context,it.materialIcon,rgb(it.iconColor ?: profileColor(it.icon))) }
+        val custom=if(toggle!=null) toggleDrawable(toggle,size,checkNotNull(profile)) else profile?.let { MaterialIconCatalog.drawable(context,it.materialIcon,iconRgb(it,it.iconColor ?: profileColor(it.icon))) }
         val graphic=(custom ?: (if(icon!=0) context.getDrawable(icon)?.mutate() else null))?.apply {
             setBounds(0,0,size,size)
-            if(custom==null) setTint(rgb(profile?.let { it.iconColor ?: profileColor(it.icon) } ?: adaptiveForeground(rowColor)))
+            if(custom==null) setTint(profile?.let { iconRgb(it,it.iconColor ?: profileColor(it.icon)) } ?: rgb(adaptiveForeground(rowColor)))
         }
         if(tab || tile) {
             button.setCompoundDrawables(null,graphic,null,null);button.compoundDrawablePadding=dp(if(tile)appearance.shortcutIconLabelGap else 0)
@@ -242,7 +252,7 @@ internal class SmartHomePanel(
         // A fully transparent background must not provide the hardware outline for its children.
         // At zero opacity use the same geometric round-rect clip directly instead.
         clipToOutline=appearance.opacity!=0;isFocusable=false
-        status.setTextColor(rgb(appearance.textColor ?: adaptiveForeground(panelColor)))
+        status.setTextColor(textRgb(appearance.textColor ?: adaptiveForeground(panelColor)))
         decorate(sectionTitle,0)
         sectionTitle.setCompoundDrawables(null,null,null,null)
         sectionTitle.gravity=Gravity.CENTER;sectionTitle.visualText(23f)
@@ -331,7 +341,7 @@ internal class SmartHomePanel(
         rootGridRows.forEach { update(it,m.tile) };rootActionRows.forEach { update(it,m.action) }
     }
     private fun TextView.visualText(size:Float) { setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size*visualScale) }
-    private fun label(text:String) { contents.addView(TextView(context).apply { this.text=text;visualText(16f);setTextColor(rgb(appearance.textColor ?: adaptiveForeground(panelColor)));setPadding(0,dp(5),0,dp(5)) }) }
+    private fun label(text:String) { contents.addView(TextView(context).apply { this.text=text;visualText(16f);setTextColor(textRgb(appearance.textColor ?: adaptiveForeground(panelColor)));setPadding(0,dp(5),0,dp(5)) }) }
     private fun button(text:String,icon:Int=R.drawable.smart_home_tune,orderId:String?=null,
                        section:String?=null,action:()->Unit):Button=Button(context).apply {
         this.text=text;isAllCaps=false;isFocusable=true;id=View.generateViewId()
@@ -573,8 +583,8 @@ internal class SmartHomePanel(
         requestFirstFocus()
     }
     private fun toggleDrawable(state:HueToggleState,size:Int,profile:HomeProfile):android.graphics.drawable.Drawable? =
-        (MaterialIconCatalog.drawable(context,profile.materialIcon,rgb(state.colorFor(profile)))
-            ?: context.getDrawable(profile.icon.drawable)?.mutate()?.apply { setTint(rgb(state.colorFor(profile))) })
+        (MaterialIconCatalog.drawable(context,profile.materialIcon,iconRgb(profile,state.colorFor(profile)))
+            ?: context.getDrawable(profile.icon.drawable)?.mutate()?.apply { setTint(iconRgb(profile,state.colorFor(profile))) })
             ?.apply { setBounds(0,0,size,size) }
     private fun updateToggleTile(tile:Button,profile:HomeProfile) {
         val target=profile.singleHueToggleTarget() ?: return
@@ -887,7 +897,7 @@ internal class SmartHomePanel(
         focusOn(restore)
     }
     private fun slider(title:String,min:Int,max:Int,current:Int,step:Int=1,apply:(Int)->Unit) {
-        val value=TextView(context).apply { text="$title: $current";setTextColor(rgb(appearance.textColor ?: adaptiveForeground(panelColor))) }
+        val value=TextView(context).apply { text="$title: $current";setTextColor(textRgb(appearance.textColor ?: adaptiveForeground(panelColor))) }
         contents.addView(value)
         val seek=SeekBar(context).apply {
             this.max=(max-min)/step;progress=((current-min)/step).coerceIn(0,this.max);keyProgressIncrement=if(this.max>100) 10 else 1
