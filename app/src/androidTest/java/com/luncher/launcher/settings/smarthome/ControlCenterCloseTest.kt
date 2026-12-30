@@ -182,7 +182,17 @@ class ControlCenterCloseTest {
         fun saved()=JSONObject(file.readFully().toString(Charsets.UTF_8))
         fun text(label:String)=androidx.test.uiautomator.By.text(label)
         fun await(label:String)=assertTrue("Missing "+label,until { device.hasObject(text(label)) })
-        fun click(label:String) { await(label);device.findObject(text(label)).click() }
+        fun focused(label:String) { await(label);assertTrue("Expected D-pad focus on "+label,until {device.findObject(text(label))?.isFocused==true}) }
+        fun buttonId(id:String)=androidx.test.uiautomator.By.res("android:id/"+id)
+        fun dialogButton(id:String) {
+            assertTrue("Dialog action missing: "+id,until {device.hasObject(buttonId(id))})
+            fun selected(which:String)=device.findObject(buttonId(which))?.isFocused==true
+            val ids=listOf("button1","button2","button3")
+            for(i in 0..5) { if(ids.any(::selected)) break;device.pressDPadDown() }
+            assertTrue("D-pad reaches the dialog footer",ids.any(::selected))
+            for(i in 0..4) { if(selected(id)) break;if(id=="button1") device.pressDPadRight() else device.pressDPadLeft() }
+            assertTrue("D-pad reaches "+id,selected(id));device.pressDPadCenter()
+        }
         ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use { scenario ->
             waitForFocus(SmartHomeSettingsActivity::class.java)
             val entry=androidx.test.uiautomator.UiScrollable(androidx.test.uiautomator.UiSelector().scrollable(true))
@@ -199,20 +209,22 @@ class ControlCenterCloseTest {
             await("Press the desired remote key. Back cancels assignment.")
             device.pressKeyCode(KeyEvent.KEYCODE_F9)
             await("Assign key: KEYCODE_F9")
-            click("Gesture: Long press")
+            device.pressDPadDown();focused("Gesture: Long press");device.pressDPadCenter()
             await("Gesture: Long press")
             await("A shared Control Center key requires Long press. Assign a different key to select Short or Double.")
-            click("Assign key: KEYCODE_F9")
+            device.pressDPadUp();focused("Assign key: KEYCODE_F9");device.pressDPadCenter()
             await("Press the desired remote key. Back cancels assignment.")
             device.pressKeyCode(KeyEvent.KEYCODE_F10)
             await("Assign key: KEYCODE_F10")
-            click("Gesture: Long press");await("Gesture: Double press")
-            click("Gesture: Double press");await("Gesture: Short press")
-            click("Gesture: Short press");await("Gesture: Long press")
-            click("Also turn screen on")
+            device.pressDPadDown();focused("Gesture: Long press");device.pressDPadCenter();focused("Gesture: Double press")
+            device.pressDPadCenter();focused("Gesture: Short press")
+            device.pressDPadCenter();focused("Gesture: Long press")
+            device.pressDPadDown();focused("Also turn screen on");device.pressDPadCenter()
+            device.pressDPadDown()
             val seek=device.findObject(androidx.test.uiautomator.By.clazz("android.widget.SeekBar"))
-            assertNotNull(seek);seek.click();device.pressDPadRight()
-            click("Save")
+            assertNotNull(seek);assertTrue("D-pad focuses hold slider",seek.isFocused)
+            device.pressDPadRight();await("Hold duration: 600 ms")
+            dialogButton("button1")
             assertTrue(until {saved().optJSONObject("wakeTv")?.optInt("key")==KeyEvent.KEYCODE_F10})
             val wake=saved().getJSONObject("wakeTv")
             assertEquals(KeyEvent.KEYCODE_F9,saved().getInt("key"))
@@ -220,8 +232,8 @@ class ControlCenterCloseTest {
             assertTrue(wake.getBoolean("screenOn"))
             assertTrue("Hold adjusted with D-pad",wake.getInt("holdMillis") in 600..2000)
             val storedHold=wake.getInt("holdMillis")
-            click("Wake TV");await("Assign key: KEYCODE_F10");await("Hold duration: $storedHold ms")
-            click("Clear key");await("Assign key: Not assigned");click("Save")
+            focused("Wake TV");device.pressDPadCenter();await("Assign key: KEYCODE_F10");await("Hold duration: $storedHold ms")
+            dialogButton("button3");await("Assign key: Not assigned");dialogButton("button1")
             assertTrue(until {saved().getJSONObject("wakeTv").getInt("key")==0})
             assertEquals(KeyEvent.KEYCODE_F9,saved().getInt("key"))
         }
