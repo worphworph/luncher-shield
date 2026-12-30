@@ -92,7 +92,7 @@ internal fun playingSessionOwner(lines:Sequence<String>,expectedPackage:String):
 /** Bounded opt-in snapshot, on a relevant playback event or opening. Never persists raw
  * lines or changes playback/system settings. */
 internal object LocalPlaybackBrightness {
-    internal data class Reading(val mode:PanelPlaybackMode,val sessionVerified:Boolean=false,val sessionPid:Int?=null)
+    internal data class Reading(val mode:PanelPlaybackMode,val sessionVerified:Boolean=false,val sessionPid:Int?=null,val videoPid:Int?=null)
     private const val PERMISSION="android.permission.READ_LOGS"
     // Android TV 11/Shield exposes supported types through HdrCapabilities; do not use API 34-only methods.
     fun supported(context:Context):Boolean = Build.VERSION.SDK_INT>=26 &&
@@ -127,16 +127,16 @@ internal object LocalPlaybackBrightness {
             }==true
         } else false
         val mode=corroboratedPlaybackMode(snapshot,supportsHdr,resources,ownHome)
-        if(expectedSessionPackage==null) return Reading(mode)
         val video=resources?.takeUnless {it.videoWithoutCodec}?.clients?.singleOrNull()
-            ?: return Reading(mode)
-        if(video.count!=1 || !expectedSessionPackage.matches(Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+"))) return Reading(mode)
+        val videoPid=video?.takeIf {it.count==1}?.pid
+        if(expectedSessionPackage==null || video==null) return Reading(mode,videoPid=videoPid)
+        if(video.count!=1 || !expectedSessionPackage.matches(Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+"))) return Reading(mode,videoPid=videoPid)
         // Android 11 can restrict /proc visibility even to a DUMP-granted app. The existing
         // permission exposes MediaSessionRecord ownerPid; inspect ONLY owner/package/state.
         val owner=readOnce(arrayOf("dumpsys","-t","1","media_session")) { lines ->
             playingSessionOwner(lines,expectedSessionPackage)
         }
-        return Reading(mode,owner==video.pid,owner?.takeIf {it==video.pid})
+        return Reading(mode,owner==video.pid,owner?.takeIf {it==video.pid},videoPid)
     }
     @android.annotation.TargetApi(26)
     private fun <T> readOnce(command:Array<String>,parse:(Sequence<String>)->T?):T? {
