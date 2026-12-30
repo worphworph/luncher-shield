@@ -28,3 +28,9 @@ internal fun ControlCenterAppearance.rightBorderPaint():Int {
     val alpha=(border ushr 24)*rightEdgeOpacity.coerceIn(0,100)/100
     return (border and 0x00ffffff) or (alpha shl 24)
 }
+
+/** The renderer and its static appearance sample use identical RGB mix/truncation. */
+internal fun centerColorMix(a:Int,b:Int,f:Float):Int {
+    fun channel(shift:Int)=((((a ushr shift) and 255)*(1-f)+((b ushr shift) and 255)*f).toInt()) shl shift
+    return 0xff000000.toInt() or channel(16) or channel(8) or channel(0)
+}
