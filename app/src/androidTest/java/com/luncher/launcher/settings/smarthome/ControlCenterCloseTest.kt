@@ -259,12 +259,11 @@ class ControlCenterCloseTest {
     }
 
     @Test fun originalRemoteKeyCaptureFiltersWhenModuleOff() = fixture(false,serviceEnabled=true) {
-        val bound=checkNotNull(main {service()})
         val handler=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply {isAccessible=true}
         val flag=android.accessibilityservice.AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
         val file=AtomicFile(File(context.noBackupFilesDir,"smart-home.json"))
         fun saved()=JSONObject(file.readFully().toString(Charsets.UTF_8))
-        assertEquals(0,main {bound.serviceInfo.flags and flag})
+        assertTrue(until {main {(service()?.serviceInfo?.flags?.and(flag))==0}})
         ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use { scenario ->
             waitForFocus(SmartHomeSettingsActivity::class.java)
             val entry=androidx.test.uiautomator.UiScrollable(androidx.test.uiautomator.UiSelector().scrollable(true))
@@ -276,8 +275,10 @@ class ControlCenterCloseTest {
             }
             device.pressDPadCenter()
             assertTrue(until {device.hasObject(androidx.test.uiautomator.By.textStartsWith("Press the desired remote key"))})
+            assertTrue(until {main {(service()?.serviceInfo?.flags?.and(flag))==flag}})
             main {
-                assertEquals(flag,bound.serviceInfo.flags and flag)
+                val bound=checkNotNull(service())
+                assertEquals(flag,checkNotNull(bound.serviceInfo).flags and flag)
                 val now=SystemClock.uptimeMillis()
                 val key=199
                 assertEquals(true,handler.invoke(bound,KeyEvent(now,now,KeyEvent.ACTION_DOWN,key,0)))
@@ -286,7 +287,7 @@ class ControlCenterCloseTest {
             }
             assertTrue(until {saved().getInt("key")==199})
             assertFalse(saved().getBoolean("enabled"))
-            assertEquals(0,main {bound.serviceInfo.flags and flag})
+            assertTrue(until {main {(service()?.serviceInfo?.flags?.and(flag))==0}})
         }
     }
 
