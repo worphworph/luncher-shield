@@ -13,7 +13,7 @@ internal object PlaybackEventFilter {
     const val LOGCAT_REGEX="HDR: (Flip new (SMPTE 2086|Luminance Level) metadata|Clear cached SMPTE 2086 metadata)|makeComponentInstance\\(OMX\\.Nvidia\\.[A-Za-z0-9_.-]*decode\\)|setting surface generation to [0-9]+|Setting Dolby Vision Specific attributes to Video Decoder|(addResource|removeResource|markClientForPendingRemoval)\\(pid [0-9]+"
     private val epoch=Regex("^([0-9]{10})\\.[0-9]{3,6}\\s+\\d+\\s+\\d+\\s+[VDIWEF]\\s+([^:]+):\\s*(.*)$")
     private val resource=Regex("^(?:addResource|removeResource|markClientForPendingRemoval)\\(pid (\\d+)(?:,|\\)).*$")
-    fun invalidates(line:String,ownerPid:Int?):Boolean {
+    fun invalidates(line:String,ownerPid:Int?,watchUnknownRemoval:Boolean=false):Boolean {
         val match=epoch.matchEntire(line.trim()) ?: return false
         val tag=match.groupValues[2].trim()
         val message=match.groupValues[3]
@@ -24,14 +24,15 @@ internal object PlaybackEventFilter {
             "MediaCodec" -> message.startsWith("[") && message.contains("] setting surface generation to ")
             "ACodec" -> message=="Setting Dolby Vision Specific attributes to Video Decoder"
             "ResourceManagerService" -> resource.matchEntire(message)?.let {
-                message.contains("video-codec") || (ownerPid!=null && it.groupValues[1].toIntOrNull()==ownerPid)
+                message.contains("video-codec") || (ownerPid!=null && it.groupValues[1].toIntOrNull()==ownerPid) ||
+                    (watchUnknownRemoval && (message.startsWith("removeResource(") || message.startsWith("markClientForPendingRemoval(")))
             }==true
             else -> false
         }
     }
 }
 
-/** A single blocking, regex-filtered child command scoped to the current playing video
+/** A single blocking, regex-filtered child command scoped to the interactive display
  * session, not a daemon or a timer. Closing the pipe kills the child and reader. */
 internal class FilteredPlaybackEvents(
     private val handler:Handler,
@@ -45,6 +46,7 @@ internal class FilteredPlaybackEvents(
     @Volatile private var process:Process?=null
     @Volatile private var live=false
     @Volatile var ownerPid:Int?=null
+    @Volatile var snapshotInProgress=false
     private val startTime=SimpleDateFormat("MM-dd HH:mm:ss.SSS",Locale.US).format(Date())
     private val thread=Thread({
         try {
@@ -61,7 +63,7 @@ internal class FilteredPlaybackEvents(
                     while(!stopped.get()) {
                         val line=reader.readLine() ?: break
                         if(line.length>16384) break // malformed output is not a valid stream
-                        if(PlaybackEventFilter.invalidates(line,ownerPid)) {
+                        if(PlaybackEventFilter.invalidates(line,ownerPid,snapshotInProgress)) {
                             sequence.incrementAndGet() // revoke proof before posting to UI
                             if(posted.compareAndSet(false,true)) handler.post {
                                 posted.set(false)
