@@ -739,6 +739,114 @@ class SmartHomeOverlayTest {
         }
     }
 
+    /** Prior exact D-pad test 52652555396 verified all alpha fields and the Amber text color.
+     * Reproduce that saved state independently to isolate actual composited rendering and focus. */
+    @Test fun controlCenterTransparentLayersKeepTextAndFocus() {
+        val configurator=Configurator.getInstance()
+        val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)
+        val fixtureFile=java.io.File(context.noBackupFilesDir,"smart-home.json")
+        val store=android.util.AtomicFile(fixtureFile)
+        val priorServices=command("settings get secure enabled_accessibility_services")
+        val priorEnabled=command("settings get secure accessibility_enabled")
+        val component=context.packageName+"/"+SmartHomeHotkeyService::class.java.name
+        val fixture=org.json.JSONObject().put("enabled",true).put("key",KeyEvent.KEYCODE_F9)
+            .put("profiles",org.json.JSONArray().put(org.json.JSONObject().put("name","Preview tile").put("icon","star")
+                .put("actions",org.json.JSONArray().put(org.json.JSONObject().put("kind","TV_SCREEN_OFF")))))
+            .put("appearance",org.json.JSONObject().put("opacity",0).put("surfaceOpacity",0).put("focusOpacity",0)
+                .put("textColor",0xffffd47b.toInt()))
+        var before:android.graphics.Bitmap?=null
+        var after:android.graphics.Bitmap?=null
+        try {
+            val stream=store.startWrite();stream.write(fixture.toString().toByteArray(Charsets.UTF_8));store.finishWrite(stream)
+            device.pressHome();waitForHomeScreen()
+            instrumentation.setInTouchMode(false)
+            device.waitForIdle();before=instrumentation.getUiAutomation(flags).takeScreenshot()
+            val existing=priorServices.takeUnless {it=="null" || it.isBlank()}
+            command("settings put secure enabled_accessibility_services "+listOfNotNull(existing,component).joinToString(":"))
+            command("settings put secure accessibility_enabled 1")
+            val deadline=SystemClock.uptimeMillis()+10000
+            while(boundService()==null && SystemClock.uptimeMillis()<deadline) SystemClock.sleep(100)
+            val service=boundService() ?: error("Service not bound")
+            instrumentation.runOnMainSync {
+                SmartHomeHotkeyService::class.java.declaredMethods.single {it.name.startsWith("reload") && it.parameterCount==0}.apply {isAccessible=true}.invoke(service)
+                val cb=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply {isAccessible=true}
+                val now=SystemClock.uptimeMillis()
+                assertEquals(true,cb.invoke(service,KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_F9,0)))
+                assertEquals(true,cb.invoke(service,KeyEvent(now,now+100,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_F9,0)))
+            }
+            assertTrue(waitPanel(service,"Preview tile",5000))
+            fun focusLabel():String? {
+                var found:String?=null
+                instrumentation.runOnMainSync {found=(panelView(service)?.findFocus() as? android.widget.TextView)?.text?.toString()}
+                return found
+            }
+            val readyBy=SystemClock.uptimeMillis()+5000
+            while(SystemClock.uptimeMillis()<readyBy && focusLabel()!="Preview tile") {
+                instrumentation.runOnMainSync {
+                    val panel=panelView(service)
+                    if(panel?.hasWindowFocus()==true) panelTexts(panel).firstOrNull {it.text.toString()=="Preview tile"}?.requestFocus()
+                }
+                SystemClock.sleep(100)
+            }
+            assertEquals("Initial overlay focus in remote mode "+diagnostic(service),"Preview tile",focusLabel())
+            assertTrue(device.pressDPadDown())
+            val lowerBy=SystemClock.uptimeMillis()+3000
+            while(SystemClock.uptimeMillis()<lowerBy && focusLabel()!="System Settings") SystemClock.sleep(80)
+            assertEquals("Down reaches lower list","System Settings",focusLabel())
+            assertTrue(device.pressDPadUp())
+            val tileBy=SystemClock.uptimeMillis()+3000
+            while(SystemClock.uptimeMillis()<tileBy && focusLabel()!="Preview tile") SystemClock.sleep(80)
+            assertEquals("Up restores tile focus","Preview tile",focusLabel())
+            val tileBounds=android.graphics.Rect()
+            instrumentation.runOnMainSync {
+                val panel=checkNotNull(panelView(service))
+                val tile=panelTexts(panel).first {it.text.toString()=="Preview tile"}
+                val row=panelTexts(panel).first {it.text.toString()=="System Settings"}
+                assertTrue(panel.hasWindowFocus() && tile.hasFocus() && tile.isShown && tile.getGlobalVisibleRect(tileBounds))
+                fun alphaSamples(view:View):Pair<Int,Int> {
+                    val bmp=android.graphics.Bitmap.createBitmap(view.width,view.height,android.graphics.Bitmap.Config.ARGB_8888)
+                    view.background.draw(android.graphics.Canvas(bmp))
+                    val center=android.graphics.Color.alpha(bmp.getPixel(view.width/2,view.height/2))
+                    val edge=(0..minOf(4,view.height-1)).maxOf {android.graphics.Color.alpha(bmp.getPixel(view.width/2,it))}
+                    bmp.recycle();return center to edge
+                }
+                assertEquals(0,alphaSamples(panel).first)
+                assertEquals("Unfocused surface clear",0,alphaSamples(row).first)
+                assertEquals("Focused fill clear",0,alphaSamples(tile).first)
+                assertTrue("Independent visible focus outline",alphaSamples(tile).second>0)
+                assertEquals(0xffffd47b.toInt(),tile.currentTextColor)
+                assertNotNull(tile.compoundDrawables[1])
+            }
+            device.waitForIdle();SystemClock.sleep(500)
+            after=checkNotNull(instrumentation.getUiAutomation(flags).takeScreenshot())
+            val actual=checkNotNull(after)
+            java.io.File(context.filesDir,"control-center-transparent.jpg").outputStream().use {actual.compress(android.graphics.Bitmap.CompressFormat.JPEG,82,it)}
+            fun similar(p:Int,r:Int,g:Int,b:Int,tolerance:Int)=
+                kotlin.math.abs(android.graphics.Color.red(p)-r)<=tolerance &&
+                kotlin.math.abs(android.graphics.Color.green(p)-g)<=tolerance &&
+                kotlin.math.abs(android.graphics.Color.blue(p)-b)<=tolerance
+            var amber=0;var outline=0
+            val baseline=before
+            for(y in tileBounds.top.coerceAtLeast(0) until tileBounds.bottom.coerceAtMost(actual.height)) {
+                for(x in tileBounds.left.coerceAtLeast(0) until tileBounds.right.coerceAtMost(actual.width)) {
+                    val p=actual.getPixel(x,y)
+                    val old=baseline?.takeIf {it.width==actual.width && it.height==actual.height}?.getPixel(x,y)
+                    if(similar(p,255,212,123,24) && (old==null || !similar(old,255,212,123,24))) amber++
+                    if(y<tileBounds.top+5 && x in (tileBounds.left+tileBounds.width()/4)..(tileBounds.right-tileBounds.width()/4) &&
+                        similar(p,211,220,229,30) && (old==null || !similar(old,211,220,229,30))) outline++
+                }
+            }
+            android.util.Log.i("TestRunner","TRANSPARENT_RENDER tile=$tileBounds amberPixels=$amber outlinePixels=$outline")
+            assertTrue("Actual composited Amber text visible, pixels=$amber",amber>10)
+            assertTrue("Actual composited neutral outline visible, pixels=$outline",outline>5)
+        } finally {
+            before?.recycle();after?.recycle()
+            command("settings put secure enabled_accessibility_services "+priorServices)
+            command("settings put secure accessibility_enabled "+priorEnabled)
+            fixtureFile.delete();configurator.setUiAutomationFlags(previousFlags)
+        }
+    }
+
     @Test fun controlCenterBrightnessSlidersAndLocalFilter() {
         val configurator=Configurator.getInstance()
         val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)

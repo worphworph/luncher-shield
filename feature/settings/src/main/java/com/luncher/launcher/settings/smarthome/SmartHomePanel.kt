@@ -137,6 +137,7 @@ internal class SmartHomePanel(
     private val cfg get()=store.read()
     // Smart Home has a stable default Luncher palette, independent of adaptive wallpaper/tile colors.
     private val appearance=store.read().appearance
+    private val transparentClip=android.graphics.Path()
     private val accent=appearance.accent
     private val panelColor=appearance.panel
     private val rowColor=appearance.surface
@@ -194,7 +195,9 @@ internal class SmartHomePanel(
         orientation=VERTICAL;setPadding(dp(7),dp(7),dp(7),dp(7))
         val border=Color.argb((0x50*appearance.opacity/87).coerceIn(0,0x50),0x7f,0x8b,0x97)
         background=rounded(opacityColor(panelColor,appearance.opacity),stroke=border,top=opacityColor(mix(panelColor,0xff4b5c69.toInt(),.17f),appearance.opacity))
-        clipToOutline=true;isFocusable=false
+        // A fully transparent background must not provide the hardware outline for its children.
+        // At zero opacity use the same geometric round-rect clip directly instead.
+        clipToOutline=appearance.opacity!=0;isFocusable=false
         status.setTextColor(appearance.textColor ?: adaptiveForeground(panelColor))
         decorate(sectionTitle,0)
         sectionTitle.setCompoundDrawables(null,null,null,null)
@@ -220,6 +223,20 @@ internal class SmartHomePanel(
         shortcuts()
         refreshPlaybackBrightnessOnOpen()
         refreshCycleModeOnOpen()
+    }
+    override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
+        super.onSizeChanged(w,h,oldw,oldh)
+        if(appearance.opacity==0) {
+            transparentClip.reset()
+            val radius=appearance.radius*resources.displayMetrics.density
+            transparentClip.addRoundRect(0f,0f,w.toFloat(),h.toFloat(),radius,radius,android.graphics.Path.Direction.CW)
+        }
+    }
+    override fun dispatchDraw(canvas:android.graphics.Canvas) {
+        if(appearance.opacity!=0) {super.dispatchDraw(canvas);return}
+        val saved=canvas.save()
+        try {canvas.clipPath(transparentClip);super.dispatchDraw(canvas)}
+        finally {canvas.restoreToCount(saved)}
     }
     private fun refreshPlaybackBrightnessOnOpen() {
         if(appearance.sdrBrightness==100 && appearance.hdr10Brightness==100 && appearance.dolbyBrightness==100) return
