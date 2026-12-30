@@ -45,7 +45,7 @@ internal fun compactAppearanceSlider(
         gravity=Gravity.CENTER_VERTICAL
         isFocusable=false
         setPaddingRelative(0,0,dp(6),0)
-    },LinearLayout.LayoutParams(dp(88),-2))
+    },LinearLayout.LayoutParams(dp(110),-2))
     val seek=SeekBar(context).apply {
         id=View.generateViewId()
         this.max=max.coerceAtLeast(0)
@@ -72,10 +72,11 @@ internal fun compactAppearanceSlider(
         typeface=Typeface.DEFAULT
         gravity=Gravity.END or Gravity.CENTER_VERTICAL
         maxLines=1
+        minWidth=dp(44)
         isFocusable=false
         setPaddingRelative(dp(4),0,0,0)
     }
-    row.addView(value,LinearLayout.LayoutParams(dp(54),-2))
+    row.addView(value,LinearLayout.LayoutParams(-2,-2))
     val control=CompactAppearanceSlider(row,seek,value,current)
     control.refreshLabel()
     seek.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
