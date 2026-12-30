@@ -49,4 +49,32 @@ class MenuOrderTest {
         assertEquals(many,reset.menuOrders)
         assertEquals(base.quickActions,base.copy(menuOrders=emptyMap()).quickActions)
     }
+
+    @Test fun heldRowMovesVisiblyInDraftAndInitialReleaseNeverCommits() {
+        val original=listOf("screen","volume","mute","ambilight")
+        val move=MenuRowMoveSession("volume",original,true)
+        assertTrue(move.shift(1))
+        assertEquals(listOf("screen","mute","volume","ambilight"),move.draft)
+        assertTrue(move.shift(1))
+        assertFalse(move.shift(1))
+        assertEquals(listOf("screen","mute","ambilight","volume"),move.draft)
+        move.centerDown(1) // repeat from initial hold
+        assertFalse(move.centerUp(false))
+        assertEquals(original,move.cancel())
+        assertEquals(original,move.original)
+        move.centerDown(0);assertFalse(move.centerUp(true))
+        assertFalse(move.centerUp(false))
+        move.centerDown(1);assertFalse(move.centerUp(false))
+        move.centerDown(0);assertTrue(move.centerUp(false))
+        assertFalse(move.centerUp(false))
+    }
+    @Test fun rootMovePreservesHiddenAndUnavailableAndNeverCreatesDuplicates() {
+        val current=listOf("SYSTEM_SETTINGS","RESTART_SHIELD","DEVICE_STATUS","APPEARANCE")
+        val move=MenuRowMoveSession("APPEARANCE",listOf("SYSTEM_SETTINGS","DEVICE_STATUS","APPEARANCE","LAUNCHER_SETUP"),true)
+        assertTrue(move.shift(-1));assertTrue(move.shift(-1))
+        assertEquals(listOf("APPEARANCE","RESTART_SHIELD","SYSTEM_SETTINGS","DEVICE_STATUS"),
+            MenuOrder.mergeVisible(current,move.original,move.draft))
+        assertEquals(listOf("APPEARANCE","RESTART_SHIELD","SYSTEM_SETTINGS","DEVICE_STATUS","LAUNCHER_SETUP"),
+            MenuOrder.placeRequired(MenuOrder.mergeVisible(current,move.original,move.draft),"LAUNCHER_SETUP",move.draft))
+    }
 }
