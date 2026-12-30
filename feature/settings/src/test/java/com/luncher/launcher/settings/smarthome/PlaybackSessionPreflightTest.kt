@@ -5,55 +5,77 @@ import org.junit.Test
 
 class PlaybackSessionPreflightTest {
     private fun reading(mode:PanelPlaybackMode,verified:Boolean=true)=LocalPlaybackBrightness.Reading(mode,verified)
-    @Test fun stableUniqueSessionCanOpenWithoutAnotherSnapshot() {
-        val cache=PlaybackModeCache(1000)
+    @Test fun stableUniqueSessionStillOpensWithoutSnapshotAfterManyMinutes() {
+        val cache=PlaybackModeCache()
         assertNull(cache.stamp())
         assertTrue(cache.select("film"))
         val stamp=checkNotNull(cache.stamp())
-        assertNull(cache.cached(100))
-        cache.remember(stamp,reading(PanelPlaybackMode.DOLBY_VISION),100)
-        assertEquals(PanelPlaybackMode.DOLBY_VISION,cache.cached(101))
+        assertNull(cache.cached(1))
+        cache.remember(stamp,reading(PanelPlaybackMode.DOLBY_VISION),1)
+        repeat(10000) {assertEquals(PanelPlaybackMode.DOLBY_VISION,cache.cached(1))}
         assertFalse(cache.select("film"))
         assertEquals(stamp,cache.stamp())
-        assertEquals(PanelPlaybackMode.DOLBY_VISION,cache.cached(800))
-        assertNull(cache.cached(1101))
-        cache.remember(stamp,reading(PanelPlaybackMode.DOLBY_VISION),1102)
-        assertEquals(PanelPlaybackMode.DOLBY_VISION,cache.cached(1103))
+        assertNull(cache.cached(2)) // atomic event before callback
+        assertNull(cache.cached(null)) // pipe exited even without callback
     }
-    @Test fun metadataDisplayOrStateChangeRevokesOldResultEvenWhileOpening() {
+    @Test fun samePlayerSdrToDolbyAndHdrChangesRevokeOldProof() {
         val cache=PlaybackModeCache()
         cache.select("film")
         val first=checkNotNull(cache.stamp())
-        cache.remember(first,reading(PanelPlaybackMode.DOLBY_VISION),100)
+        cache.remember(first,reading(PanelPlaybackMode.SDR),1)
+        assertEquals(PanelPlaybackMode.SDR,cache.cached(1))
+        assertNull(cache.cached(2))
         cache.invalidate()
-        assertNull(cache.cached(101))
-        cache.remember(first,reading(PanelPlaybackMode.DOLBY_VISION),102)
-        assertNull(cache.cached(103))
+        cache.remember(first,reading(PanelPlaybackMode.SDR),2)
+        assertNull(cache.cached(2))
         val second=checkNotNull(cache.stamp())
         assertNotEquals(first,second)
-        cache.remember(second,reading(PanelPlaybackMode.HDR10),104)
-        assertEquals(PanelPlaybackMode.HDR10,cache.cached(105))
+        cache.remember(second,reading(PanelPlaybackMode.DOLBY_VISION),2)
+        assertEquals(PanelPlaybackMode.DOLBY_VISION,cache.cached(2))
+        cache.invalidate()
+        cache.remember(checkNotNull(cache.stamp()),reading(PanelPlaybackMode.HDR10),3)
+        assertEquals(PanelPlaybackMode.HDR10,cache.cached(3))
         cache.select(null)
-        assertNull(cache.stamp());assertNull(cache.cached(106))
-        cache.remember(second,reading(PanelPlaybackMode.HDR10),107)
-        assertNull(cache.cached(108))
-        cache.select("replacement")
-        val new=checkNotNull(cache.stamp())
-        cache.remember(new,reading(PanelPlaybackMode.SDR),109)
-        assertEquals(PanelPlaybackMode.SDR,cache.cached(110))
+        assertNull(cache.stamp());assertNull(cache.cached(3))
+        cache.remember(second,reading(PanelPlaybackMode.DOLBY_VISION),2)
+        assertNull(cache.cached(2))
     }
     @Test fun ambiguousUnknownOrUnverifiedVideoNeverBecomesCachedProof() {
         val cache=PlaybackModeCache()
         cache.select("film")
         val stamp=checkNotNull(cache.stamp())
         cache.remember(stamp,reading(PanelPlaybackMode.HDR10,false),1)
+        assertNull(cache.cached(1))
+        cache.remember(stamp,reading(PanelPlaybackMode.UNKNOWN),2)
         assertNull(cache.cached(2))
-        cache.remember(stamp,reading(PanelPlaybackMode.UNKNOWN),3)
+        cache.remember(stamp,reading(PanelPlaybackMode.HDR10),3)
+        assertEquals(PanelPlaybackMode.HDR10,cache.cached(3))
+        cache.remember(stamp,reading(PanelPlaybackMode.UNKNOWN),4)
         assertNull(cache.cached(4))
-        cache.remember(stamp,reading(PanelPlaybackMode.HDR10),5)
-        assertEquals(PanelPlaybackMode.HDR10,cache.cached(6))
-        cache.remember(stamp,reading(PanelPlaybackMode.UNKNOWN),7)
-        assertNull(cache.cached(8))
+    }
+    @Test fun onlyRelevantShieldLifecycleLinesInvalidate() {
+        fun line(tag:String,message:String)="1798580000.123 3385 3385 I $tag: $message"
+        for(message in listOf("HDR: Flip new SMPTE 2086 metadata","HDR: Flip new Luminance Level metadata","HDR: Clear cached SMPTE 2086 metadata"))
+            assertTrue(PlaybackEventFilter.invalidates(line("hwcomposer",message),5836))
+        assertTrue(PlaybackEventFilter.invalidates(line("OMXMaster","makeComponentInstance(OMX.Nvidia.DOVI.decode) in android.hardwar process"),5836))
+        assertTrue(PlaybackEventFilter.invalidates(line("MediaCodec","[OMX.Nvidia.h264.decode] setting surface generation to 8666129"),5836))
+        assertTrue(PlaybackEventFilter.invalidates(line("ACodec","Setting Dolby Vision Specific attributes to Video Decoder"),5836))
+        assertTrue(PlaybackEventFilter.invalidates(line("ResourceManagerService","removeResource(pid 5836, clientId 123)"),5836))
+        assertFalse(PlaybackEventFilter.invalidates(line("ResourceManagerService","removeResource(pid 12, clientId 123)"),5836))
+        assertFalse(PlaybackEventFilter.invalidates(line("hwcomposer","generic composition event"),5836))
+        assertFalse(PlaybackEventFilter.invalidates(line("Other","HDR: Clear cached SMPTE 2086 metadata"),5836))
+    }
+    @Test fun onlyUniqueActivePlayingSessionOwnerMatchesVideo() {
+        fun session(pid:Int,name:String,active:Boolean,state:Int)=sequenceOf(
+            "    ownerPid=$pid, ownerUid=10000, userId=0","    package=$name",
+            "    active=$active","    state=PlaybackState {state=$state, position=0}",
+            "    metadata: never retain")
+        val a=session(5836,"com.stremio.one",true,3)
+        assertEquals(5836,playingSessionOwner(a,"com.stremio.one"))
+        assertNull(playingSessionOwner(a,"com.other.app"))
+        assertNull(playingSessionOwner(a+session(1234,"com.other.app",true,3),"com.stremio.one"))
+        assertEquals(5836,playingSessionOwner(a+session(1234,"com.other.app",true,2),"com.stremio.one"))
+        assertNull(playingSessionOwner(session(5836,"com.stremio.one",false,3),"com.stremio.one"))
     }
     @Test fun filmCadenceGetsMorePresentedFramesWithoutChangingTvRefresh() {
         for(rate in listOf(23.976f,24f,25f)) {

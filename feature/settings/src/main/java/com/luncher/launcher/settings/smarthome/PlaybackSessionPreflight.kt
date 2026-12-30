@@ -12,41 +12,39 @@ import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
-import android.os.SystemClock
 import android.view.Display
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-/** A short-lived, in-memory proof. A session event or ambiguous/missing session revokes it.
- * Even a stable MediaSession is not guaranteed to expose seamless internal codec switches;
- * a bounded validity window avoids pretending that such a session is permanent evidence. */
-internal class PlaybackModeCache(private val maxAgeMs:Long=60_000L) {
+/** In-memory proof bound to a session generation. The caller additionally requires an
+ * uninterrupted mode-event stream and its exact epoch on every cached opening. */
+internal class PlaybackModeCache {
     private var key:Any?=null
     private var generation=0L
     private var mode:PanelPlaybackMode?=null
-    private var verifiedAt=0L
+    private var eventEpoch:Long?=null
     fun select(session:Any?):Boolean {
         if(key==session) return false
         key=session
         invalidate()
         return true
     }
-    fun invalidate() {generation++;mode=null}
+    fun invalidate() {generation++;mode=null;eventEpoch=null}
     fun stamp():Long?=generation.takeIf {key!=null}
     fun accepts(stamp:Long):Boolean=key!=null && generation==stamp
-    fun remember(stamp:Long,reading:LocalPlaybackBrightness.Reading,now:Long) {
+    fun remember(stamp:Long,reading:LocalPlaybackBrightness.Reading,epoch:Long) {
         if(!accepts(stamp)) return
         mode=reading.mode.takeIf {reading.sessionVerified && it!=PanelPlaybackMode.UNKNOWN}
-        if(mode!=null) verifiedAt=now
+        eventEpoch=epoch.takeIf {mode!=null}
     }
-    fun cached(now:Long):PanelPlaybackMode? =
-        mode?.takeIf {key!=null && now>=verifiedAt && now-verifiedAt<=maxAgeMs}
+    fun cached(epoch:Long?):PanelPlaybackMode? =
+        mode?.takeIf {key!=null && epoch!=null && eventEpoch==epoch}
 }
 
 /** Lives only with the existing accessibility service. Uses the already enabled notification
  * listener as Android's authorization for media session state events. Never reads metadata
- * fields, notification content, keys, or unrelated logs; each relevant event can start at most
- * one debounced bounded snapshot. No polling, long-running command, or persistent mode. */
+ * fields, notification content, keys, or unrelated logs. Only a playing video session can
+ * retain its filtered blocking event pipe; no polling, periodic refresh or persistent mode. */
 @Suppress("DEPRECATION")
 @android.annotation.TargetApi(27)
 internal class PlaybackSessionPreflight(
@@ -54,12 +52,14 @@ internal class PlaybackSessionPreflight(
     private val main:Handler,
     private val changed:()->Unit
 ) {
-    internal data class SessionRead(val stamp:Long,val packageName:String)
+    internal data class SessionRead(val stamp:Long,val packageName:String,val stream:FilteredPlaybackEvents?,val epoch:Long?)
     private data class Observed(val controller:MediaController,val callback:MediaController.Callback,var state:Int?)
     private val cache=PlaybackModeCache()
     private val observed=mutableMapOf<MediaSession.Token,Observed>()
     private var selected:MediaSession.Token?=null
     private var started=false
+    private var stream:FilteredPlaybackEvents?=null
+    private var streamFailed=false
     private var worker:ExecutorService?=null
     private var scheduled:Runnable?=null
     private val notificationComponent=ComponentName(context.packageName,"com.luncher.launcher.home.HomeNotificationListener")
@@ -139,11 +139,42 @@ internal class PlaybackSessionPreflight(
         selected=next
         if(force && !different) cache.invalidate()
         cancelWork()
-        val request=currentRead()
-        if(request==null) {changed();return}
+        if(different) {stopStream();streamFailed=false}
+        if(next!=null) {
+            // A relevant system session/display event can retry a previously unavailable
+            // stream. EOF itself never restarts it.
+            if(stream==null) {streamFailed=false;startStream()}
+            else if(stream?.isLive()==true) scheduleSnapshot()
+        }
+        changed()
+    }
+    private fun startStream() {
+        if(stream!=null || streamFailed || selected==null || !allowed()) return
+        lateinit var created:FilteredPlaybackEvents
+        created=FilteredPlaybackEvents(main,
+            ready={if(stream===created) scheduleSnapshot()},
+            changed={
+                if(stream===created) {
+                    cache.invalidate();cancelWork();scheduleSnapshot();changed()
+                }
+            },
+            ended={
+                if(stream===created) {
+                    stopStream();streamFailed=true;cache.invalidate();cancelWork();changed()
+                }
+            })
+        stream=created
+        created.start()
+    }
+    private fun stopStream() {
+        stream?.stop();stream=null
+    }
+    private fun scheduleSnapshot() {
+        cancelWork()
         val task=Runnable {
             scheduled=null
-            if(!cache.accepts(request.stamp) || !allowed()) return@Runnable
+            val request=currentRead() ?: return@Runnable
+            if(request.stream==null || !request.stream.isLive() || !allowed()) return@Runnable
             val job=Executors.newSingleThreadExecutor()
             worker=job
             job.execute {
@@ -160,30 +191,50 @@ internal class PlaybackSessionPreflight(
         }
         scheduled=task
         main.postDelayed(task,350)
-        changed()
     }
     fun cachedMode():PanelPlaybackMode? {
         if(!started || !allowed()) return null
-        return cache.cached(SystemClock.elapsedRealtime())
+        val current=stream?.takeIf {it.isLive()} ?: return null
+        return cache.cached(current.epoch())
     }
     fun currentRead():SessionRead? {
         if(!started || !allowed()) return null
         val controller=selected?.let {observed[it]?.controller} ?: return null
         val stamp=cache.stamp() ?: return null
-        return SessionRead(stamp,controller.packageName)
+        val current=stream?.takeIf {it.isLive()}
+        return SessionRead(stamp,controller.packageName,current,current?.epoch())
     }
-    /** If a user opens before preflight completed or after expiry, the opening snapshot takes
-     * over. It can renew the proof for subsequent opens only with exact video/PID correlation. */
+    /** An opening before the preflight finishes takes over its one bounded snapshot. */
     fun takeOverRead():SessionRead?=currentRead()?.also {cancelWork()}
+    fun readStillCurrent(request:SessionRead?):Boolean {
+        if(request==null) return true
+        if(!cache.accepts(request.stamp)) return false
+        // A stream event not yet delivered to the main thread must invalidate the read too.
+        return request.stream==null || (stream===request.stream && request.stream.isLive() &&
+            request.epoch==request.stream.epoch())
+    }
     fun remember(request:SessionRead?,reading:LocalPlaybackBrightness.Reading) {
-        if(request!=null && started && allowed()) cache.remember(request.stamp,reading,SystemClock.elapsedRealtime())
+        if(request==null || !started || !allowed() || !readStillCurrent(request)) return
+        if(!reading.sessionVerified) {
+            // A music-only session or an inaccessible/mismatched decoder is not enough to
+            // keep listening. The next relevant playback event can try again.
+            stopStream();cache.invalidate();return
+        }
+        val current=stream?.takeIf {it.isLive()}
+        if(current==null) {
+            // A user-opened snapshot can discover video after the initial unverified read.
+            // Seed a new proof only after its event stream is established.
+            startStream();return
+        }
+        current.ownerPid=reading.sessionPid
+        if(request.stream===current && request.epoch!=null) cache.remember(request.stamp,reading,request.epoch)
     }
     private fun cancelWork() {
         scheduled?.let(main::removeCallbacks);scheduled=null
         worker?.shutdownNow();worker=null
     }
     fun stop() {
-        cancelWork()
+        cancelWork();stopStream();streamFailed=false
         cache.select(null);cache.invalidate();selected=null
         if(started) {
             started=false

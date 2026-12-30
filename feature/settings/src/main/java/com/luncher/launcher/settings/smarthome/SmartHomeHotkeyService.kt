@@ -47,6 +47,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private val opening=PendingPanelOpen()
     private var openingWorker:ExecutorService?=null
     private var openingTimeout:Runnable?=null
+    private var openingCachedMode:PanelPlaybackMode?=null
     private var keys=HotkeySequence()
     private var ownScreenOff=false
     private var waking=false
@@ -120,21 +121,27 @@ class SmartHomeHotkeyService:AccessibilityService() {
         if(!config.appearance.needsPlaybackBrightnessDetection()) {
             cancelPendingOpen();attachPanel(PanelPlaybackMode.UNKNOWN);return
         }
+        // The event reader revokes the cache atomically even if its main-thread callback has
+        // not yet arrived. Do not attach a proof staged on DOWN after a relevant transition.
+        if(openingCachedMode!=null && playbackPreflight.cachedMode()!=openingCachedMode) cancelPendingOpen()
         if(!opening.pending) preparePanelOpen()
-        opening.release()?.let { attachPanel(it) }
+        opening.release()?.let { openingCachedMode=null;attachPanel(it) }
     }
     private fun onPlaybackChanged() {
         // A prepared mode can become obsolete between DOWN and UP, including an in-flight read.
         if(!opening.pending) return
         val released=opening.released
         cancelPendingOpen()
-        if(released && panel==null && config.enabled) openPanel()
+        // A transition during an already released opening is ambiguous. Never repeatedly
+        // reset the opening deadline or repaint a brighter/dimmer panel after attachment.
+        if(released && panel==null && config.enabled) attachPanel(PanelPlaybackMode.UNKNOWN)
     }
     /** Begin the same on-demand snapshot on the accepted first key-down; never show before key-up. */
     private fun preparePanelOpen() {
         if(panel!=null || !config.enabled) return
         val request=opening.begin() ?: return
         playbackPreflight.cachedMode()?.let {
+            openingCachedMode=it
             finishOpeningRead(request,it)
             return
         }
@@ -152,8 +159,14 @@ class SmartHomeHotkeyService:AccessibilityService() {
             val reading=runCatching {LocalPlaybackBrightness.read(this,session?.packageName)}
                 .getOrDefault(LocalPlaybackBrightness.Reading(PanelPlaybackMode.UNKNOWN))
             main.post {
-                if(opening.acceptsResult(request)) playbackPreflight.remember(session,reading)
-                finishOpeningRead(request,reading.mode)
+                if(opening.acceptsResult(request)) {
+                    val stillCurrent=playbackPreflight.readStillCurrent(session)
+                    if(stillCurrent) {
+                        playbackPreflight.remember(session,reading)
+                        openingCachedMode=reading.mode.takeIf {playbackPreflight.cachedMode()==it}
+                    }
+                    finishOpeningRead(request,if(stillCurrent) reading.mode else PanelPlaybackMode.UNKNOWN)
+                }
             }
             worker.shutdown()
         }
@@ -161,10 +174,10 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private fun finishOpeningRead(request:Long,mode:PanelPlaybackMode) {
         if(!opening.acceptsResult(request)) return
         openingTimeout?.let(main::removeCallbacks);openingTimeout=null;openingWorker=null
-        opening.offer(request,mode)?.let { if(config.enabled) attachPanel(it) }
+        opening.offer(request,mode)?.let { openingCachedMode=null;if(config.enabled) attachPanel(it) }
     }
     private fun cancelPendingOpen() {
-        opening.cancel()
+        opening.cancel();openingCachedMode=null
         openingTimeout?.let(main::removeCallbacks);openingTimeout=null
         openingWorker?.shutdownNow()
         openingWorker=null
