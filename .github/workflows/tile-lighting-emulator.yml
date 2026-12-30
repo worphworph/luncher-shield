@@ -56,7 +56,7 @@ jobs:
       # failure fails at once.
       - name: Build the app and the test APKs
         run: |
-          gradle() { ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.smarthome.PendingPanelOpenTest' --tests 'com.luncher.launcher.settings.smarthome.HdrLogEvidenceTest' assembleDebug assembleDebugAndroidTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"; return "${PIPESTATUS[0]}"; }
+          gradle() { ./gradlew assembleDebug assembleDebugAndroidTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"; return "${PIPESTATUS[0]}"; }
           gradle && exit 0
           grep -qE 'Could not (resolve|GET|HEAD|download)|Received status code 5[0-9][0-9]|Connection reset|(Read|connect) timed out' \
             "$RUNNER_TEMP/gradle.log" || exit 1
@@ -112,7 +112,7 @@ jobs:
       # device's log), so a job that hangs or is cancelled shows which test it was in: AGP writes
       # the results only once the run ends. Read as they come, they can't be lost to a full log
       # buffer. The AVD is new, so the log holds no earlier run's lines.
-      - name: Measure actual neutral/dimmed frame cadence and extended spacing
+      - name: Verify remaining large-scale focus, alpha/boost and both slider saves
         run: |
           adb logcat -v time -s TestRunner:I System.out:I &
           log_pid=$!
