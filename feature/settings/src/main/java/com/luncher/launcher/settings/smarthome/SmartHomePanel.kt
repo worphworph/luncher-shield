@@ -218,7 +218,27 @@ internal class SmartHomePanel(
         addView(scroll,LayoutParams(-1,0,1f))
         scroll.addOnLayoutChangeListener { _,_,_,_,_,_,_,_,_-> resizeRootRows() }
         shortcuts()
+        refreshPlaybackBrightnessOnOpen()
         refreshCycleModeOnOpen()
+    }
+    private fun refreshPlaybackBrightnessOnOpen() {
+        if(appearance.sdrBrightness==100 && appearance.hdr10Brightness==100 && appearance.dolbyBrightness==100) return
+        worker.execute {
+            val mode=runCatching {LocalPlaybackBrightness.detect(context)}.getOrDefault(PanelPlaybackMode.UNKNOWN)
+            main.post { if(!disposed) applyPlaybackBrightness(mode) }
+        }
+    }
+    private fun applyPlaybackBrightness(mode:PanelPlaybackMode) {
+        val percent=appearance.brightnessFor(mode)
+        if(percent==100) {
+            if(layerType!=View.LAYER_TYPE_NONE) setLayerType(View.LAYER_TYPE_NONE,null)
+            return
+        }
+        val paint=android.graphics.Paint().apply {
+            colorFilter=android.graphics.ColorMatrixColorFilter(brightnessMatrix(percent))
+        }
+        setLayerType(View.LAYER_TYPE_HARDWARE,paint)
+        invalidate()
     }
     private fun px(n:Float)=(n*visualScale+.5f).toInt().coerceAtLeast(1)
     private fun dp(n:Int)=if(n==0) 0 else px(n.toFloat())

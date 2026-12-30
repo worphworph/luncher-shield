@@ -2,6 +2,9 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- Optional Control Center playback brightness detection. Granted separately by ADB; no polling. -->
+    <uses-permission android:name="android.permission.READ_LOGS" />
+
     <!-- Shizuku itself is only loaded on API 26+, provider disabled on older releases.
          Keep the existing Luncher minSdk for devices that never use this optional integration. -->
     <uses-sdk tools:overrideLibrary="rikka.shizuku.api,rikka.shizuku.provider,rikka.shizuku.aidl,rikka.shizuku.shared" />

@@ -121,10 +121,11 @@ internal data class ControlCenterAppearance(
     val panel:Int=0xff18212b.toInt(),val surface:Int=0xff242b36.toInt(),
     val accent:Int=0xffb1e6e4.toInt(),
     val widthPercent:Int=22,val shortcutTextPercent:Int=100,val shortcutIconPercent:Int=100,val listTextPercent:Int=100,
-    val surfaceOpacity:Int=100,val focusOpacity:Int=100,val textColor:Int?=null
+    val surfaceOpacity:Int=100,val focusOpacity:Int=100,val textColor:Int?=null,
+    val sdrBrightness:Int=100,val hdr10Brightness:Int=100,val dolbyBrightness:Int=100
 ) {
     fun encode()=obj("radius" to radius,"opacity" to opacity,"panel" to panel,"surface" to surface,"accent" to accent,
-        "widthPercent" to widthPercent,"shortcutTextPercent" to shortcutTextPercent,"shortcutIconPercent" to shortcutIconPercent,"listTextPercent" to listTextPercent,"surfaceOpacity" to surfaceOpacity,"focusOpacity" to focusOpacity,"textColor" to (textColor ?: JSONObject.NULL))
+        "widthPercent" to widthPercent,"shortcutTextPercent" to shortcutTextPercent,"shortcutIconPercent" to shortcutIconPercent,"listTextPercent" to listTextPercent,"surfaceOpacity" to surfaceOpacity,"focusOpacity" to focusOpacity,"textColor" to (textColor ?: JSONObject.NULL),"sdrBrightness" to sdrBrightness,"hdr10Brightness" to hdr10Brightness,"dolbyBrightness" to dolbyBrightness)
     companion object {
         fun decode(j:JSONObject?)=ControlCenterAppearance(
             j?.optInt("radius",6)?.coerceIn(0,24) ?: 6,j?.optInt("opacity",87)?.coerceIn(0,100) ?: 87,
@@ -137,7 +138,10 @@ internal data class ControlCenterAppearance(
             j?.optInt("listTextPercent",100)?.coerceIn(85,125) ?: 100,
             j?.optInt("surfaceOpacity",100)?.coerceIn(0,100) ?: 100,
             j?.optInt("focusOpacity",100)?.coerceIn(0,100) ?: 100,
-            j?.takeIf { it.has("textColor") && !it.isNull("textColor") }?.optInt("textColor")?.or(0xff000000.toInt())
+            j?.takeIf { it.has("textColor") && !it.isNull("textColor") }?.optInt("textColor")?.or(0xff000000.toInt()),
+            j?.optInt("sdrBrightness",100)?.coerceIn(40,100) ?: 100,
+            j?.optInt("hdr10Brightness",100)?.coerceIn(40,100) ?: 100,
+            j?.optInt("dolbyBrightness",100)?.coerceIn(40,100) ?: 100
         )
     }
 }

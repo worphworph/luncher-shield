@@ -708,6 +708,87 @@ class SmartHomeOverlayTest {
         }
     }
 
+    @Test fun controlCenterBrightnessSlidersAndLocalFilter() {
+        val configurator=Configurator.getInstance()
+        val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)
+        val fixtureFile=java.io.File(context.noBackupFilesDir,"smart-home.json")
+        val store=android.util.AtomicFile(fixtureFile)
+        val priorServices=command("settings get secure enabled_accessibility_services")
+        val priorEnabled=command("settings get secure accessibility_enabled")
+        val component=context.packageName+"/"+SmartHomeHotkeyService::class.java.name
+        fun read()=org.json.JSONObject(store.readFully().toString(Charsets.UTF_8))
+        try {
+            val fixture=org.json.JSONObject().put("enabled",true).put("key",KeyEvent.KEYCODE_F9)
+                .put("profiles",org.json.JSONArray().put(org.json.JSONObject().put("name","Preview tile").put("icon","star")
+                    .put("actions",org.json.JSONArray().put(org.json.JSONObject().put("kind","TV_SCREEN_OFF")))))
+            val f=store.startWrite();f.write(fixture.toString().toByteArray(Charsets.UTF_8));store.finishWrite(f)
+            device.pressHome();waitForHomeScreen()
+            ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use {
+                waitForFocus(SmartHomeSettingsActivity::class.java);click("Control Center appearance")
+                for((i,field) in listOf("SDR brightness" to "sdrBrightness","HDR10 brightness" to "hdr10Brightness","Dolby Vision brightness" to "dolbyBrightness").withIndex()) {
+                    click(field.first+" · 100%")
+                    fun focusedClass()=device.findObject(By.focused(true))?.className
+                    device.pressDPadDown()
+                    for(step in 0..4) {if(focusedClass()=="android.widget.SeekBar") break;device.pressDPadUp();SystemClock.sleep(80)}
+                    for(step in 0..5) {if(focusedClass()=="android.widget.SeekBar") break;device.pressDPadDown();SystemClock.sleep(80)}
+                    assertEquals("android.widget.SeekBar",focusedClass())
+                    repeat(i+1){assertTrue(device.pressDPadLeft())}
+                    val expected=100-(i+1)*5
+                    assertTrue(device.wait(Until.hasObject(By.text(expected.toString())),5000));positive()
+                    val deadline=SystemClock.uptimeMillis()+5000
+                    while(SystemClock.uptimeMillis()<deadline && runCatching {read().getJSONObject("appearance").optInt(field.second)!=expected}.getOrDefault(true)) SystemClock.sleep(80)
+                    assertEquals(expected,read().getJSONObject("appearance").optInt(field.second))
+                }
+                val a=read().getJSONObject("appearance")
+                assertEquals(95,a.optInt("sdrBrightness"));assertEquals(90,a.optInt("hdr10Brightness"));assertEquals(85,a.optInt("dolbyBrightness"))
+                assertEquals(87,a.optInt("opacity"))
+                click("Back")
+            }
+            assertEquals("No elevated log grant in this test",android.content.pm.PackageManager.PERMISSION_DENIED,
+                androidx.core.content.ContextCompat.checkSelfPermission(context,"android.permission.READ_LOGS"))
+            val existing=priorServices.takeUnless {it=="null" || it.isBlank()}
+            command("settings put secure enabled_accessibility_services "+listOfNotNull(existing,component).joinToString(":"))
+            command("settings put secure accessibility_enabled 1")
+            val deadline=SystemClock.uptimeMillis()+10000
+            while(boundService()==null && SystemClock.uptimeMillis()<deadline) SystemClock.sleep(100)
+            val service=boundService() ?: error("Service not bound")
+            instrumentation.runOnMainSync {
+                SmartHomeHotkeyService::class.java.declaredMethods.single {it.name.startsWith("reload") && it.parameterCount==0}.apply {isAccessible=true}.invoke(service)
+                val cb=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply {isAccessible=true}
+                val now=SystemClock.uptimeMillis()
+                assertEquals(true,cb.invoke(service,KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_F9,0)))
+                assertEquals(true,cb.invoke(service,KeyEvent(now,now+100,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_F9,0)))
+            }
+            assertTrue(waitPanel(service,"Preview tile",5000));SystemClock.sleep(1100)
+            instrumentation.runOnMainSync {
+                val panel=checkNotNull(panelView(service))
+                assertEquals("Without grant, leave unchanged",View.LAYER_TYPE_NONE,panel.layerType)
+                val apply=panel.javaClass.declaredMethods.single {it.name=="applyPlaybackBrightness"}.apply {isAccessible=true}
+                val modes=apply.parameterTypes[0].enumConstants
+                fun selected(name:String)=modes.first {(it as Enum<*>).name==name}
+                for(mode in listOf("SDR","HDR10","DOLBY_VISION")) {
+                    apply.invoke(panel,selected(mode));assertEquals(View.LAYER_TYPE_HARDWARE,panel.layerType)
+                    assertTrue(panel.isAttachedToWindow)
+                }
+                apply.invoke(panel,selected("UNKNOWN"));assertEquals(View.LAYER_TYPE_NONE,panel.layerType)
+                val function=Class.forName("com.luncher.launcher.settings.smarthome.LocalPlaybackBrightnessKt").declaredMethods.single {it.name.startsWith("brightnessMatrix")}
+                val filter=android.graphics.ColorMatrixColorFilter(function.invoke(null,50) as FloatArray)
+                val src=android.graphics.Bitmap.createBitmap(2,1,android.graphics.Bitmap.Config.ARGB_8888)
+                val dest=android.graphics.Bitmap.createBitmap(2,1,android.graphics.Bitmap.Config.ARGB_8888)
+                src.setPixel(0,0,android.graphics.Color.argb(128,200,100,60));src.setPixel(1,0,android.graphics.Color.TRANSPARENT)
+                android.graphics.Canvas(dest).drawBitmap(src,0f,0f,android.graphics.Paint().apply {colorFilter=filter})
+                val rgb=dest.getPixel(0,0)
+                assertEquals(128,android.graphics.Color.alpha(rgb));assertTrue(kotlin.math.abs(android.graphics.Color.red(rgb)-100)<=2)
+                assertTrue(kotlin.math.abs(android.graphics.Color.green(rgb)-50)<=2);assertEquals(0,android.graphics.Color.alpha(dest.getPixel(1,0)))
+                src.recycle();dest.recycle()
+            }
+        } finally {
+            command("settings put secure enabled_accessibility_services "+priorServices)
+            command("settings put secure accessibility_enabled "+priorEnabled)
+            fixtureFile.delete();configurator.setUiAutomationFlags(previousFlags)
+        }
+    }
+
     @Test fun controlCenterMaterialSearchColorPersist() {
         val configurator=Configurator.getInstance()
         val previousFlags=configurator.uiAutomationFlags;configurator.setUiAutomationFlags(flags)

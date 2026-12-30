@@ -17,6 +17,30 @@ class SmartHomeTest {
         override fun request(endpoint:LocalEndpoint,method:String,path:String,json:JSONObject?):String =
             handler(Call(endpoint,method,path,json?.toString()).also { calls.add(it) })
     }
+    @Test fun controlCenterBrightnessProfilesAreIndependentAndFallbackNeutral() {
+        val old=ControlCenterAppearance.decode(JSONObject())
+        assertEquals(100,old.sdrBrightness);assertEquals(100,old.hdr10Brightness);assertEquals(100,old.dolbyBrightness)
+        val a=old.copy(sdrBrightness=60,hdr10Brightness=75,dolbyBrightness=90)
+        assertEquals(a,ControlCenterAppearance.decode(a.encode()))
+        assertEquals(60,a.brightnessFor(PanelPlaybackMode.SDR))
+        assertEquals(75,a.brightnessFor(PanelPlaybackMode.HDR10))
+        assertEquals(90,a.brightnessFor(PanelPlaybackMode.DOLBY_VISION))
+        assertEquals(100,a.brightnessFor(PanelPlaybackMode.UNKNOWN))
+        val clamped=ControlCenterAppearance.decode(JSONObject().put("sdrBrightness",-1).put("hdr10Brightness",150).put("dolbyBrightness",50))
+        assertEquals(40,clamped.sdrBrightness);assertEquals(100,clamped.hdr10Brightness);assertEquals(50,clamped.dolbyBrightness)
+        assertEquals(PanelPlaybackMode.HDR10,trustedPlaybackMode(HdrEvidence.HDR10_METADATA_RECENT,true))
+        assertEquals(PanelPlaybackMode.UNKNOWN,trustedPlaybackMode(HdrEvidence.HDR10_METADATA_RECENT,null))
+        assertEquals(PanelPlaybackMode.UNKNOWN,trustedPlaybackMode(HdrEvidence.HDR10_METADATA_RECENT,false))
+        assertEquals(PanelPlaybackMode.UNKNOWN,trustedPlaybackMode(HdrEvidence.DOLBY_DECODER_RECENT,true))
+        assertEquals(PanelPlaybackMode.UNKNOWN,trustedPlaybackMode(HdrEvidence.HDR10_METADATA_CLEARED,true))
+        assertEquals(PanelPlaybackMode.SDR,trustedPlaybackMode(HdrEvidence.HDR10_METADATA_CLEARED,false))
+        assertEquals(PanelPlaybackMode.UNKNOWN,trustedPlaybackMode(HdrEvidence.UNKNOWN,true))
+        val neutral=brightnessMatrix(100);val dim=brightnessMatrix(50)
+        assertArrayEquals(floatArrayOf(1f,0f,0f,0f,0f, 0f,1f,0f,0f,0f, 0f,0f,1f,0f,0f, 0f,0f,0f,1f,0f),neutral,.001f)
+        assertEquals(.5f,dim[0],.001f);assertEquals(.5f,dim[6],.001f);assertEquals(.5f,dim[12],.001f)
+        assertArrayEquals(neutral.copyOfRange(15,20),dim.copyOfRange(15,20),.001f)
+    }
+
     @Test fun controlCenterIndependentOpacityAndTextMigration() {
         val old=ControlCenterAppearance.decode(JSONObject().put("opacity",62))
         assertEquals(62,old.opacity);assertEquals(100,old.surfaceOpacity);assertEquals(100,old.focusOpacity);assertNull(old.textColor)
