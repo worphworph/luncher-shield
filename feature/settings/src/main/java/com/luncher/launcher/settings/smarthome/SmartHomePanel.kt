@@ -820,12 +820,43 @@ internal class SmartHomePanel(
             }
         }
     }
+    internal var launcherToggle:(()->Unit)?=null
+    private var launcherMenuHeld=false
+    private var slideClosing=false
+    private val blockedSlideKeys=mutableSetOf<Int>()
+
+    internal fun setSlideClosing(closing:Boolean) {
+        slideClosing=closing
+        if(closing) {
+            cancelHold();centerHeld=false;moveStartedByHold=false
+            cancelPendingInputEvents()
+        }
+    }
+
+    override fun dispatchTouchEvent(event:android.view.MotionEvent):Boolean {
+        if(slideClosing) return true
+        return super.dispatchTouchEvent(event)
+    }
+
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {
+        if(event.keyCode==KeyEvent.KEYCODE_MENU && launcherToggle!=null) {
+            if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) launcherMenuHeld=true
+            if(event.action==KeyEvent.ACTION_UP) {
+                val held=launcherMenuHeld;launcherMenuHeld=false
+                if(held && !event.isCanceled) launcherToggle?.invoke()
+            }
+            return true
+        }
+        if(slideClosing || event.keyCode in blockedSlideKeys) {
+            if(event.action==KeyEvent.ACTION_DOWN) blockedSlideKeys.add(event.keyCode)
+            else if(event.action==KeyEvent.ACTION_UP) blockedSlideKeys.remove(event.keyCode)
+            return true
+        }
         if(event.keyCode==KeyEvent.KEYCODE_BACK) {
             if(event.action==KeyEvent.ACTION_UP) { if(moveDraft!=null) cancelMove() else if(busy) close() else backPage?.invoke() ?: close() }
             return true
         }
         return super.dispatchKeyEvent(event)
     }
-    fun dispose() { disposed=true;cancelHold();clearMove();request++;worker.shutdown() }
+    fun dispose() { disposed=true;launcherToggle=null;blockedSlideKeys.clear();cancelHold();clearMove();request++;worker.shutdown() }
 }

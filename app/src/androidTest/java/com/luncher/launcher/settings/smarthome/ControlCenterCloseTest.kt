@@ -1,0 +1,177 @@
+package com.luncher.launcher.settings.smarthome
+
+import android.app.Activity
+import android.app.UiAutomation
+import android.content.Context
+import android.os.SystemClock
+import android.util.AtomicFile
+import android.view.KeyEvent
+import android.view.View
+import androidx.lifecycle.Lifecycle
+import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.UiDevice
+import com.luncher.launcher.settings.SettingsActivity
+import com.luncher.launcher.testing.waitForFocus
+import com.luncher.launcher.testing.waitForHomeScreen
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+
+/** Real emulator views, bound accessibility service, and local SettingsActivity.
+ * Synthetic remote key sequences do not configure or command any LAN device. */
+@RunWith(AndroidJUnit4::class)
+class ControlCenterCloseTest {
+    private val instrumentation=InstrumentationRegistry.getInstrumentation()
+    private val context=ApplicationProvider.getApplicationContext<Context>()
+    private val device=UiDevice.getInstance(instrumentation)
+    private val flags=UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
+
+    private fun command(cmd:String)=instrumentation.getUiAutomation(flags).executeShellCommand(cmd).use { fd ->
+        android.os.ParcelFileDescriptor.AutoCloseInputStream(fd).bufferedReader().use { it.readText().trim() }
+    }
+    private fun until(timeout:Long=5000,condition:()->Boolean):Boolean {
+        val deadline=SystemClock.uptimeMillis()+timeout
+        while(SystemClock.uptimeMillis()<deadline) {
+            if(condition())return true
+            SystemClock.sleep(20)
+        }
+        return condition()
+    }
+    private fun <T> main(block:()->T):T {
+        var result:Result<T>?=null
+        instrumentation.runOnMainSync { result=runCatching(block) }
+        return checkNotNull(result).getOrThrow()
+    }
+    private fun service():SmartHomeHotkeyService? {
+        val field=SmartHomeHotkeyService::class.java.getDeclaredField("active").apply { isAccessible=true }
+        return (field.get(null) as? java.lang.ref.WeakReference<*>)?.get() as? SmartHomeHotkeyService
+    }
+    private fun servicePanel(service:SmartHomeHotkeyService):View? =
+        SmartHomeHotkeyService::class.java.getDeclaredField("panel").apply { isAccessible=true }.get(service) as? View
+    private fun activityPanel(activity:Activity):View =
+        SettingsActivity::class.java.getDeclaredField("panel").apply { isAccessible=true }.get(activity) as View
+
+    private fun fixture(enabled:Boolean,block:()->Unit) {
+        val configurator=Configurator.getInstance()
+        val oldFlags=configurator.uiAutomationFlags
+        configurator.setUiAutomationFlags(flags)
+        device.pressHome();waitForHomeScreen()
+        val oldServices=command("settings get secure enabled_accessibility_services")
+        val oldEnabled=command("settings get secure accessibility_enabled")
+        val component=context.packageName+"/"+SmartHomeHotkeyService::class.java.name
+        val file=AtomicFile(File(context.noBackupFilesDir,"smart-home.json"))
+        val old=runCatching { file.readFully() }.getOrNull()
+        fun write(bytes:ByteArray) {
+            val stream=file.startWrite()
+            try {stream.write(bytes);file.finishWrite(stream)}
+            catch(error:Exception) {file.failWrite(stream);throw error}
+        }
+        try {
+            val config=JSONObject().put("enabled",enabled).put("key",KeyEvent.KEYCODE_F9)
+                .put("quickActions",JSONArray().put("APPEARANCE"))
+            write(config.toString().toByteArray(Charsets.UTF_8))
+            val other=oldServices.split(':').filter { it.isNotBlank() && it!="null" && it!=component }
+            val services=(other+if(enabled) listOf(component) else emptyList()).joinToString(":")
+            if(services.isBlank()) command("settings delete secure enabled_accessibility_services")
+            else command("settings put secure enabled_accessibility_services "+services)
+            if(enabled) command("settings put secure accessibility_enabled 1")
+            assertTrue("Expected service binding state",until { main { (service()!=null)==enabled } })
+            if(enabled) main {
+                val bound=checkNotNull(service())
+                SmartHomeHotkeyService::class.java.declaredMethods.single {it.name.startsWith("reload") && it.parameterCount==0}.apply {isAccessible=true}.invoke(bound)
+            }
+            block()
+        } finally {
+            main { service()?.let { SmartHomeHotkeyService::class.java.getDeclaredMethod("closePanel").apply {isAccessible=true}.invoke(it) } }
+            if(old!=null) write(old) else file.delete()
+            if(oldServices=="null" || oldServices.isBlank()) command("settings delete secure enabled_accessibility_services")
+            else command("settings put secure enabled_accessibility_services "+oldServices)
+            if(oldEnabled=="null" || oldEnabled.isBlank()) command("settings delete secure accessibility_enabled")
+            else command("settings put secure accessibility_enabled "+oldEnabled)
+            configurator.setUiAutomationFlags(oldFlags)
+        }
+    }
+
+    @Test fun assignedHotkeyReversesSlideAndReusesFocusedWindow() = fixture(true) {
+        val service=checkNotNull(main { service() })
+        val method=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply {isAccessible=true}
+        fun toggle() {
+            val now=SystemClock.uptimeMillis()
+            assertEquals(true,method.invoke(service,KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_F9,0)))
+            assertEquals(true,method.invoke(service,KeyEvent(now,now+1,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_F9,0)))
+        }
+        // A second press before first layout cancels the pending view; its pre-draw
+        // must never reopen it. A third press attaches exactly one fresh panel.
+        main {
+            toggle();val abandoned=checkNotNull(servicePanel(service));toggle()
+            assertNull(servicePanel(service));assertFalse(abandoned.isAttachedToWindow)
+            toggle();assertNotSame(abandoned,servicePanel(service))
+        }
+        assertTrue(until { main { servicePanel(service)?.let { it.isAttachedToWindow && it.translationX<=0.5f && it.findFocus()!=null }==true } })
+        val panel=checkNotNull(main { servicePanel(service) })
+        val focused=main { checkNotNull(panel.findFocus()) }
+        // Reverse before another frame is allowed to detach the panel. Sampling an
+        // exact frame count on the CI emulator would depend on host frame jitter.
+        main {
+            toggle()
+            assertSame("Close retains view during exit travel",panel,servicePanel(service))
+            val x=panel.translationX
+            toggle()
+            assertSame(panel,servicePanel(service))
+            assertEquals("No position jump on reversal",x,panel.translationX,0.5f)
+        }
+        assertTrue(until { main { servicePanel(service)===panel && panel.translationX<=0.5f } })
+        assertSame(focused,main { panel.findFocus() })
+        main { toggle() }
+        val samples=mutableListOf<Float>()
+        assertTrue("Same button ultimately detaches view",until {
+            main {
+                if(servicePanel(service)===panel) samples.add(panel.translationX)
+                servicePanel(service)==null && !panel.isAttachedToWindow
+            }
+        })
+        assertTrue("Visible close samples never jump inward",samples.zipWithNext().all { (a,b) -> b>=a-0.5f })
+        // Gear-owned overlay also honours the launcher's existing MENU entry, even
+        // though F9 is the globally assigned accessibility hotkey.
+        main { assertTrue(SettingsActivity.openControlCenter(context)) }
+        assertTrue(until { main { servicePanel(service)?.let { it.translationX<=0.5f && it.findFocus()!=null }==true } })
+        val gearPanel=checkNotNull(main { servicePanel(service) })
+        main {
+            val now=SystemClock.uptimeMillis()
+            assertTrue(gearPanel.dispatchKeyEvent(KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_MENU,0)))
+            assertTrue(gearPanel.dispatchKeyEvent(KeyEvent(now,now+1,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_MENU,0)))
+        }
+        assertTrue(until { main { servicePanel(service)==null && !gearPanel.isAttachedToWindow } })
+    }
+
+    @Test fun smartHomeOffLocalGearAndMenuToggleWithoutLosingFocus() = fixture(false) {
+        ActivityScenario.launch(SettingsActivity::class.java).use { scenario ->
+            waitForFocus(SettingsActivity::class.java)
+            lateinit var activity:SettingsActivity
+            lateinit var panel:View
+            scenario.onActivity {
+                activity=it;panel=activityPanel(it)
+            }
+            assertTrue(until {main { panel.translationX<=0.5f && panel.findFocus()!=null }})
+            val focused=main {checkNotNull(panel.findFocus())}
+            fun menu() {
+                val now=SystemClock.uptimeMillis()
+                assertTrue(activity.dispatchKeyEvent(KeyEvent(now,now,KeyEvent.ACTION_DOWN,KeyEvent.KEYCODE_MENU,0)))
+                assertTrue(activity.dispatchKeyEvent(KeyEvent(now,now+1,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_MENU,0)))
+            }
+            main {menu();menu()}
+            assertTrue(until {main {!activity.isFinishing && panel.translationX<=0.5f}})
+            assertSame(focused,main {panel.findFocus()})
+            scenario.onActivity { assertTrue(SettingsActivity.openControlCenter(it)) }
+            assertTrue("Second gear invocation closes local fallback",until {scenario.state==Lifecycle.State.DESTROYED})
+            assertFalse(main { panel.isAttachedToWindow })
+        }
+    }
+}

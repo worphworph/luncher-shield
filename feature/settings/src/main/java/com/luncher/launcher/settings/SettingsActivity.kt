@@ -31,7 +31,7 @@ import android.widget.FrameLayout
 import android.view.ViewGroup
 import android.hardware.display.DisplayManager
 import android.view.Display
-import com.luncher.launcher.settings.smarthome.panelSlideDuration
+import com.luncher.launcher.settings.smarthome.ControlCenterSlide
 import com.luncher.domain.apps.LayoutProfile
 import com.luncher.domain.apps.LayoutTile
 import java.io.ByteArrayOutputStream
@@ -49,6 +49,7 @@ class SettingsActivity : Activity() {
     private val layoutFolder by lazy { LayoutFolder(this) }
     private var bannerListener: (() -> Unit)? = null
     private lateinit var panel: SmartHomePanel
+    private lateinit var panelSlide:ControlCenterSlide
     private var rebootClient:DeviceShizukuClient?=null
     private var rebootWorker:Thread?=null
 
@@ -66,7 +67,12 @@ class SettingsActivity : Activity() {
         panel=SmartHomePanel(this,store,::finish,
             initialPlaybackMode=if(intent.hasExtra(CONTROL_CENTER_ENTRY)) PanelPlaybackMode.UNKNOWN else PanelPlaybackMode.SDR,
             launcherEntry=true,screenOffAvailable={false},localRoute=::openLocalRoute) {}
-        panel.translationX=width.toFloat()
+        panelSlide=ControlCenterSlide(panel,width.toFloat(),{
+            runCatching {
+                (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
+            }.getOrDefault(60f)
+        }) { if(!isFinishing && !isDestroyed) finish() }
+        panel.launcherToggle={ if(!isFinishing && !isDestroyed) panelSlide.toggle() }
         // The original translucent host spans the display. Place the identical panel on
         // the right rather than relying on a device-specific floating Activity window size.
         val surface=FrameLayout(this).apply {
@@ -79,12 +85,7 @@ class SettingsActivity : Activity() {
         panel.viewTreeObserver.addOnPreDrawListener(object:android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw():Boolean {
                 if(panel.viewTreeObserver.isAlive) panel.viewTreeObserver.removeOnPreDrawListener(this)
-                if(!isFinishing) {
-                    val refresh=runCatching {
-                        (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
-                    }.getOrDefault(60f)
-                    panel.animate().translationX(0f).setDuration(panelSlideDuration(refresh)).start()
-                }
+                if(!isFinishing) panelSlide.start()
                 return true
             }
         })
@@ -106,7 +107,11 @@ class SettingsActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        consumeControlCenterRoute(intent)
+        if(intent.hasExtra(CONTROL_CENTER_ENTRY)) {
+            // An explicit settings route is not another gear toggle.
+            panelSlide.open()
+            consumeControlCenterRoute(intent)
+        } else if(!isFinishing && !isDestroyed) panelSlide.toggle()
     }
 
     private fun consumeControlCenterRoute(intent:Intent) {
@@ -137,6 +142,7 @@ class SettingsActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if(::panelSlide.isInitialized) panelSlide.cancel()
         if(::panel.isInitialized) {
             panel.animate().cancel()
             panel.dispose()

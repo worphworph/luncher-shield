@@ -44,6 +44,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
     private lateinit var store:SmartHomeStore
     private var config=SmartHomeConfig()
     private var panel:SmartHomePanel?=null
+    private var panelSlide:ControlCenterSlide?=null
     private var launcherEntry=false
     private val opening=PendingPanelOpen()
     private var openingWorker:ExecutorService?=null
@@ -69,6 +70,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
         val previous=config
         config=store.read()
         if(opening.pending && previous!=config) cancelPendingOpen()
+        if(previous!=config && panelSlide?.isClosing==true) closePanel()
         val info=serviceInfo ?: return
         info.eventTypes=0
         val enabled=config.enabled && SafeRemoteKeys.allowed(config.key)
@@ -97,7 +99,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
             HotkeySequence.Result.TOGGLE -> {
                 if(event.isCanceled) {cancelPendingOpen();return true}
                 matchedToggles++
-                if(panel!=null || opening.released) closePanel() else openPanel()
+                if(panel!=null) toggleVisiblePanel() else if(opening.released) closePanel() else openPanel()
                 return true
             }
             HotkeySequence.Result.WAKE -> { wakeScreen(); return true }
@@ -119,7 +121,8 @@ class SmartHomeHotkeyService:AccessibilityService() {
     }
     private fun openLauncherPanel():Boolean {
         if(configuring || !config.enabled || !SafeRemoteKeys.allowed(config.key) || ownScreenOff) return false
-        if(panel!=null) return true
+        if(panel!=null) { toggleVisiblePanel();return true }
+        if(launcherEntry && opening.released) {closePanel();return true}
         cancelPendingOpen()
         launcherEntry=true
         openPanel()
@@ -211,19 +214,20 @@ class SmartHomeHotkeyService:AccessibilityService() {
                 PixelFormat.TRANSLUCENT).apply { gravity=Gravity.END or Gravity.TOP; x=margin; y=margin; title="Luncher Control Center" }
             // The first layout is offscreen, at its final brightness. Start the unchanged
             // slide only after the layout (including icon/text measurements) is ready.
-            created.translationX=width.toFloat()
+            val slide=ControlCenterSlide(created,width.toFloat(),{
+                runCatching {
+                    (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
+                }.getOrDefault(60f)
+            }) { if(panel===created) closePanel() }
+            if(launcherEntry) created.launcherToggle=::toggleVisiblePanel
             windowManager.addView(created,lp)
             panel=created
+            panelSlide=slide
             lastOverlayFailure=null
             created.viewTreeObserver.addOnPreDrawListener(object:android.view.ViewTreeObserver.OnPreDrawListener {
                 override fun onPreDraw():Boolean {
                     if(created.viewTreeObserver.isAlive) created.viewTreeObserver.removeOnPreDrawListener(this)
-                    if(panel===created) {
-                        val refresh=runCatching {
-                            (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
-                        }.getOrDefault(60f)
-                        created.animate().translationX(0f).setDuration(panelSlideDuration(refresh)).start()
-                    }
+                    if(panel===created) slide.start()
                     return true
                 }
             })
@@ -242,11 +246,16 @@ class SmartHomeHotkeyService:AccessibilityService() {
             } else android.widget.Toast.makeText(this,"Smart Home overlay unavailable.",android.widget.Toast.LENGTH_SHORT).show()
         }
     }
+    private fun toggleVisiblePanel() {
+        panelSlide?.toggle()
+    }
     private fun closePanel() {
         launcherEntry=false
         cancelPendingOpen()
         val current=panel ?: return
         panel=null
+        panelSlide?.cancel()
+        panelSlide=null
         current.animate().cancel()
         current.dispose()
         runCatching { windowManager.removeViewImmediate(current) }
