@@ -1,0 +1,234 @@
+# Isolated Android TV validation of the tile-lighting candidate only. No release, signing, or APK upload.
+name: Focused 1.0.39 Control Center and tile preview Android TV validation
+on:
+  push:
+    branches: [shield-1.0.39-control-center-emulator3]
+    paths:
+      - '.github/workflows/tile-lighting-emulator.yml'
+      - 'app/src/androidTest/**'
+      - 'feature/**'
+      - 'ui/**'
+      - 'domain/**'
+      - 'platform/**'
+permissions:
+  contents: read
+jobs:
+  connected-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      AVD: android_tv_api30
+    steps:
+      - uses: actions/checkout@v7                  # Luncher first: it empties the workspace
+      - uses: actions/checkout@v7
+        with:
+          repository: CVasilakis/android-tv-wsl-dev-tools
+          ref: v2.0.0
+          path: .android-tv-wsl-dev-tools
+      # adb too: the tools find it in the SDK by themselves, but the failure steps call it by name.
+      - name: Put the tools and adb on PATH
+        run: |
+          echo "$GITHUB_WORKSPACE/.android-tv-wsl-dev-tools/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+      - name: Tell the system image from the AVD name
+        run: |
+          echo "API=${AVD##*_api}" >> "$GITHUB_ENV"
+          case "$AVD" in
+            google_tv_*) echo "TAG=google-tv" >> "$GITHUB_ENV" ;;
+            *)           echo "TAG=android-tv" >> "$GITHUB_ENV" ;;
+          esac
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic                    # see jvm-tests.yml
+          cache-read-only: true                    # the JVM tests workflow keeps the cache
+
+      # Built before the emulator boots, so compiling doesn't compete with the emulator's own
+      # post-boot work for the runner's 2 cores; connectedDebugAndroidTest then only installs
+      # and runs them.
+      # Once more after a minute when Gradle failed downloading a dependency or a plugin (a
+      # repository answering 5xx, a connection reset or timing out): Google's Maven repository
+      # answered 502 now and then, and API 34's job once failed so before any test ran. Any other
+      # failure fails at once.
+      - name: Build the app and the test APKs
+        run: |
+          gradle() { ./gradlew assembleDebug assembleDebugAndroidTest 2>&1 | tee "$RUNNER_TEMP/gradle.log"; return "${PIPESTATUS[0]}"; }
+          gradle && exit 0
+          grep -qE 'Could not (resolve|GET|HEAD|download)|Received status code 5[0-9][0-9]|Connection reset|(Read|connect) timed out' \
+            "$RUNNER_TEMP/gradle.log" || exit 1
+          echo "::warning::Gradle failed to download something; running it once more in 60 s."
+          sleep 60
+          gradle
+
+      # The emulator needs ~7.2 GB free to create the AVD's data partition, and after installing a
+      # system image of 3 GB or more the runner has about that or less (API 26 and 27 were 65 MB
+      # short). These preinstalled toolchains aren't used here.
+      - name: Run tile painter, one-dialog, and smart home unit tests
+        id: unit_trials
+        continue-on-error: true
+        env:
+          JAVA_TOOL_OPTIONS: -Drobolectric.dependency.repo.url=https://repo.maven.apache.org/maven2
+        run: |
+          set +e
+          rc=0
+          ./gradlew :ui:testDebugUnitTest --tests com.luncher.launcher.ui.TilePainterTest || rc=1
+          ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.TileBannerActivityTest.app icon and native banner static lighting are remote-adjustable and saved' || rc=1
+          ./gradlew :feature:settings:testDebugUnitTest --tests com.luncher.launcher.settings.smarthome.SmartHomeTest || rc=1
+          exit "$rc"
+      - name: Free disk space for the system image and the emulator
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost \
+            /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"
+          df -h /
+
+      - name: Let the runner user open /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      # With a limit of its own: apt, which has none, stalled reading the package lists once, and API
+      # 33's job sat there until the job's limit cancelled it, 42 minutes later, on a step of seconds.
+      - name: Install the emulator's system library
+        timeout-minutes: 5
+        run: sudo apt-get update && sudo apt-get install -y libpulse0
+      # The TV images of API 26-30 (Android TV and Google TV) are under android-sdk-preview-license,
+      # which the runner image doesn't accept. sdkmanager's output is mostly progress bars, so it's shown only on failure.
+      # The system images aren't cached: together they would fill most of the repository's 10 GB
+      # Actions cache and evict the Gradle cache.
+      - name: Install the emulator and the system image
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes 2> /dev/null | "$sdkmanager" --licenses > /dev/null   # yes: "Broken pipe" once it's done
+          "$sdkmanager" "emulator" "platform-tools" "system-images;android-$API;$TAG;x86" \
+            > "$RUNNER_TEMP/sdkmanager.log" || { cat "$RUNNER_TEMP/sdkmanager.log"; exit 1; }
+
+      # --wait-for-home: Android has booted (sys.boot_completed) before the device has settled. On
+      # API 34 the tests once started while no window had the focus, and none ever got it. It also
+      # presses Back on "USB drive connected", which a new AVD's first boot opens on API 23, 28, 29.
+      # The tests wait for the home screen themselves too (docs/INSTRUMENTED-TESTS.md), for runs
+      # without the tools. Time limits: ADT_BOOT_TIMEOUT (900 s) for the boot, then ADT_HOME_TIMEOUT
+      # (600 s).
+      - name: Boot the emulator
+        run: |
+          google_tv=()
+          if [ "$TAG" = google-tv ]; then google_tv=(--google-tv); fi
+          tv-create-avd.sh --api "$API" "${google_tv[@]}" --if-missing "$AVD"
+          serial="$(tv-start-emulator.sh --wait-for-home "$AVD" -no-snapshot-save)"
+          echo "ANDROID_SERIAL=$serial" >> "$GITHUB_ENV"
+      # With each test as it starts, finishes or fails (the test runner's TestRunner lines in the
+      # device's log), so a job that hangs or is cancelled shows which test it was in: AGP writes
+      # the results only once the run ends. Read as they come, they can't be lost to a full log
+      # buffer. The AVD is new, so the log holds no earlier run's lines.
+      - name: Run the instrumented tests
+        run: |
+          openssl req -x509 -newkey rsa:2048 -nodes -sha256 -days 1 -subj '/CN=isolated-emulator' -keyout "$RUNNER_TEMP/test-key.pem" -out "$RUNNER_TEMP/test-cert.pem" >/dev/null 2>&1
+          pin="$(openssl x509 -in "$RUNNER_TEMP/test-cert.pem" -outform DER | sha256sum | cut -d' ' -f1)"
+          cat > "$RUNNER_TEMP/test-soundbar.py" <<'PY'
+          import ssl, json, os
+          from http.server import HTTPServer, BaseHTTPRequestHandler
+          state='STANDARD'
+          class Handler(BaseHTTPRequestHandler):
+              def do_POST(self):
+                  global state
+                  req=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                  params=req.get('params',{})
+                  if req['method']=='createAccessToken': result={'AccessToken':'isolated-test'}
+                  elif params.get('AccessToken')!='isolated-test':
+                      self.send_error(403);return
+                  elif req['method']=='soundModeControl':
+                      if 'soundMode' in params:
+                          requested=params['soundMode']
+                          if requested in ('SURROUND','ADAPTIVE'): state=requested
+                          elif requested!='GAME': self.send_error(400);return
+                          print('FIXTURE_WRITE', requested,'actual',state,flush=True)
+                          result={'success':True}
+                      else: result={'soundMode':state}
+                  else: self.send_error(400);return
+                  data=json.dumps({'jsonrpc':'2.0','id':1,'result':result}).encode()
+                  self.send_response(200);self.send_header('Content-Length',str(len(data)));self.send_header('Content-Type','application/json');self.end_headers();self.wfile.write(data)
+          server=HTTPServer(('127.0.0.1',1516),Handler)
+          ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+          ctx.load_cert_chain(os.environ['RUNNER_TEMP']+'/test-cert.pem',os.environ['RUNNER_TEMP']+'/test-key.pem')
+          server.socket=ctx.wrap_socket(server.socket,server_side=True)
+          server.serve_forever()
+          PY
+          python3 -u "$RUNNER_TEMP/test-soundbar.py" &
+          fixture_pid=$!
+          adb logcat -v time -s TestRunner:I &
+          log_pid=$!
+          trap 'kill "$log_pid" "$fixture_pid" 2>/dev/null || true' EXIT
+          set +e
+          rc=0
+          run_case() {
+            name="$1"; target="$2"
+            ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$target" "-Pandroid.testInstrumentationRunnerArguments.soundbarFixturePin=$pin"
+            status=$?
+            mkdir -p "$RUNNER_TEMP/final-test-results/$name"
+            cp -a app/build/outputs/androidTest-results/connected/. "$RUNNER_TEMP/final-test-results/$name/" || true
+            adb exec-out run-as com.luncher.launcher.shield cat "files/$name-preview.jpg" > "$RUNNER_TEMP/$name-preview.jpg" || true
+            python3 - "$RUNNER_TEMP/$name-preview.jpg" "$name" <<'PY'
+          import pathlib,sys,base64
+          data=pathlib.Path(sys.argv[1]).read_bytes()
+          if data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9'):
+              print('LIGHTING_SCREENSHOT',sys.argv[2],len(data))
+              encoded=base64.b64encode(data).decode()
+              for i in range(0,len(encoded),4096): print('LIGHTING_B64 '+sys.argv[2]+' '+encoded[i:i+4096])
+          PY
+            echo "ISOLATED_CASE $name status=$status"
+            if [ "$status" -ne 0 ]; then rc=1; fi
+          }
+          run_case lighting-banner 'com.luncher.launcher.settings.TileBannerActivityTest#staticLighting_realPreviewChangesAndDpadSavesNativeBanner'
+          run_case lighting-icon 'com.luncher.launcher.settings.TileBannerActivityTest#staticLighting_realIconAndReopen'
+          run_case center-scale 'com.luncher.launcher.settings.smarthome.SmartHomeOverlayTest#controlCenterScaleGeometryAndModeReadback'
+          for f in 22-100 18-100 28-100 18-85 28-125 18-125; do
+            adb exec-out run-as com.luncher.launcher.shield cat "files/control-center-$f.jpg" > "$RUNNER_TEMP/control-center-$f.jpg" || true
+            python3 - "$RUNNER_TEMP/control-center-$f.jpg" "$f" <<'PY'
+          import pathlib,sys,base64
+          data=pathlib.Path(sys.argv[1]).read_bytes()
+          if data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9'):
+              encoded=base64.b64encode(data).decode()
+              print('CONTROL_CENTER_SCREENSHOT',sys.argv[2],len(data))
+              for i in range(0,len(encoded),4096): print('CONTROL_CENTER_B64 '+sys.argv[2]+' '+encoded[i:i+4096])
+          PY
+          done
+          run_case center-editor 'com.luncher.launcher.settings.smarthome.SmartHomeOverlayTest#controlCenterFourSizeSlidersPersist'
+          run_case center-opacity 'com.luncher.launcher.settings.smarthome.SmartHomeOverlayTest#controlCenterColorOpacityAndTextPersist'
+          adb exec-out run-as com.luncher.launcher.shield cat files/control-center-transparent.jpg > "$RUNNER_TEMP/control-center-transparent.jpg" || true
+          python3 - "$RUNNER_TEMP/control-center-transparent.jpg" <<'PY'
+          import pathlib,sys,base64
+          data=pathlib.Path(sys.argv[1]).read_bytes()
+          if data.startswith(b'\xff\xd8') and data.endswith(b'\xff\xd9'):
+              encoded=base64.b64encode(data).decode()
+              for i in range(0,len(encoded),4096): print('CONTROL_CENTER_B64 transparent '+encoded[i:i+4096])
+          PY
+          exit "$rc"
+
+      - name: Record instrumentation results
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, os, xml.etree.ElementTree as ET
+          cases = [case for path in glob.glob(os.path.join(os.environ['RUNNER_TEMP'],'final-test-results','**','*.xml'), recursive=True) for case in ET.parse(path).iter('testcase')]
+          for case in cases:
+              failures = case.findall('failure') + case.findall('error')
+              print(case.get('classname'), case.get('name'), 'FAIL' if failures else 'SKIP' if case.find('skipped') is not None else 'PASS')
+              for item in failures:
+                  print((item.text or item.get('message') or '').strip())
+          required = {'staticLighting_realPreviewChangesAndDpadSavesNativeBanner','staticLighting_realIconAndReopen','controlCenterScaleGeometryAndModeReadback','controlCenterFourSizeSlidersPersist','controlCenterColorOpacityAndTextPersist'}
+          passed = {c.get('name') for c in cases if not (c.findall('failure') or c.findall('error') or c.find('skipped') is not None)}
+          print('Required tests missing or failed:', sorted(required - passed))
+          assert required <= passed
+          PY
+      - name: Ensure unit checks passed
+        if: always()
+        run: test "${{ steps.unit_trials.outcome }}" = success
+      - name: Device diagnostics on failure
+        if: failure()
+        run: |
+          timeout 20 adb shell dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' || true
+          timeout 30 adb logcat -d -t 1000 | tail -n 500 || true
