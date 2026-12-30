@@ -187,6 +187,8 @@ internal class PhilipsClient(private val transport:LanTransport=DirectLanTranspo
     private fun endpoint(config:SmartHomeConfig)=requireNotNull(config.tvEndpoint()) { "Connect the television first." }
     private fun get(config:SmartHomeConfig,path:String)=json(transport.request(endpoint(config),"GET","/6/$path"))
     private fun post(config:SmartHomeConfig,path:String,body:JSONObject)=transport.request(endpoint(config),"POST","/6/$path",body)
+    /** Physical Back key, no automatic screen-on or input change. The TV acknowledges receipt. */
+    fun remoteBack(config:SmartHomeConfig) { post(config,"input/key",obj("key" to "Back")) }
     fun snapshot(config:SmartHomeConfig):TvSnapshot {
         val screen=runCatching { get(config,"screenstate").optString("screenstate").takeIf { it=="On" || it=="Off" } }.getOrNull()
         val audio=runCatching { get(config,"audio/volume") }.getOrNull()

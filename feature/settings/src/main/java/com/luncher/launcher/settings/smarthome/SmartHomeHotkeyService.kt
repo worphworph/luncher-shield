@@ -87,7 +87,8 @@ class SmartHomeHotkeyService:AccessibilityService() {
         if(configuring) return false
         if(config.enabled && event.keyCode==config.key) receivedAssignedEvents++
         val result=keys.accept(event.keyCode,event.deviceId,event.action,event.repeatCount,
-            config.enabled && SafeRemoteKeys.allowed(config.key),config.key,ownScreenOff)
+            config.enabled && SafeRemoteKeys.allowed(config.key),config.key,ownScreenOff,
+            event.eventTime,android.view.ViewConfiguration.getLongPressTimeout().toLong(),event.isCanceled)
         when(result) {
             HotkeySequence.Result.PASS -> return false
             HotkeySequence.Result.CONSUME -> {
@@ -102,7 +103,29 @@ class SmartHomeHotkeyService:AccessibilityService() {
                 if(panel!=null) toggleVisiblePanel() else if(opening.released) closePanel() else openPanel()
                 return true
             }
+            HotkeySequence.Result.CANCEL -> { cancelPendingOpen();return true }
+            HotkeySequence.Result.TV_BACK -> {
+                cancelPendingOpen()
+                sendPhilipsBack()
+                return true
+            }
             HotkeySequence.Result.WAKE -> { wakeScreen(); return true }
+        }
+    }
+    /** A completed Netflix hold sends exactly one remote Back, never a screen state command. */
+    private fun sendPhilipsBack() {
+        val snapshot=config
+        if(snapshot.tvEndpoint()==null) {
+            android.widget.Toast.makeText(this,"Connect the television first.",android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val worker=Executors.newSingleThreadExecutor()
+        worker.execute {
+            val result=runCatching { PhilipsClient().remoteBack(snapshot) }
+            if(result.isFailure) main.post {
+                android.widget.Toast.makeText(this,"TV Back command failed; check connection.",android.widget.Toast.LENGTH_SHORT).show()
+            }
+            worker.shutdown()
         }
     }
     private fun wakeScreen() {
@@ -320,22 +343,26 @@ internal object SafeRemoteKeys {
     fun wake(key:Int,selected:Int)=key==selected || key in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER
 }
 internal class HotkeySequence {
-    enum class Result { PASS, CONSUME, TOGGLE, WAKE }
-    private data class Key(val code:Int,val device:Int,val wake:Boolean)
+    enum class Result { PASS, CONSUME, TOGGLE, WAKE, TV_BACK, CANCEL }
+    private data class Key(val code:Int,val device:Int,val wake:Boolean,val startedAt:Long,val netflix:Boolean)
     private var pressed:Key?=null
-    fun accept(code:Int,device:Int,action:Int,repeat:Int,enabled:Boolean,selected:Int,ownScreenOff:Boolean):Result {
+    fun accept(code:Int,device:Int,action:Int,repeat:Int,enabled:Boolean,selected:Int,ownScreenOff:Boolean,
+               at:Long=0L,longPressMillis:Long=500L,canceled:Boolean=false):Result {
         val old=pressed
         if(old!=null && old.code==code && old.device==device) {
             if(action==KeyEvent.ACTION_UP) {
                 pressed=null
-                return if(!enabled) Result.CONSUME else if(old.wake) Result.WAKE else Result.TOGGLE
+                return if(!enabled) Result.CONSUME
+                    else if(old.netflix && canceled) Result.CANCEL
+                    else if(old.netflix && selected==SafeRemoteKeys.SHIELD_NETFLIX && at>=old.startedAt && at-old.startedAt>=longPressMillis.coerceAtLeast(1L)) Result.TV_BACK
+                    else if(old.wake) Result.WAKE else Result.TOGGLE
             }
             return Result.CONSUME
         }
         if(!enabled || old!=null || action!=KeyEvent.ACTION_DOWN || repeat!=0) return Result.PASS
         val wake=ownScreenOff && SafeRemoteKeys.wake(code,selected)
         if(code!=selected && !wake) return Result.PASS
-        pressed=Key(code,device,wake)
+        pressed=Key(code,device,wake,at,code==selected && code==SafeRemoteKeys.SHIELD_NETFLIX)
         return Result.CONSUME
     }
 }

@@ -296,6 +296,53 @@ class SmartHomeTest {
         assertEquals(HotkeySequence.Result.CONSUME,event(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.ACTION_DOWN,off=true))
         assertEquals(HotkeySequence.Result.WAKE,event(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.ACTION_UP,off=true))
     }
+    @Test fun netflixHoldIsOneBackAndNeverWakeOrToggle() {
+        val seq=HotkeySequence();val netflix=SafeRemoteKeys.SHIELD_NETFLIX
+        fun event(action:Int,at:Long,repeat:Int=0,enabled:Boolean=true,off:Boolean=false,selected:Int=netflix,code:Int=netflix,device:Int=1,canceled:Boolean=false)=
+            seq.accept(code,device,action,repeat,enabled,selected,off,at,500L,canceled)
+        fun down(at:Long,off:Boolean=false)=event(KeyEvent.ACTION_DOWN,at,off=off)
+        fun up(at:Long,off:Boolean=false)=event(KeyEvent.ACTION_UP,at,off=off)
+        assertEquals(HotkeySequence.Result.CONSUME,down(1000))
+        assertEquals(HotkeySequence.Result.TOGGLE,up(1499))
+        assertEquals(HotkeySequence.Result.CONSUME,down(2000))
+        assertEquals(HotkeySequence.Result.CONSUME,event(KeyEvent.ACTION_DOWN,2600,repeat=1))
+        assertEquals(HotkeySequence.Result.CONSUME,event(KeyEvent.ACTION_DOWN,2900,repeat=2))
+        assertEquals(HotkeySequence.Result.PASS,event(KeyEvent.ACTION_UP,3000,device=2))
+        assertEquals(HotkeySequence.Result.TV_BACK,up(3000))
+        assertEquals(HotkeySequence.Result.PASS,up(3001))
+        assertEquals(HotkeySequence.Result.CONSUME,down(4000,true))
+        assertEquals(HotkeySequence.Result.TV_BACK,up(4500,true))
+        assertEquals(HotkeySequence.Result.CONSUME,down(5000,true))
+        assertEquals(HotkeySequence.Result.WAKE,up(5001,true))
+        assertEquals(HotkeySequence.Result.CONSUME,down(6000,true))
+        assertEquals(HotkeySequence.Result.CANCEL,event(KeyEvent.ACTION_UP,7000,off=true,canceled=true))
+        assertEquals(HotkeySequence.Result.PASS,event(KeyEvent.ACTION_DOWN,8000,enabled=false))
+        assertEquals(HotkeySequence.Result.PASS,event(KeyEvent.ACTION_DOWN,8100,selected=KeyEvent.KEYCODE_F9))
+        assertEquals(HotkeySequence.Result.CONSUME,event(KeyEvent.ACTION_DOWN,8200,selected=KeyEvent.KEYCODE_F9,code=KeyEvent.KEYCODE_F9))
+        assertEquals(HotkeySequence.Result.TOGGLE,event(KeyEvent.ACTION_UP,9200,selected=KeyEvent.KEYCODE_F9,code=KeyEvent.KEYCODE_F9))
+        assertEquals(HotkeySequence.Result.CONSUME,down(10000))
+        assertEquals(HotkeySequence.Result.CONSUME,event(KeyEvent.ACTION_UP,11000,enabled=false))
+    }
+
+    @Test fun philipsBackPostsOnlyOnePhysicalKeyAndNeverReplaysOrWakes() {
+        val fake=Fake { call ->
+            assertEquals("192.168.10.12",call.endpoint.ip)
+            assertEquals(1925,call.endpoint.port);assertNull(call.endpoint.pin)
+            assertEquals("POST",call.method);assertEquals("/6/input/key",call.path)
+            val body=JSONObject(call.body!!)
+            assertEquals(1,body.length());assertEquals("Back",body.getString("key"))
+            "{}"
+        }
+        PhilipsClient(fake).remoteBack(config)
+        assertEquals(1,fake.calls.size)
+        assertTrue(runCatching { PhilipsClient(fake).remoteBack(config.copy(tvIp="")) }.isFailure)
+        assertEquals(1,fake.calls.size)
+        val failing=Fake { error("synthetic HTTP error") }
+        assertTrue(runCatching { PhilipsClient(failing).remoteBack(config) }.isFailure)
+        assertEquals(1,failing.calls.size)
+        assertEquals("/6/input/key",failing.calls.single().path)
+    }
+
     @Test fun soundbarLocalSessionPinnedReadbackAndNoReplayOnDenial() {
         val cfg=config.copy(soundbarIp="192.168.10.13",soundbarPin=pin)
         var volume=8

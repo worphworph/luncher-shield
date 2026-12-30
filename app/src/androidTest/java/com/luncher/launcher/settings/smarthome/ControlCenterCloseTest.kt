@@ -58,7 +58,7 @@ class ControlCenterCloseTest {
     private fun activityPanel(activity:Activity):View =
         SettingsActivity::class.java.getDeclaredField("panel").apply { isAccessible=true }.get(activity) as View
 
-    private fun fixture(enabled:Boolean,block:()->Unit) {
+    private fun fixture(enabled:Boolean,key:Int=KeyEvent.KEYCODE_F9,block:()->Unit) {
         val configurator=Configurator.getInstance()
         val oldFlags=configurator.uiAutomationFlags
         configurator.setUiAutomationFlags(flags)
@@ -74,7 +74,7 @@ class ControlCenterCloseTest {
             catch(error:Exception) {file.failWrite(stream);throw error}
         }
         try {
-            val config=JSONObject().put("enabled",enabled).put("key",KeyEvent.KEYCODE_F9)
+            val config=JSONObject().put("enabled",enabled).put("key",key)
                 .put("quickActions",JSONArray().put("APPEARANCE"))
             write(config.toString().toByteArray(Charsets.UTF_8))
             val other=oldServices.split(':').filter { it.isNotBlank() && it!="null" && it!=component }
@@ -149,6 +149,30 @@ class ControlCenterCloseTest {
             assertTrue(gearPanel.dispatchKeyEvent(KeyEvent(now,now+1,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_MENU,0)))
         }
         assertTrue(until { main { servicePanel(service)==null && !gearPanel.isAttachedToWindow } })
+    }
+
+    @Test fun netflixLongHoldDoesNotOpenOrCloseControlCenterOrWakeOwnScreen() = fixture(true,199) {
+        val bound=checkNotNull(main { service() })
+        val method=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply {isAccessible=true}
+        val off=SmartHomeHotkeyService::class.java.getDeclaredField("ownScreenOff").apply {isAccessible=true}
+        val waking=SmartHomeHotkeyService::class.java.getDeclaredField("waking").apply {isAccessible=true}
+        val key=199
+        fun gesture(duration:Long,cancel:Boolean=false) {
+            val now=SystemClock.uptimeMillis()
+            assertEquals(true,method.invoke(bound,KeyEvent(now,now,KeyEvent.ACTION_DOWN,key,0)))
+            if(duration>=500) assertEquals(true,method.invoke(bound,KeyEvent(now,now+500,KeyEvent.ACTION_DOWN,key,1)))
+            val flags=if(cancel) KeyEvent.FLAG_CANCELED else 0
+            assertEquals(true,method.invoke(bound,KeyEvent(now,now+duration,KeyEvent.ACTION_UP,key,0,0,-1,0,flags)))
+        }
+        // This emulator fixture deliberately lacks a TV endpoint: no LAN packets are sent.
+        main { gesture(1500);assertNull(servicePanel(bound));gesture(1500,true);assertNull(servicePanel(bound)) }
+        main { off.setBoolean(bound,true);gesture(1500);assertTrue(off.getBoolean(bound));assertFalse(waking.getBoolean(bound));assertNull(servicePanel(bound));off.setBoolean(bound,false) }
+        main { gesture(20) }
+        assertTrue(until { main { servicePanel(bound)?.translationX?.let { it<=.5f }==true } })
+        val panel=checkNotNull(main { servicePanel(bound) })
+        main { gesture(1500);assertSame(panel,servicePanel(bound)) }
+        main { gesture(20) }
+        assertTrue(until { main { servicePanel(bound)==null } })
     }
 
     @Test fun smartHomeOffLocalGearAndMenuToggleWithoutLosingFocus() = fixture(false) {
