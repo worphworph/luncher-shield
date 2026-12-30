@@ -43,6 +43,7 @@ internal fun shortcutGridNeighbor(index:Int,count:Int,key:Int):Int? {
     }
 }
 internal const val SHORTCUT_PAGE_SIZE=8
+private const val ROOT_ROW_ORDER="root-quick-actions"
 /** A user may customize the quick list without losing the only route to launcher settings. */
 internal val launcherPrimaryActions=listOf(QuickAction.SYSTEM_SETTINGS,QuickAction.DEVICE_STATUS,
     QuickAction.RESTART_SHIELD,QuickAction.FIND_REMOTE,QuickAction.APPEARANCE)
@@ -130,6 +131,17 @@ internal class SmartHomePanel(
     private var rootGridArea:LinearLayout?=null
     private var rootGridCount=0
     private var rootActionRows:List<Button> = emptyList()
+    private data class MenuRow(val menu:String,val id:String,val view:Button,val icon:Int)
+    private data class RowMove(val row:MenuRow,val session:MenuRowMoveSession,
+        val title:CharSequence,val titleSize:Float,val titleFocusable:Boolean,
+        val titleDescription:CharSequence?,val description:CharSequence?)
+    private val menuRows=mutableListOf<MenuRow>()
+    private var menuId:String?=null
+    private var menuOrderApplied=false
+    private var rowMove:RowMove?=null
+    private var rowPressed:MenuRow?=null
+    private var rowHoldAction:Runnable?=null
+    private var rowLongPress=false
     private var shortcutPage=0
     private var lastGridIndex=0
     private var lastDevice:Category?=null
@@ -195,7 +207,7 @@ internal class SmartHomePanel(
         button.backgroundTintList=null
         button.background=StateListDrawable().apply {
             if(moving) {
-                addState(intArrayOf(android.R.attr.state_focused),rounded(accent,stroke=0xffffffff.toInt()))
+                addState(intArrayOf(android.R.attr.state_focused),rounded(accent,stroke=appearance.moveFocusColor))
                 addState(intArrayOf(),rounded(accent))
             } else {
                 addState(intArrayOf(android.R.attr.state_focused),focusDrawable())
@@ -320,17 +332,160 @@ internal class SmartHomePanel(
     }
     private fun TextView.visualText(size:Float) { setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,size*visualScale) }
     private fun label(text:String) { contents.addView(TextView(context).apply { this.text=text;visualText(16f);setTextColor(rgb(appearance.textColor ?: adaptiveForeground(panelColor)));setPadding(0,dp(5),0,dp(5)) }) }
-    private fun button(text:String, icon:Int=R.drawable.smart_home_tune, action:()->Unit):Button=Button(context).apply {
-        this.text=text;isAllCaps=false;isFocusable=true;id=View.generateViewId();setOnClickListener { if(!busy) action() }
+    private fun button(text:String,icon:Int=R.drawable.smart_home_tune,orderId:String?=null,
+                       section:String?=null,action:()->Unit):Button=Button(context).apply {
+        this.text=text;isAllCaps=false;isFocusable=true;id=View.generateViewId()
+        setOnClickListener { if(!busy && rowMove==null) action() }
         decorate(this,icon,false)
         contents.addView(this,LayoutParams(-1,-2).apply { topMargin=dp(4) })
         if(first==null) first=this
+        val key=menuId?.let { if(section==null) it else "$it/$section" }
+        if(key!=null && orderId!=null) {
+            val row=MenuRow(key,orderId,this,icon)
+            menuRows.add(row)
+            setOnKeyListener { _,_,event -> handleMenuRowKey(row,event) }
+            setOnLongClickListener { if(!busy && moveDraft==null) beginRowMove(row,false);true }
+        }
+    }
+    private fun menuGroup(key:String,enabledOnly:Boolean=false)=menuRows.filter {
+        it.menu==key && (!enabledOnly || (it.view.isEnabled && it.view.isFocusable))
+    }.sortedBy {contents.indexOfChild(it.view)}
+    /** Replace only registered row slots. Headings, sliders and disabled rows keep their place. */
+    private fun arrangeRows(key:String,ids:List<String>) {
+        val existing=menuGroup(key).filter { it.id in ids }
+        if(existing.size<2 || existing.map {it.id}==ids || ids.toSet()!=existing.map {it.id}.toSet()) return
+        val slots=existing.map {contents.indexOfChild(it.view)}
+        val byId=existing.associateBy {it.id}
+        val params=existing.associate {it.id to it.view.layoutParams}
+        val focused=findFocus()
+        for(slot in slots.asReversed()) contents.removeViewAt(slot)
+        for((i,id) in ids.withIndex()) contents.addView(checkNotNull(byId[id]).view,slots[i],checkNotNull(params[id]))
+        if(first!=null && menuRows.any {it.view===first})
+            first=menuRows.map {it.view}.filter {it.isFocusable && it.isEnabled}.minByOrNull {contents.indexOfChild(it)}
+        if(key==ROOT_ROW_ORDER) rootActionRows=rootActionRows.sortedBy {contents.indexOfChild(it)}
+        if(focused?.isFocusable==true && focused.isEnabled) focused.requestFocus()
+    }
+    private fun applySavedRowOrder() {
+        if(menuOrderApplied || rowMove!=null) return
+        menuOrderApplied=true
+        if(menuRows.isEmpty() || menuId==ROOT_ROW_ORDER) return
+        val orders=cfg.menuOrders
+        for(key in menuRows.map {it.menu}.distinct()) {
+            val current=menuGroup(key).map {it.id}
+            arrangeRows(key,MenuOrder.resolve(current,orders[key].orEmpty()))
+        }
+    }
+    private fun cancelRowHold() {
+        rowHoldAction?.let(main::removeCallbacks);rowHoldAction=null;rowPressed=null;rowLongPress=false
+    }
+    private fun handleMenuRowKey(row:MenuRow,event:KeyEvent):Boolean {
+        if(event.keyCode!=KeyEvent.KEYCODE_DPAD_CENTER && event.keyCode!=KeyEvent.KEYCODE_ENTER && event.keyCode!=KeyEvent.KEYCODE_NUMPAD_ENTER) return false
+        if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) {
+            cancelRowHold()
+            if(!busy && moveDraft==null && rowMove==null) {
+                rowPressed=row
+                val pending=Runnable {
+                    if(rowPressed===row && row.view.hasFocus() && !disposed && !busy && moveDraft==null && rowMove==null) {
+                        rowLongPress=true;beginRowMove(row,true)
+                    }
+                }
+                rowHoldAction=pending;main.postDelayed(pending,ViewConfiguration.getLongPressTimeout().toLong())
+            }
+        } else if(event.action==KeyEvent.ACTION_DOWN && rowPressed===row && !rowLongPress &&
+            (event.isLongPress || event.eventTime-event.downTime>=ViewConfiguration.getLongPressTimeout())) {
+            rowLongPress=true;rowHoldAction?.let(main::removeCallbacks);rowHoldAction=null
+            beginRowMove(row,true)
+        } else if(event.action==KeyEvent.ACTION_UP) {
+            val click=rowPressed===row && !rowLongPress && !event.isCanceled &&
+                event.eventTime-event.downTime<ViewConfiguration.getLongPressTimeout()
+            cancelRowHold()
+            if(click && !busy && rowMove==null && moveDraft==null) row.view.performClick()
+        }
+        return true
+    }
+    private fun beginRowMove(row:MenuRow,initialUp:Boolean) {
+        if(busy || moveDraft!=null || rowMove!=null || !row.view.isEnabled || !row.view.isFocusable) return
+        val ids=menuGroup(row.menu,true).map {it.id}
+        if(ids.size<2 || row.id !in ids || ids.distinct().size!=ids.size) return
+        rowMove=RowMove(row,MenuRowMoveSession(row.id,ids,initialUp),sectionTitle.text,sectionTitle.textSize,
+            sectionTitle.isFocusable,sectionTitle.contentDescription,row.view.contentDescription)
+        sectionTitle.text="Moving · OK save · Back cancel";sectionTitle.contentDescription=sectionTitle.text;sectionTitle.visualText(16f);sectionTitle.isFocusable=false
+        decorate(row.view,row.icon,moving=true)
+        row.view.contentDescription=(row.view.text.toString()+", moving")
+        row.view.isActivated=true;row.view.requestFocus()
+    }
+    private fun moveRow(delta:Int) {
+        val moving=rowMove ?: return
+        if(!moving.session.shift(delta)) return
+        arrangeRows(moving.row.menu,moving.session.draft)
+        moving.row.view.requestFocus()
+    }
+    private fun restoreRowMove(moving:RowMove) {
+        rowMove=null;cancelRowHold()
+        sectionTitle.text=moving.title;sectionTitle.contentDescription=moving.titleDescription
+        sectionTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,moving.titleSize)
+        sectionTitle.isFocusable=moving.titleFocusable
+        decorate(moving.row.view,moving.row.icon)
+        moving.row.view.contentDescription=moving.description;moving.row.view.isActivated=false
+        moving.row.view.requestFocus()
+    }
+    private fun cancelRowMove() {
+        val moving=rowMove ?: return
+        arrangeRows(moving.row.menu,moving.session.cancel());restoreRowMove(moving)
+    }
+    private fun commitRowMove() {
+        val moving=rowMove ?: return
+        val result=runCatching {
+            if(moving.session.original!=moving.session.draft) store.edit { latest ->
+                if(moving.row.menu==ROOT_ROW_ORDER) {
+                    val old=latest.quickActions.map {it.name}
+                    val reordered=MenuOrder.mergeVisible(old,moving.session.original,moving.session.draft)
+                    val orders=if(launcherEntry && QuickAction.LAUNCHER_SETUP.name !in old) {
+                        MenuOrder.save(latest.menuOrders,MenuOrder.ROOT_REQUIRED_SETUP,moving.session.draft).also {
+                            check(it[MenuOrder.ROOT_REQUIRED_SETUP]==moving.session.draft) { "Menu order capacity" }
+                        }
+                    } else latest.menuOrders
+                    latest.copy(quickActions=reordered.map {QuickAction.valueOf(it)},menuOrders=orders)
+                } else {
+                    val old=(latest.menuOrders[moving.row.menu].orEmpty()+moving.session.original).distinct()
+                    val merged=MenuOrder.mergeVisible(old,moving.session.original,moving.session.draft)
+                    val saved=MenuOrder.save(latest.menuOrders,moving.row.menu,merged)
+                    check(saved[moving.row.menu]==merged) { "Menu order capacity" }
+                    latest.copy(menuOrders=saved)
+                }
+            }
+        }
+        if(result.isFailure) {
+            cancelRowMove();message("Menu order could not be saved. Try again.");return
+        }
+        restoreRowMove(moving)
+        if(moving.row.menu==ROOT_ROW_ORDER) shortcuts(focusAction=QuickAction.valueOf(moving.row.id))
+    }
+    private fun dispatchRowMove(event:KeyEvent):Boolean {
+        val moving=rowMove ?: return false
+        when(event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP,KeyEvent.KEYCODE_DPAD_DOWN -> if(event.action==KeyEvent.ACTION_DOWN)
+                moveRow(if(event.keyCode==KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
+            KeyEvent.KEYCODE_DPAD_LEFT,KeyEvent.KEYCODE_DPAD_RIGHT -> Unit
+            KeyEvent.KEYCODE_BACK -> if(event.action==KeyEvent.ACTION_UP) cancelRowMove()
+            KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.KEYCODE_ENTER,KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+                if(event.action==KeyEvent.ACTION_DOWN) moving.session.centerDown(event.repeatCount)
+                else if(event.action==KeyEvent.ACTION_UP) {
+                    cancelRowHold()
+                    if(moving.session.centerUp(event.isCanceled)) commitRowMove()
+                }
+            }
+            else -> Unit
+        }
+        return true
     }
     private fun message(text:String) { status.text=text;status.visibility=if(text.isBlank()) View.GONE else View.VISIBLE }
-    private fun page(title:String,back:(()->Unit)?) {
+    private fun page(title:String,back:(()->Unit)?,orderMenu:String?=null) {
+        if(rowMove!=null) sectionTitle.visualText(23f)
+        rowMove=null;cancelRowHold();menuRows.clear();menuId=orderMenu;menuOrderApplied=false
         rootGridRows=emptyList();rootGridArea=null;rootGridCount=0;rootActionRows=emptyList();cycleTiles.clear();toggleTiles.clear()
         contents.removeAllViews();contents.gravity=Gravity.TOP;first=null;backPage=back
-        sectionTitle.text=title;sectionTitle.isFocusable=false;sectionTitle.nextFocusDownId=View.NO_ID
+        sectionTitle.text=title;sectionTitle.contentDescription=null;sectionTitle.isFocusable=false;sectionTitle.nextFocusDownId=View.NO_ID
         message("");scroll.scrollTo(0,0)
     }
     private fun openDevice(category:Category) {
@@ -345,7 +500,7 @@ internal class SmartHomePanel(
     private fun showSelected() {
         when(active) { Category.SHORTCUTS->shortcuts();Category.LIGHTING->lighting(true);Category.TV->television(true);Category.SOUNDBAR->soundbar(true) }
     }
-    fun requestFirstFocus() { post {
+    fun requestFirstFocus() { applySavedRowOrder();post {
         if(!disposed) (first ?: sectionTitle.takeIf { it.isFocusable })?.requestFocus()
     } }
     private fun <T>task(work:()->T,showWorking:Boolean=true,done:(T)->Unit) {
@@ -361,6 +516,7 @@ internal class SmartHomePanel(
         }
     }
     private fun focusOn(view:View?) {
+        applySavedRowOrder()
         if(view==null) requestFirstFocus() else post { if(!disposed && view.isAttachedToWindow) view.requestFocus() }
     }
     private fun actionIcon(a:QuickAction):Int=when(a) {
@@ -401,18 +557,18 @@ internal class SmartHomePanel(
         }
     }
     private fun deviceControls() {
-        active=Category.SHORTCUTS;page("Device controls",{ shortcuts(focusAction=QuickAction.DEVICE_CONTROLS) })
+        active=Category.SHORTCUTS;page("Device controls",{ shortcuts(focusAction=QuickAction.DEVICE_CONTROLS) },"device-controls")
         val rows=listOf(
-            Category.TV to button("TV",R.drawable.smart_home_tv) { openDevice(Category.TV) },
-            Category.LIGHTING to button("Lighting",R.drawable.smart_home_lightbulb) { openDevice(Category.LIGHTING) },
-            Category.SOUNDBAR to button("Soundbar",R.drawable.smart_home_speaker) { openDevice(Category.SOUNDBAR) }
+            Category.TV to button("TV",R.drawable.smart_home_tv,"tv") { openDevice(Category.TV) },
+            Category.LIGHTING to button("Lighting",R.drawable.smart_home_lightbulb,"lighting") { openDevice(Category.LIGHTING) },
+            Category.SOUNDBAR to button("Soundbar",R.drawable.smart_home_speaker,"soundbar") { openDevice(Category.SOUNDBAR) }
         )
         focusOn(rows.firstOrNull { it.first==lastDevice }?.second)
     }
     private fun launcherSetup() {
-        active=Category.SHORTCUTS;page("Launcher setup",{ shortcuts(focusAction=QuickAction.LAUNCHER_SETUP) })
+        active=Category.SHORTCUTS;page("Launcher setup",{ shortcuts(focusAction=QuickAction.LAUNCHER_SETUP) },"launcher-setup")
         for(a in launcherSetupEntries(cfg.quickActions,launcherEntry).filter(::actionAvailable))
-            button(a.title,actionIcon(a)) { openQuickAction(a) }
+            button(a.title,actionIcon(a),a.name) { openQuickAction(a) }
         requestFirstFocus()
     }
     private fun toggleDrawable(state:HueToggleState,size:Int,profile:HomeProfile):android.graphics.drawable.Drawable? =
@@ -493,11 +649,15 @@ internal class SmartHomePanel(
         shortcutPage=(focusIndex?.div(SHORTCUT_PAGE_SIZE) ?: shortcutPage).coerceIn(0,pageCount-1)
         val start=shortcutPage*SHORTCUT_PAGE_SIZE
         val shown=profiles.drop(start).take(SHORTCUT_PAGE_SIZE)
-        val quick=if(launcherEntry) launcherQuickActions(config.quickActions,config.enabled) else config.quickActions
+        val quick=if(launcherEntry && QuickAction.LAUNCHER_SETUP !in config.quickActions) {
+            MenuOrder.placeRequired(launcherQuickActions(config.quickActions,config.enabled)
+                .filter {it!=QuickAction.LAUNCHER_SETUP}.map {it.name},QuickAction.LAUNCHER_SETUP.name,
+                config.menuOrders[MenuOrder.ROOT_REQUIRED_SETUP].orEmpty()).map {QuickAction.valueOf(it)}
+        } else if(launcherEntry) launcherQuickActions(config.quickActions,config.enabled) else config.quickActions
         val title=if(pageCount>1) {
             (if(shortcutPage>0) "‹  " else "    ")+"Control Center"+(if(shortcutPage+1<pageCount) "  ›" else "    ")
         } else "Control Center"
-        page(title,null);sectionTitle.isFocusable=pageCount>1 && moveDraft==null
+        page(title,null,ROOT_ROW_ORDER);sectionTitle.isFocusable=pageCount>1 && moveDraft==null
         sectionTitle.contentDescription=if(pageCount>1) "Control Center, page ${shortcutPage+1} of $pageCount" else "Control Center"
         if(moveDraft!=null) {
             sectionTitle.text="Moving · OK save · Back cancel";sectionTitle.visualText(16f)
@@ -539,15 +699,15 @@ internal class SmartHomePanel(
         }
         if(gridRows>0 && quick.isNotEmpty()) contents.addView(separator().apply { tag="control_center_quick_separator" },separatorParams())
         val lower=quick.map { action ->
-            button(action.title,actionIcon(action)) { if(moveDraft==null) openQuickAction(action) }.apply {
+            button(action.title,actionIcon(action),action.name) { if(moveDraft==null) openQuickAction(action) }.apply {
                 layoutParams=LayoutParams(-1,sizes.action).apply { topMargin=dp(3);bottomMargin=dp(3) }
                 isFocusable=moveDraft==null && actionAvailable(action)
                 isEnabled=actionAvailable(action)
             }
         }
         rootGridRows=gridViews;rootGridArea=gridArea.takeIf { gridRows>0 };rootGridCount=gridRows;rootActionRows=lower
-        val availableLower=lower.filter { it.isFocusable }
-        first=tiles.firstOrNull() ?: availableLower.firstOrNull()
+        fun availableLower()=rootActionRows.filter { it.isFocusable }
+        first=tiles.firstOrNull() ?: availableLower().firstOrNull()
         sectionTitle.nextFocusDownId=first?.id ?: View.NO_ID
         for((local,tile) in tiles.withIndex()) {
             val index=start+local;val expected=profiles[index]
@@ -555,7 +715,7 @@ internal class SmartHomePanel(
                 val target=shortcutGridNeighbor(local,tiles.size,key)?.let { tiles[it] }
                 return target ?: when(key) {
                     KeyEvent.KEYCODE_DPAD_UP->if(local<2 && sectionTitle.isFocusable) sectionTitle else null
-                    KeyEvent.KEYCODE_DPAD_DOWN->availableLower.firstOrNull()
+                    KeyEvent.KEYCODE_DPAD_DOWN->availableLower().firstOrNull()
                     else->null
                 }
             }
@@ -597,17 +757,20 @@ internal class SmartHomePanel(
                 }
             }
         }
-        for((i,row) in availableLower.withIndex()) {
-            row.nextFocusDownId=availableLower.getOrNull(i+1)?.id ?: row.id
-            row.nextFocusUpId=availableLower.getOrNull(i-1)?.id ?: tiles.lastOrNull()?.id ?: sectionTitle.id
+        for((i,row) in availableLower().withIndex()) {
+            row.nextFocusDownId=availableLower().getOrNull(i+1)?.id ?: row.id
+            row.nextFocusUpId=availableLower().getOrNull(i-1)?.id ?: tiles.lastOrNull()?.id ?: sectionTitle.id
             row.nextFocusLeftId=row.id;row.nextFocusRightId=row.id
+            val entry=menuRows.single {it.view===row}
             row.setOnKeyListener { _,key,event ->
-                if(key!=KeyEvent.KEYCODE_DPAD_UP && key!=KeyEvent.KEYCODE_DPAD_DOWN) false
+                if(handleMenuRowKey(entry,event)) true
+                else if(key!=KeyEvent.KEYCODE_DPAD_UP && key!=KeyEvent.KEYCODE_DPAD_DOWN) false
                 else {
                     if(event.action==KeyEvent.ACTION_DOWN) {
-                        val next=if(key==KeyEvent.KEYCODE_DPAD_UP) availableLower.getOrNull(i-1)
+                        val rows=availableLower();val index=rows.indexOf(row)
+                        val next=if(key==KeyEvent.KEYCODE_DPAD_UP) rows.getOrNull(index-1)
                             ?: tiles.getOrNull(lastGridIndex) ?: tiles.lastOrNull() ?: sectionTitle.takeIf { it.isFocusable }
-                            else availableLower.getOrNull(i+1)
+                            else rows.getOrNull(index+1)
                         next?.requestFocus()
                     };true
                 }
@@ -646,7 +809,7 @@ internal class SmartHomePanel(
         if(result.isFailure) message("Profiles changed or could not be saved. Try again.")
     }
     private fun lighting(refresh:Boolean=false) {
-        page("Lighting",::deviceControls)
+        page("Lighting",::deviceControls,"lighting")
         val config=cfg
         if(config.hueEndpoint()==null) { label("Connect and pair a Hue bridge in Luncher settings.");requestFirstFocus();return }
         val cached=hueCache
@@ -654,22 +817,22 @@ internal class SmartHomePanel(
         task({ HueClient().inventory(config) }) { inventory -> hueCache=inventory;showLights(inventory) }
     }
     private fun showLights(inventory:HueInventory,focusId:String?=null) {
-        page("Lighting",::deviceControls)
+        page("Lighting",::deviceControls,"lighting")
         var restore:View?=null
-        fun groupRows(title:String,groups:List<HueTarget>) {
+        fun groupRows(title:String,groups:List<HueTarget>,section:String) {
             if(groups.isEmpty()) return
             label(title)
             for(group in groups) {
-                val entry=button(group.name,R.drawable.smart_home_lightbulb) {
+                val entry=button(group.name,R.drawable.smart_home_lightbulb,group.id,section) {
                     target(group,inventory,{ showLights(inventory,group.id) })
                 }
                 if(group.id==focusId) restore=entry
             }
         }
-        groupRows("Rooms",inventory.rooms)
-        groupRows("Zones and groups",inventory.zonesAndGroups)
+        groupRows("Rooms",inventory.rooms,"rooms")
+        groupRows("Zones and groups",inventory.zonesAndGroups,"zones")
         if(inventory.otherLights.isNotEmpty()) {
-            val entry=button("Other lights · "+inventory.otherLights.size,R.drawable.smart_home_lightbulb) { otherLights(inventory) }
+            val entry=button("Other lights · "+inventory.otherLights.size,R.drawable.smart_home_lightbulb,"other-lights","other") { otherLights(inventory) }
             if(focusId=="other-lights") restore=entry
         }
         if(inventory.rooms.isEmpty() && inventory.zonesAndGroups.isEmpty() && inventory.otherLights.isEmpty())
@@ -678,10 +841,10 @@ internal class SmartHomePanel(
         focusOn(restore)
     }
     private fun otherLights(inventory:HueInventory,focusId:String?=null) {
-        page("Other lights",{ showLights(inventory,"other-lights") })
+        page("Other lights",{ showLights(inventory,"other-lights") },"lighting-other-lights")
         var restore:View?=null
         for(light in inventory.otherLights) {
-            val entry=button(light.name,R.drawable.smart_home_lightbulb) {
+            val entry=button(light.name,R.drawable.smart_home_lightbulb,light.id) {
                 target(light,inventory,{ otherLights(inventory,light.id) })
             }
             if(light.id==focusId) restore=entry
@@ -689,24 +852,24 @@ internal class SmartHomePanel(
         focusOn(restore)
     }
     private fun target(t:HueTarget,inventory:HueInventory,back:()->Unit,memberFocus:String?=null) {
-        page(t.name,back)
+        page(t.name,back,"hue-target/"+t.id)
         label(if(t.on) "On" else "Off")
         fun action(kind:ActionKind,value:Int=0,detail:String="",name:String=t.name) =
             HomeAction(kind,t.id,value,fade,detail,name)
-        button("On",R.drawable.smart_home_power_settings_new) { run(listOf(action(ActionKind.HUE_ON))) }
-        button("Off",R.drawable.smart_home_power_settings_new) { run(listOf(action(ActionKind.HUE_OFF))) }
-        button("Toggle",R.drawable.smart_home_power_settings_new) { run(listOf(action(ActionKind.HUE_TOGGLE))) }
-        if(t.brightness!=null) button("Brightness",R.drawable.smart_home_brightness_6) {
+        button("On",R.drawable.smart_home_power_settings_new,"on","actions") { run(listOf(action(ActionKind.HUE_ON))) }
+        button("Off",R.drawable.smart_home_power_settings_new,"off","actions") { run(listOf(action(ActionKind.HUE_OFF))) }
+        button("Toggle",R.drawable.smart_home_power_settings_new,"toggle","actions") { run(listOf(action(ActionKind.HUE_TOGGLE))) }
+        if(t.brightness!=null) button("Brightness",R.drawable.smart_home_brightness_6,"brightness","actions") {
             page("Brightness · "+t.name,{ target(t,inventory,back) })
             slider("Brightness",1,254,t.brightness) { run(listOf(action(ActionKind.HUE_BRIGHTNESS,it))) };requestFirstFocus()
         }
-        button("Fade · ${fade/10.0} s",R.drawable.smart_home_timer) {
+        button("Fade · ${fade/10.0} s",R.drawable.smart_home_timer,"fade","actions") {
             page("Fade · "+t.name,{ target(t,inventory,back) })
             slider("Fade (0.1 seconds)",0,100,fade) { fade=it; target(t,inventory,back) };requestFirstFocus()
         }
-        if(t.scenes.isNotEmpty()) button("Scenes",R.drawable.smart_home_scene) {
-            page("Scenes · "+t.name,{ target(t,inventory,back) })
-            for(scene in t.scenes) button(scene.name,R.drawable.smart_home_scene) { run(listOf(action(ActionKind.HUE_SCENE,detail=scene.id,name=scene.name))) }
+        if(t.scenes.isNotEmpty()) button("Scenes",R.drawable.smart_home_scene,"scenes","actions") {
+            page("Scenes · "+t.name,{ target(t,inventory,back) },"hue-scenes/"+t.id)
+            for(scene in t.scenes) button(scene.name,R.drawable.smart_home_scene,scene.id) { run(listOf(action(ActionKind.HUE_SCENE,detail=scene.id,name=scene.name))) }
             requestFirstFocus()
         }
         var restore:View?=null
@@ -714,7 +877,7 @@ internal class SmartHomePanel(
         if(members.isNotEmpty()) {
             label("Lamps")
             for(light in members) {
-                val entry=button(light.name,R.drawable.smart_home_lightbulb) {
+                val entry=button(light.name,R.drawable.smart_home_lightbulb,light.id,"lamps") {
                     target(light,inventory,{ target(t,inventory,back,light.id) })
                 }
                 if(light.id==memberFocus) restore=entry
@@ -741,7 +904,7 @@ internal class SmartHomePanel(
         button("Apply $title") { apply(seek.progress*step+min) }
     }
     private fun television(refresh:Boolean=false) {
-        page("TV",::deviceControls)
+        page("TV",::deviceControls,"tv")
         val config=cfg
         if(config.tvEndpoint()==null) { label("Connect a Philips TV in Luncher settings.");requestFirstFocus();return }
         val cached=tvCache
@@ -749,52 +912,52 @@ internal class SmartHomePanel(
         task({ PhilipsClient().snapshot(config) }) { t -> tvCache=t;showTv(t) }
     }
     private fun showTv(t:TvSnapshot) {
-        page("TV",::deviceControls)
-        if(t.screen!=null) button("Screen · "+t.screen,R.drawable.smart_home_tv) {
+        page("TV",::deviceControls,"tv")
+        if(t.screen!=null) button("Screen · "+t.screen,R.drawable.smart_home_tv,"screen") {
             // A direct TV row is the explicit one-press screen toggle. Profiles keep their
             // separate confirmation; only verified screen-off triggers the wake sequence.
             runNow(listOf(HomeAction(if(t.screen=="On") ActionKind.TV_SCREEN_OFF else ActionKind.TV_SCREEN_ON)))
         }
-        if(t.volume!=null && t.min!=null && t.max!=null && t.max>=t.min) button("Volume · "+t.volume,R.drawable.smart_home_volume_up) {
+        if(t.volume!=null && t.min!=null && t.max!=null && t.max>=t.min) button("Volume · "+t.volume,R.drawable.smart_home_volume_up,"volume") {
             page("TV volume",{ showTv(t) })
             slider("Volume",t.min,t.max,t.volume) { run(listOf(HomeAction(ActionKind.TV_VOLUME,value=it))) }
             requestFirstFocus()
         }
-        if(t.muted!=null) button(if(t.muted) "Unmute" else "Mute",R.drawable.smart_home_volume_off) { run(listOf(HomeAction(if(t.muted) ActionKind.TV_UNMUTE else ActionKind.TV_MUTE))) }
-        if(t.ambilightPower!=null || t.styles.isNotEmpty() || t.menu.isNotEmpty() || t.huePower!=null) button("Ambilight",R.drawable.smart_home_palette) { tvAmbilight(t) }
+        if(t.muted!=null) button(if(t.muted) "Unmute" else "Mute",R.drawable.smart_home_volume_off,"mute") { run(listOf(HomeAction(if(t.muted) ActionKind.TV_UNMUTE else ActionKind.TV_MUTE))) }
+        if(t.ambilightPower!=null || t.styles.isNotEmpty() || t.menu.isNotEmpty() || t.huePower!=null) button("Ambilight",R.drawable.smart_home_palette,"ambilight") { tvAmbilight(t) }
         
         requestFirstFocus()
     }
     private fun tvAmbilight(t:TvSnapshot) {
-        page("TV · Ambilight",{ showTv(t) })
-        if(t.ambilightPower=="On" || t.ambilightPower=="Off") button(if(t.ambilightPower=="On") "Ambilight off" else "Ambilight on",R.drawable.smart_home_lightbulb) {
+        page("TV · Ambilight",{ showTv(t) },"tv-ambilight")
+        if(t.ambilightPower=="On" || t.ambilightPower=="Off") button(if(t.ambilightPower=="On") "Ambilight off" else "Ambilight on",R.drawable.smart_home_lightbulb,"power") {
             run(listOf(HomeAction(if(t.ambilightPower=="On") ActionKind.TV_AMBILIGHT_OFF else ActionKind.TV_AMBILIGHT_ON)))
         }
         val styleGroups=t.menu.filter { it.type==TvMenuType.CHOICE }
-        if(t.styles.isNotEmpty() || styleGroups.isNotEmpty()) button("Style",R.drawable.smart_home_palette) {
-            page("Ambilight style",{ tvAmbilight(t) })
-            if(styleGroups.isNotEmpty()) for(group in styleGroups) button(group.title+(if(group.active) " · Active" else ""),R.drawable.smart_home_palette) {
-                page(group.title,{ tvAmbilight(t) })
-                for(choice in group.choices) button(choice.title+(if(choice.id==group.selectedId) " · Selected" else ""),R.drawable.smart_home_palette) {
+        if(t.styles.isNotEmpty() || styleGroups.isNotEmpty()) button("Style",R.drawable.smart_home_palette,"style") {
+            page("Ambilight style",{ tvAmbilight(t) },"tv-ambilight-styles")
+            if(styleGroups.isNotEmpty()) for(group in styleGroups) button(group.title+(if(group.active) " · Active" else ""),R.drawable.smart_home_palette,group.context) {
+                page(group.title,{ tvAmbilight(t) },"tv-ambilight-choice/"+group.context)
+                for(choice in group.choices) button(choice.title+(if(choice.id==group.selectedId) " · Selected" else ""),R.drawable.smart_home_palette,choice.stableId) {
                     run(listOf(HomeAction(ActionKind.TV_AMBILIGHT_MENU,group.context,detail=choice.stableId,name=group.title+" · "+choice.title)))
                 }
                 requestFirstFocus()
-            } else for(style in t.styles) if(style!="OFF") button(style.replace('_',' '),R.drawable.smart_home_palette) {
+            } else for(style in t.styles) if(style!="OFF") button(style.replace('_',' '),R.drawable.smart_home_palette,style) {
                 run(listOf(HomeAction(ActionKind.TV_AMBILIGHT_STYLE,detail=style,name=style)))
             }
             requestFirstFocus()
         }
         for(control in t.menu.filter { it.type==TvMenuType.SLIDER }) button(control.title+" · "+control.value,
-            if(control.context=="ambilight_brightness") R.drawable.smart_home_brightness_6 else R.drawable.smart_home_palette) {
+            if(control.context=="ambilight_brightness") R.drawable.smart_home_brightness_6 else R.drawable.smart_home_palette,control.context) {
             page("Ambilight · "+control.title,{ tvAmbilight(t) })
             slider(control.title,control.min,control.max,control.value,control.step) {
                 run(listOf(HomeAction(ActionKind.TV_AMBILIGHT_MENU,control.context,value=it,name=control.title)))
             }
             requestFirstFocus()
         }
-        if(t.huePower!=null) button("Advanced",R.drawable.smart_home_tune) {
-            page("Ambilight · Advanced",{ tvAmbilight(t) })
-            button(if(t.huePower=="On") "Ambilight + Hue off" else "Ambilight + Hue on",R.drawable.smart_home_lightbulb) {
+        if(t.huePower!=null) button("Advanced",R.drawable.smart_home_tune,"advanced") {
+            page("Ambilight · Advanced",{ tvAmbilight(t) },"tv-ambilight-advanced")
+            button(if(t.huePower=="On") "Ambilight + Hue off" else "Ambilight + Hue on",R.drawable.smart_home_lightbulb,"hue-power") {
                 run(listOf(HomeAction(if(t.huePower=="On") ActionKind.TV_AMBILIGHT_HUE_OFF else ActionKind.TV_AMBILIGHT_HUE_ON)))
             }
             requestFirstFocus()
@@ -802,7 +965,7 @@ internal class SmartHomePanel(
         requestFirstFocus()
     }
     private fun soundbar(refresh:Boolean=false) {
-        page("Soundbar",::deviceControls)
+        page("Soundbar",::deviceControls,"soundbar")
         val config=cfg
         if(config.soundbarEndpoint()==null) { label("Connect the soundbar in Luncher settings. Local IP Control must be enabled.");requestFirstFocus();return }
         val cached=soundbarCache
@@ -810,29 +973,29 @@ internal class SmartHomePanel(
         task({ SoundbarClient().snapshot(config) }) { t -> soundbarCache=t;showSoundbar(t) }
     }
     private fun showSoundbar(t:SoundbarSnapshot) {
-        page("Soundbar",::deviceControls)
-        if(t.power!=null || t.volume!=null || t.muted!=null) button("Power & sound",R.drawable.smart_home_power_settings_new) { soundbarBasic(t) }
-        if(t.input!=null) button("Input · "+t.input,R.drawable.smart_home_input) { soundbarValues("Input",SoundbarClient.inputs,ActionKind.SOUNDBAR_INPUT,t) }
-        if(t.mode!=null) button("Sound mode · "+t.mode,R.drawable.smart_home_surround_sound) { soundbarValues("Sound mode",SoundbarClient.modes,ActionKind.SOUNDBAR_MODE,t) }
-        if(t.codec!=null) button("Audio info",R.drawable.smart_home_info) {
+        page("Soundbar",::deviceControls,"soundbar")
+        if(t.power!=null || t.volume!=null || t.muted!=null) button("Power & sound",R.drawable.smart_home_power_settings_new,"power-sound") { soundbarBasic(t) }
+        if(t.input!=null) button("Input · "+t.input,R.drawable.smart_home_input,"input") { soundbarValues("Input",SoundbarClient.inputs,ActionKind.SOUNDBAR_INPUT,t) }
+        if(t.mode!=null) button("Sound mode · "+t.mode,R.drawable.smart_home_surround_sound,"mode") { soundbarValues("Sound mode",SoundbarClient.modes,ActionKind.SOUNDBAR_MODE,t) }
+        if(t.codec!=null) button("Audio info",R.drawable.smart_home_info,"audio-info") {
             page("Soundbar · Audio info",{ showSoundbar(t) })
             label("Audio format: "+t.codec);label("Input: "+(t.input ?: "Unavailable"));requestFirstFocus()
         }
         requestFirstFocus()
     }
     private fun soundbarBasic(t:SoundbarSnapshot) {
-        page("Soundbar · Power & sound",{ showSoundbar(t) })
-        if(t.power!=null) button(if(t.power) "Power off" else "Power on",R.drawable.smart_home_power_settings_new) { run(listOf(HomeAction(if(t.power) ActionKind.SOUNDBAR_POWER_OFF else ActionKind.SOUNDBAR_POWER_ON))) }
-        if(t.volume!=null) button("Volume · "+t.volume,R.drawable.smart_home_volume_up) {
+        page("Soundbar · Power & sound",{ showSoundbar(t) },"soundbar-basic")
+        if(t.power!=null) button(if(t.power) "Power off" else "Power on",R.drawable.smart_home_power_settings_new,"power") { run(listOf(HomeAction(if(t.power) ActionKind.SOUNDBAR_POWER_OFF else ActionKind.SOUNDBAR_POWER_ON))) }
+        if(t.volume!=null) button("Volume · "+t.volume,R.drawable.smart_home_volume_up,"volume") {
             page("Soundbar volume",{ soundbarBasic(t) })
             slider("Volume",0,100,t.volume) { run(listOf(HomeAction(ActionKind.SOUNDBAR_VOLUME,value=it))) };requestFirstFocus()
         }
-        if(t.muted!=null) button(if(t.muted) "Unmute" else "Mute",R.drawable.smart_home_volume_off) { run(listOf(HomeAction(if(t.muted) ActionKind.SOUNDBAR_UNMUTE else ActionKind.SOUNDBAR_MUTE))) }
+        if(t.muted!=null) button(if(t.muted) "Unmute" else "Mute",R.drawable.smart_home_volume_off,"mute") { run(listOf(HomeAction(if(t.muted) ActionKind.SOUNDBAR_UNMUTE else ActionKind.SOUNDBAR_MUTE))) }
         requestFirstFocus()
     }
     private fun soundbarValues(title:String,values:List<String>,kind:ActionKind,t:SoundbarSnapshot) {
-        page(title,{ showSoundbar(t) })
-        for(value in values) button(value.replace('_',' '),if(kind==ActionKind.SOUNDBAR_INPUT) R.drawable.smart_home_input else R.drawable.smart_home_surround_sound) { run(listOf(HomeAction(kind,detail=value,name=value))) }
+        page(title,{ showSoundbar(t) },"soundbar-values/"+kind.name)
+        for(value in values) button(value.replace('_',' '),if(kind==ActionKind.SOUNDBAR_INPUT) R.drawable.smart_home_input else R.drawable.smart_home_surround_sound,value) { run(listOf(HomeAction(kind,detail=value,name=value))) }
         label("The soundbar may reject some local values; changes are checked by readback.")
         requestFirstFocus()
     }
@@ -930,13 +1093,13 @@ internal class SmartHomePanel(
     internal fun setSlideClosing(closing:Boolean) {
         slideClosing=closing
         if(closing) {
-            cancelHold();centerHeld=false;moveStartedByHold=false
+            cancelHold();cancelRowHold();if(rowMove!=null) cancelRowMove();centerHeld=false;moveStartedByHold=false
             cancelPendingInputEvents()
         }
     }
 
     override fun dispatchTouchEvent(event:android.view.MotionEvent):Boolean {
-        if(slideClosing) return true
+        if(slideClosing || rowMove!=null) return true
         return super.dispatchTouchEvent(event)
     }
 
@@ -954,11 +1117,12 @@ internal class SmartHomePanel(
             else if(event.action==KeyEvent.ACTION_UP) blockedSlideKeys.remove(event.keyCode)
             return true
         }
+        if(dispatchRowMove(event)) return true
         if(event.keyCode==KeyEvent.KEYCODE_BACK) {
             if(event.action==KeyEvent.ACTION_UP) { if(moveDraft!=null) cancelMove() else if(busy) close() else backPage?.invoke() ?: close() }
             return true
         }
         return super.dispatchKeyEvent(event)
     }
-    fun dispose() { disposed=true;stopHueObservation?.invoke();stopHueObservation=null;toggleReadGeneration++;launcherToggle=null;blockedSlideKeys.clear();cancelHold();clearMove();request++;worker.shutdown() }
+    fun dispose() { disposed=true;stopHueObservation?.invoke();stopHueObservation=null;toggleReadGeneration++;launcherToggle=null;blockedSlideKeys.clear();cancelHold();cancelRowHold();rowMove=null;menuRows.clear();clearMove();request++;worker.shutdown() }
 }
