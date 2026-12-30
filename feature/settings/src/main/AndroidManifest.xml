@@ -58,8 +58,10 @@
             android:enabled="@bool/luncher_shizuku_supported"
             android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
         <activity android:name=".smarthome.SmartHomeSettingsActivity" android:exported="false"
+            android:process=":control_center"
             android:theme="@style/Theme.Luncher.Settings.FullScreen" />
         <service android:name=".smarthome.SmartHomeHotkeyService"
+            android:process=":control_center"
             android:exported="true"
             android:label="@string/settings_smart_home"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">

@@ -12,6 +12,9 @@ class LuncherApplication : Application(), HomeGraph.Owner, SettingsGraph.Owner {
 
     override fun onCreate() {
         super.onCreate()
+        // The accessibility overlay and its own editor share one lightweight process.
+        // Do not start main-launcher lifecycle tracking or Shizuku callbacks there.
+        if(android.os.Build.VERSION.SDK_INT>=28 && Application.getProcessName()=="$packageName:control_center") return
         Foreground.register(this)
         registerActivityLifecycleCallbacks(object:ActivityLifecycleCallbacks {
             override fun onActivityStarted(activity:android.app.Activity) {}
