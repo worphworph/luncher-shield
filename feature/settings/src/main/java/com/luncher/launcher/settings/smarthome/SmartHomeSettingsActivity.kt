@@ -43,6 +43,7 @@ class SmartHomeSettingsActivity:Activity() {
     private var draftIconColor:Int?=null
     private var draftIconOpacity:Int=100
     private var configuringCenter=false
+    private var configuringColors=false
     private var draftFirstActionSelected=false
     private val draftActions=mutableListOf<HomeAction>()
     override fun onCreate(state:Bundle?) {
@@ -51,7 +52,7 @@ class SmartHomeSettingsActivity:Activity() {
         showMain()
         if(android.os.Build.VERSION.SDK_INT>=33) onBackInvokedDispatcher.registerOnBackInvokedCallback(
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
-            if(editing || configuringCenter) showMain() else finish()
+            if(configuringColors) centerAppearance("Colors") else if(editing || configuringCenter) showMain() else finish()
         }
     }
     override fun onResume() { super.onResume(); if(::store.isInitialized && !editing && !working && !configuringCenter) showMain() }
@@ -79,7 +80,7 @@ class SmartHomeSettingsActivity:Activity() {
         }
     }
     private fun showMain() {
-        editing=false;configuringCenter=false; screen("Smart Home")
+        editing=false;configuringCenter=false;configuringColors=false; screen("Smart Home")
         val cfg=store.read()
         button(if(cfg.enabled) "Smart Home: On" else "Smart Home: Off") {
             save { it.copy(enabled=!it.enabled) };showMain()
@@ -529,20 +530,19 @@ class SmartHomeSettingsActivity:Activity() {
         }
         dialog.show()
     }
-    private fun choosePanelBrightness(appearance:ControlCenterAppearance) {
-        val draft=PanelBrightnessDraft(appearance)
+    private fun chooseAppearanceGroup(group:CenterAppearanceGroup,appearance:ControlCenterAppearance) {
+        val draft=CenterAppearanceDraft(group,appearance)
         val panel=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(10),dp(18),dp(10))}
         val sliders=mutableListOf<SeekBar>()
-        val names=listOf("SDR","HDR10","Dolby Vision")
-        for((index,name) in names.withIndex()) {
-            val label=TextView(this).apply {text="$name · ${draft[index]}%"}
+        for((index,item) in group.sliders.withIndex()) {
+            val label=TextView(this).apply {text="${item.label} · ${item.display(draft[index])}"}
             val bar=SeekBar(this).apply {
-                id=View.generateViewId();max=PanelBrightnessDraft.STEPS;progress=draft.progress(index)
-                keyProgressIncrement=1;isFocusable=true;isFocusableInTouchMode=true;contentDescription=name
+                id=View.generateViewId();max=item.steps;progress=draft.progress(index)
+                keyProgressIncrement=1;isFocusable=true;isFocusableInTouchMode=true;contentDescription=item.label
                 setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(bar:SeekBar,p:Int,fromUser:Boolean) {
                         if(fromUser) draft.setProgress(index,p)
-                        label.text="$name · ${draft[index]}%"
+                        label.text="${item.label} · ${item.display(draft[index])}"
                     }
                     override fun onStartTrackingTouch(bar:SeekBar)=Unit
                     override fun onStopTrackingTouch(bar:SeekBar)=Unit
@@ -550,8 +550,8 @@ class SmartHomeSettingsActivity:Activity() {
             }
             panel.addView(label);panel.addView(bar);sliders.add(bar)
         }
-        val dialog=AlertDialog.Builder(this).setTitle("Panel brightness").setView(panel)
-            .setPositiveButton("OK") { _,_->save { it.copy(appearance=draft.applyTo(it.appearance)) };centerAppearance() }
+        val dialog=AlertDialog.Builder(this).setTitle(group.title).setView(panel)
+            .setPositiveButton("OK") { _,_->save { it.copy(appearance=draft.applyTo(it.appearance)) };centerAppearance(group.title) }
             .setNegativeButton("Cancel",null).create()
         dialog.setOnShowListener {
             val ok=dialog.getButton(AlertDialog.BUTTON_POSITIVE);val cancel=dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
@@ -572,37 +572,45 @@ class SmartHomeSettingsActivity:Activity() {
         }
         dialog.show()
     }
-    private fun centerAppearance() {
-        configuringCenter=true;screen("Control Center appearance")
+    private fun centerAppearance(focus:String?=null) {
+        configuringCenter=true;configuringColors=false;screen("Control Center appearance")
         val a=store.read().appearance
-        button("Corner radius · ${a.radius} dp") { number("Corner radius",0,24,a.radius,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(radius=v)) };centerAppearance() } }
-        button("Panel width · ${if(a.widthPercent==20) "20.16% (default)" else "${a.widthPercent}%"}") { number("Panel width (%)",18,28,a.widthPercent,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(widthPercent=v)) };centerAppearance() } }
-        button("Shortcut text size · ${a.shortcutTextPercent}%") { number("Shortcut text size (%)",25,200,a.shortcutTextPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutTextPercent=v)) };centerAppearance() } }
-        button("Shortcut icon size · ${a.shortcutIconPercent}%") { number("Shortcut icon size (%)",25,200,a.shortcutIconPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconPercent=v)) };centerAppearance() } }
-        button("Shortcut vertical padding · ${a.shortcutVerticalPadding} dp") { number("Shortcut vertical padding (dp)",0,50,a.shortcutVerticalPadding,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutVerticalPadding=v)) };centerAppearance() } }
-        button("Shortcut icon / label spacing · ${a.shortcutIconLabelGap} dp") { number("Shortcut icon / label spacing (dp)",0,50,a.shortcutIconLabelGap,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(shortcutIconLabelGap=v)) };centerAppearance() } }
-        button("List text and icon size · ${a.listTextPercent}%") { number("List text and icon size (%)",25,200,a.listTextPercent,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(listTextPercent=v)) };centerAppearance() } }
-        button("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity)) };centerAppearance() } }
-        button("Panel border & separators") {
+        for(group in CenterAppearanceGroup.entries) {
+            button(group.title) { chooseAppearanceGroup(group,a) }.apply {
+                if(focus==group.title || (focus==null && group==CenterAppearanceGroup.PANEL_SIZE)) requestFocus()
+            }
+        }
+        button("Colors") { centerColors() }.apply {if(focus=="Colors") requestFocus()}
+        if(android.os.Build.VERSION.SDK_INT<23 || checkSelfPermission("android.permission.READ_LOGS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+            label("Automatic playback brightness needs one-time ADB permission. Unknown playback mode keeps 100%.")
+        button("Reset appearance") { save { it.copy(appearance=ControlCenterAppearance()) };centerAppearance("Reset appearance") }.apply {
+            if(focus=="Reset appearance") requestFocus()
+        }
+        button("Back") { showMain() }
+    }
+    private fun centerColors(focus:String?=null) {
+        configuringCenter=true;configuringColors=true;screen("Colors")
+        val a=store.read().appearance
+        fun colorEntry(title:String,action:()->Unit)=button(title,action).apply {
+            if(focus==title || (focus==null && title=="Panel color")) requestFocus()
+        }
+        colorEntry("Panel color") { chooseCenterColor("Panel color",a.panel,a.opacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(panel=v ?: a.panel,opacity=opacity)) };centerColors("Panel color") } }
+        colorEntry("Panel border & separators") {
             chooseCenterColorDraft("Panel border & separators",a.panelBorderColor,a.panelBorderOpacity,true,
                 0xff6a7b8d.toInt(),a.rightEdgeOpacity) { color,opacity,right ->
                 save { c -> c.copy(appearance=c.appearance.copy(panelBorderColor=color,panelBorderOpacity=opacity,rightEdgeOpacity=right ?: a.rightEdgeOpacity)) }
-                centerAppearance()
+                centerColors("Panel border & separators")
             }
         }
-        button("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity)) };centerAppearance() } }
-        button("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity)) };centerAppearance() } }
-        button("Frame focus color") { chooseCenterColor("Frame focus color",a.frameFocusColor,a.frameFocusOpacity) { v,opacity -> save { c -> val old=c.appearance;val color=v ?: old.frameFocusColor;c.copy(appearance=old.copy(frameFocusColor=color,frameFocusOpacity=opacity,moveFocusColor=if(color!=a.frameFocusColor) color else old.moveFocusColor)) };centerAppearance() } }
-        button("Moving item color") { chooseCenterColor("Moving item color",a.movingItemColor,a.movingItemOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(movingItemColor=v ?: a.movingItemColor,movingItemOpacity=opacity)) };centerAppearance() } }
-        button("Text color") { chooseCenterColor("Text color",a.textColor,a.textOpacity,true,com.luncher.domain.appearance.adaptiveForeground(a.surface)) { v,opacity -> save { it.copy(appearance=it.appearance.copy(textColor=v,textOpacity=opacity)) };centerAppearance() } }
-        button("Panel brightness") { choosePanelBrightness(a) }
-        if(android.os.Build.VERSION.SDK_INT<23 || checkSelfPermission("android.permission.READ_LOGS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
-            label("Automatic playback brightness needs one-time ADB permission. Unknown playback mode keeps 100%.")
-        button("Reset appearance") { save { it.copy(appearance=ControlCenterAppearance()) };centerAppearance() }
-        button("Back") { showMain() }
+        colorEntry("Tile / row color") { chooseCenterColor("Tile / row color",a.surface,a.surfaceOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(surface=v ?: a.surface,surfaceOpacity=opacity)) };centerColors("Tile / row color") } }
+        colorEntry("Focus color") { chooseCenterColor("Focus color",a.accent,a.focusOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(accent=v ?: a.accent,focusOpacity=opacity)) };centerColors("Focus color") } }
+        colorEntry("Frame focus color") { chooseCenterColor("Frame focus color",a.frameFocusColor,a.frameFocusOpacity) { v,opacity -> save { c -> val old=c.appearance;val color=v ?: old.frameFocusColor;c.copy(appearance=old.copy(frameFocusColor=color,frameFocusOpacity=opacity,moveFocusColor=if(color!=a.frameFocusColor) color else old.moveFocusColor)) };centerColors("Frame focus color") } }
+        colorEntry("Moving item color") { chooseCenterColor("Moving item color",a.movingItemColor,a.movingItemOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(movingItemColor=v ?: a.movingItemColor,movingItemOpacity=opacity)) };centerColors("Moving item color") } }
+        colorEntry("Text color") { chooseCenterColor("Text color",a.textColor,a.textOpacity,true,com.luncher.domain.appearance.adaptiveForeground(a.surface)) { v,opacity -> save { it.copy(appearance=it.appearance.copy(textColor=v,textOpacity=opacity)) };centerColors("Text color") } }
+        button("Back") { centerAppearance("Colors") }
     }
     private fun quickActions() {
-        configuringCenter=true;screen("Control Center quick actions")
+        configuringCenter=true;configuringColors=false;screen("Control Center quick actions")
         val actions=store.read().quickActions
         val manufacturer=android.os.Build.MANUFACTURER
         fun available():List<QuickAction> {
@@ -751,5 +759,5 @@ class SmartHomeSettingsActivity:Activity() {
         })
     }
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-    override fun onBackPressed() { if(editing || configuringCenter) showMain() else super.onBackPressed() }
+    override fun onBackPressed() { if(configuringColors) centerAppearance("Colors") else if(editing || configuringCenter) showMain() else super.onBackPressed() }
 }
