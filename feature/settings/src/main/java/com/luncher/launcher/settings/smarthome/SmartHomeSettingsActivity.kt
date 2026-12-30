@@ -83,6 +83,11 @@ class SmartHomeSettingsActivity:Activity() {
         button(if(cfg.enabled) "Smart Home: On" else "Smart Home: Off") {
             save { it.copy(enabled=!it.enabled) };showMain()
         }.requestFocus()
+        button("Control Center appearance") { centerAppearance() }
+        button("Control Center quick actions") { quickActions() }
+        label("Custom shortcuts and profiles")
+        for((index,p) in cfg.profiles.withIndex()) showIcon(button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) },p.icon,p.materialIcon,p.iconColor)
+        button("New shortcut / profile") { editProfile(null,HomeProfile("",emptyList())) }
         label("Optional local control. No background polling. The global hotkey needs Android Accessibility permission; it observes only the assigned non-text remote key and does not read screen content. Other hotkey accessibility services may take precedence.")
         button("Accessibility permission: "+if(accessibilityEnabled()) "Granted" else "Not granted") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -112,11 +117,6 @@ class SmartHomeSettingsActivity:Activity() {
             save { it.copy(soundbarIp="",soundbarPin="") };showMain()
         }
         label("Local IP Control must be enabled on the soundbar. No cloud account or credentials are used.")
-        button("Control Center appearance") { centerAppearance() }
-        button("Control Center quick actions") { quickActions() }
-        label("Custom shortcuts and profiles")
-        for((index,p) in cfg.profiles.withIndex()) showIcon(button("${p.name} · ${p.actions.size} actions") { editProfile(index,p) },p.icon,p.materialIcon,p.iconColor)
-        button("New shortcut / profile") { editProfile(null,HomeProfile("",emptyList())) }
     }
     private fun stopCapture() { capture=false;keyDown=0;SmartHomeHotkeyService.configuring=false }
     override fun dispatchKeyEvent(event:KeyEvent):Boolean {

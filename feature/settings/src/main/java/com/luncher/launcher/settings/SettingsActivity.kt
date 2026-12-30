@@ -224,13 +224,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun findRemote() {
-        val pkg="com.nvidia.remotelocator"
-        val component=android.content.ComponentName(pkg,"com.nvidia.remotelocator.ShieldRemoteLocatorActivity")
-        val available=runCatching {
-            val info=packageManager.getActivityInfo(component,0)
-            info.enabled && info.exported && (info.permission.isNullOrEmpty() || checkCallingOrSelfPermission(info.permission)==android.content.pm.PackageManager.PERMISSION_GRANTED)
-        }.getOrDefault(false)
-        if(available && runCatching { startActivity(Intent(Intent.ACTION_VIEW).setComponent(component)) }.isSuccess) return
+        if(launchRemoteLocator(this)) return
         Toast.makeText(this,"Open Remotes & Accessories → SHIELD Accessories → SHIELD remote → Find this remote.",Toast.LENGTH_LONG).show()
         openSystemSettings()
     }
@@ -689,6 +683,21 @@ class SettingsActivity : Activity() {
 
     companion object {
         private const val CONTROL_CENTER_ENTRY="com.luncher.launcher.settings.CONTROL_CENTER_ENTRY"
+        /** The same NVIDIA locator action, without opening Luncher's Settings first. */
+        internal fun launchRemoteLocator(context:android.content.Context):Boolean {
+            val pkg="com.nvidia.remotelocator"
+            val component=android.content.ComponentName(pkg,"com.nvidia.remotelocator.ShieldRemoteLocatorActivity")
+            val available=runCatching {
+                val info=context.packageManager.getActivityInfo(component,0)
+                info.enabled && info.exported && (info.permission.isNullOrEmpty() || context.checkCallingOrSelfPermission(info.permission)==android.content.pm.PackageManager.PERMISSION_GRANTED)
+            }.getOrDefault(false)
+            if(!available) return false
+            return runCatching {
+                val intent=Intent(Intent.ACTION_VIEW).setComponent(component)
+                if(context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            }.isSuccess
+        }
         internal fun controlCenterIntent(context:android.content.Context,entry:String)=Intent(context,SettingsActivity::class.java).putExtra(CONTROL_CENTER_ENTRY,entry)
         private const val IMPORT_SCL = 201
         private const val IMPORT_PROFILE = 202

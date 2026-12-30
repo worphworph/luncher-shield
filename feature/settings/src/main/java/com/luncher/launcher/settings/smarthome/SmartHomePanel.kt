@@ -50,6 +50,11 @@ internal fun cycleModeTitle(mode:String?):String?=when(mode) {
     "GAME"->"Game Pro"
     else->null
 }
+/** Verified actions and expected asynchronous Hue scene/fade requests are quiet.
+ * Readback mismatches and genuine failures remain visible; no protocol semantics change. */
+internal fun ActionResult.needsUserFeedback():Boolean = !success ||
+    !(message=="Verified" || message.startsWith("Verified · ") ||
+        (action.kind.area==DeviceArea.LIGHTING && (message=="Accepted · scene recall" || message=="Accepted · transition requested")))
 internal fun HomeProfile.isSingleModeCycle()=actions.size==1 && actions[0].kind==ActionKind.SOUNDBAR_NEXT_MODE
 internal fun shortcutPageCount(count:Int)=maxOf(1,(count+SHORTCUT_PAGE_SIZE-1)/SHORTCUT_PAGE_SIZE)
 internal fun pagedMoveNeighbor(index:Int,count:Int,key:Int):Int? {
@@ -338,6 +343,10 @@ internal class SmartHomePanel(
         when(a) {
             QuickAction.DEVICE_CONTROLS->deviceControls()
             QuickAction.LAUNCHER_SETUP->launcherSetup()
+            QuickAction.FIND_REMOTE->{
+                if(!SettingsActivity.launchRemoteLocator(context)) message("Remote finder is unavailable.")
+                // Keep this overlay and its current focus. Do not open ordinary Launcher Settings.
+            }
             else->{
                 val intent=when(a) {
                     QuickAction.SYSTEM_SETTINGS->Intent(android.provider.Settings.ACTION_SETTINGS)
@@ -754,17 +763,18 @@ internal class SmartHomePanel(
             if(actions.any { it.kind.area==DeviceArea.TV }) tvCache=null
             if(actions.any { it.kind.area==DeviceArea.SOUNDBAR }) soundbarCache=null
             if(modeChange) { cycleMode=actual;updateCycleTiles() }
+            val problems=results.filter { it.needsUserFeedback() }
             if(cycle) {
-                // Do not replace the root with Result and do not move focus on success or mismatch.
-                // The displayed mode always comes from the actual fresh read, never the attempted write.
+                // Keep the current shortcut and actual readback. Only problems need a notice.
                 message("")
-                android.widget.Toast.makeText(context,results.joinToString(" · ") { it.message }.ifBlank { "No command result" },android.widget.Toast.LENGTH_SHORT).show()
-            } else if(results.isNotEmpty() && results.all { it.message.startsWith("Verified") }) {
+                if(problems.isNotEmpty() || results.isEmpty())
+                    android.widget.Toast.makeText(context,problems.joinToString(" · ") { it.message }.ifBlank { "No command result" },android.widget.Toast.LENGTH_SHORT).show()
+            } else if(results.isNotEmpty() && problems.isEmpty()) {
                 returnPage()
-                android.widget.Toast.makeText(context,results.joinToString(" · ") { it.message },android.widget.Toast.LENGTH_SHORT).show()
             } else {
                 page("Result",returnPage)
-                for(r in results) label(r.action.pretty()+" · "+r.message)
+                if(results.isEmpty()) label("No command result")
+                for(r in problems) label(r.action.pretty()+" · "+r.message)
                 requestFirstFocus()
             }
         }
