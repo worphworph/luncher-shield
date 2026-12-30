@@ -454,6 +454,7 @@ internal class SmartHomePanel(
                     latest.copy(menuOrders=saved)
                 }
             }
+            Unit
         }
         if(result.isFailure) {
             cancelRowMove();message("Menu order could not be saved. Try again.");return
