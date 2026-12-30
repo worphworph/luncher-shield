@@ -529,6 +529,49 @@ class SmartHomeSettingsActivity:Activity() {
         }
         dialog.show()
     }
+    private fun choosePanelBrightness(appearance:ControlCenterAppearance) {
+        val draft=PanelBrightnessDraft(appearance)
+        val panel=LinearLayout(this).apply {orientation=LinearLayout.VERTICAL;setPadding(dp(18),dp(10),dp(18),dp(10))}
+        val sliders=mutableListOf<SeekBar>()
+        val names=listOf("SDR","HDR10","Dolby Vision")
+        for((index,name) in names.withIndex()) {
+            val label=TextView(this).apply {text="$name · ${draft[index]}%"}
+            val bar=SeekBar(this).apply {
+                id=View.generateViewId();max=PanelBrightnessDraft.STEPS;progress=draft.progress(index)
+                keyProgressIncrement=1;isFocusable=true;isFocusableInTouchMode=true;contentDescription=name
+                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar:SeekBar,p:Int,fromUser:Boolean) {
+                        if(fromUser) draft.setProgress(index,p)
+                        label.text="$name · ${draft[index]}%"
+                    }
+                    override fun onStartTrackingTouch(bar:SeekBar)=Unit
+                    override fun onStopTrackingTouch(bar:SeekBar)=Unit
+                })
+            }
+            panel.addView(label);panel.addView(bar);sliders.add(bar)
+        }
+        val dialog=AlertDialog.Builder(this).setTitle("Panel brightness").setView(panel)
+            .setPositiveButton("OK") { _,_->save { it.copy(appearance=draft.applyTo(it.appearance)) };centerAppearance() }
+            .setNegativeButton("Cancel",null).create()
+        dialog.setOnShowListener {
+            val ok=dialog.getButton(AlertDialog.BUTTON_POSITIVE);val cancel=dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+            for(b in listOf(ok,cancel)) if(b.id==View.NO_ID) b.id=View.generateViewId()
+            for(i in sliders.indices) {
+                val up=if(i==0) sliders[0] else sliders[i-1]
+                val down:View=if(i==sliders.lastIndex) ok else sliders[i+1]
+                sliders[i].nextFocusUpId=up.id;sliders[i].nextFocusDownId=down.id
+                sliders[i].setOnKeyListener { _,key,event ->
+                    if(horizontalSliderBoundary(sliders[i],key)) true
+                    else if(key!=KeyEvent.KEYCODE_DPAD_UP && key!=KeyEvent.KEYCODE_DPAD_DOWN) false
+                    else {if(event.action==KeyEvent.ACTION_DOWN) (if(key==KeyEvent.KEYCODE_DPAD_UP) up else down).requestFocus();true}
+                }
+            }
+            ok.nextFocusUpId=sliders.last().id;cancel.nextFocusUpId=sliders.last().id
+            ok.nextFocusLeftId=cancel.id;cancel.nextFocusRightId=ok.id
+            sliders.first().requestFocus()
+        }
+        dialog.show()
+    }
     private fun centerAppearance() {
         configuringCenter=true;screen("Control Center appearance")
         val a=store.read().appearance
@@ -552,9 +595,7 @@ class SmartHomeSettingsActivity:Activity() {
         button("Frame focus color") { chooseCenterColor("Frame focus color",a.frameFocusColor,a.frameFocusOpacity) { v,opacity -> save { c -> val old=c.appearance;val color=v ?: old.frameFocusColor;c.copy(appearance=old.copy(frameFocusColor=color,frameFocusOpacity=opacity,moveFocusColor=if(color!=a.frameFocusColor) color else old.moveFocusColor)) };centerAppearance() } }
         button("Moving item color") { chooseCenterColor("Moving item color",a.movingItemColor,a.movingItemOpacity) { v,opacity -> save { it.copy(appearance=it.appearance.copy(movingItemColor=v ?: a.movingItemColor,movingItemOpacity=opacity)) };centerAppearance() } }
         button("Text color") { chooseCenterColor("Text color",a.textColor,a.textOpacity,true,com.luncher.domain.appearance.adaptiveForeground(a.surface)) { v,opacity -> save { it.copy(appearance=it.appearance.copy(textColor=v,textOpacity=opacity)) };centerAppearance() } }
-        button("SDR brightness · ${a.sdrBrightness}%") { number("SDR brightness (%)",10,200,a.sdrBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(sdrBrightness=v)) };centerAppearance() } }
-        button("HDR10 brightness · ${a.hdr10Brightness}%") { number("HDR10 brightness (%)",10,200,a.hdr10Brightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(hdr10Brightness=v)) };centerAppearance() } }
-        button("Dolby Vision brightness · ${a.dolbyBrightness}%") { number("Dolby Vision brightness (%)",10,200,a.dolbyBrightness,5,stayOnHorizontalBounds=true) { v -> save { it.copy(appearance=it.appearance.copy(dolbyBrightness=v)) };centerAppearance() } }
+        button("Panel brightness") { choosePanelBrightness(a) }
         if(android.os.Build.VERSION.SDK_INT<23 || checkSelfPermission("android.permission.READ_LOGS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
             label("Automatic playback brightness needs one-time ADB permission. Unknown playback mode keeps 100%.")
         button("Reset appearance") { save { it.copy(appearance=ControlCenterAppearance()) };centerAppearance() }
