@@ -107,8 +107,20 @@ class ControlCenterProcessIsolationTest {
                 assertEquals("android.widget.SeekBar",focusedClass());assertTrue(device.pressDPadRight())
                 assertTrue(device.wait(Until.hasObject(By.text("7")),5000))
                 val ok=By.res("android:id/button1");assertTrue(device.wait(Until.hasObject(ok),5000))
-                device.findObject(ok).click()
-                assertTrue(waitFor({runCatching {read().getJSONObject("appearance").optInt("radius")==7}.getOrDefault(false)}))
+                // Confirm by remote, not UiAutomation touch (which can leave focus on the slider).
+                instrumentation.setInTouchMode(false)
+                for(step in 0..6) {
+                    if(device.findObject(By.focused(true))?.resourceName=="android:id/button1") break
+                    if(device.findObject(By.focused(true))?.resourceName=="android:id/button2") device.pressDPadRight()
+                    else device.pressDPadDown()
+                    SystemClock.sleep(100)
+                }
+                assertEquals("Expected positive button focused","android:id/button1",device.findObject(By.focused(true))?.resourceName)
+                assertTrue(device.pressDPadCenter())
+                assertTrue("Dialog must close",device.wait(Until.gone(ok),5000))
+                val persisted=waitFor({runCatching {read().getJSONObject("appearance").optInt("radius")==7}.getOrDefault(false)})
+                android.util.Log.i("TestRunner","ISOLATION_RADIUS persisted="+runCatching {read().optJSONObject("appearance")?.optInt("radius")}.getOrNull())
+                assertTrue("Radius persistence",persisted)
             }
             instrumentation.runOnMainSync {
                 val c=SmartHomeHotkeyService::class.java.getDeclaredField("config").apply {isAccessible=true}.get(service)
