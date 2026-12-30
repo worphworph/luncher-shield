@@ -184,8 +184,7 @@ internal class SmartHomePanel(
     private val panelColor=appearance.panel
     private val rowColor=appearance.surface
     
-    private fun mix(a:Int,b:Int,f:Float)=Color.argb(255,(Color.red(a)*(1-f)+Color.red(b)*f).toInt(),
-        (Color.green(a)*(1-f)+Color.green(b)*f).toInt(),(Color.blue(a)*(1-f)+Color.blue(b)*f).toInt())
+    private fun mix(a:Int,b:Int,f:Float)=centerColorMix(a,b,f)
     private val focusTop=mix(rowColor,accent,.24f)
     private val focusBottom=mix(rowColor,accent,.12f)
     private val rowText=appearance.textColor ?: adaptiveForeground(rowColor)
