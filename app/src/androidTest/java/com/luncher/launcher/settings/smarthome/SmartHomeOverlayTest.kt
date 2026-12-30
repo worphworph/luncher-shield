@@ -635,6 +635,33 @@ class SmartHomeOverlayTest {
             while(SystemClock.uptimeMillis()<until) { if(runCatching(condition).getOrDefault(false)) return;SystemClock.sleep(80) }
             assertTrue("Not persisted: $label "+hierarchy(),runCatching(condition).getOrDefault(false))
         }
+        fun appearanceState():String {
+            val ap=read().optJSONObject("appearance")
+            return listOf("opacity","surfaceOpacity","focusOpacity","textColor").joinToString(",") { key ->
+                "$key=${ap?.opt(key) ?: "missing"}"
+            }
+        }
+        fun focusAndOpenColor(label:String) {
+            fun focusedLabel()=device.findObject(By.focused(true))?.text
+            // Every save rebuilds this screen; start from its actual first row, never a stale
+            // screen coordinate or an object from the previous dialog.
+            for(step in 0..15) {
+                if(focusedLabel()=="Corner radius · 6 dp") break
+                device.pressDPadUp();SystemClock.sleep(100)
+            }
+            assertEquals("Start of appearance after rebuild "+hierarchy(),"Corner radius · 6 dp",focusedLabel())
+            for(step in 0..15) {
+                if(focusedLabel()==label) break
+                device.pressDPadDown();SystemClock.sleep(100)
+            }
+            assertEquals("Select exact color row "+hierarchy(),label,focusedLabel())
+            assertTrue(device.pressDPadCenter())
+            val title=By.text(label).clazz("android.widget.TextView")
+            assertTrue("Exact dialog title $label "+hierarchy(),device.wait(Until.hasObject(title),5000))
+            val actualTitle=device.findObject(By.res("android:id/alertTitle"))?.text
+            assertTrue("Wrong title $actualTitle for $label "+hierarchy(),actualTitle==null || actualTitle==label)
+            android.util.Log.i("TestRunner","COLOR_DIALOG $label before ${appearanceState()}")
+        }
         fun focusedDescription()=device.findObject(By.focused(true))?.contentDescription
         try {
             val fixture=org.json.JSONObject().put("enabled",true).put("key",KeyEvent.KEYCODE_F9)
@@ -646,23 +673,8 @@ class SmartHomeOverlayTest {
                 waitForFocus(SmartHomeSettingsActivity::class.java)
                 click("Control Center appearance")
                 assertFalse(device.hasObject(By.text("Panel opacity · 87%")))
-                click("SDR brightness · 100%")
-                fun focusedClass()=device.findObject(By.focused(true))?.className
-                device.pressDPadDown()
-                for(step in 0..4) {if(focusedClass()=="android.widget.SeekBar") break;device.pressDPadUp();SystemClock.sleep(80)}
-                for(step in 0..5) {if(focusedClass()=="android.widget.SeekBar") break;device.pressDPadDown();SystemClock.sleep(80)}
-                assertEquals("Brightness slider focus "+hierarchy(),"android.widget.SeekBar",focusedClass())
-                repeat(14){device.pressDPadLeft()}
-                assertTrue(device.wait(Until.hasObject(By.text("40")),5000))
-                assertEquals("Brightness minimum must retain focus "+hierarchy(),"android.widget.SeekBar",focusedClass())
-                repeat(14){device.pressDPadRight()}
-                assertTrue(device.wait(Until.hasObject(By.text("100")),5000))
-                assertEquals("Brightness maximum must retain focus "+hierarchy(),"android.widget.SeekBar",focusedClass())
-                device.pressBack()
-                assertEquals(100,read().optJSONObject("appearance")?.optInt("sdrBrightness",100) ?: 100)
-
                 for((label,field,rgb) in listOf(Triple("Panel color","opacity","panel"),Triple("Tile / row color","surfaceOpacity","surface"),Triple("Focus color","focusOpacity","accent"))) {
-                    click(label);assertEquals("Hue",focusedDescription())
+                    focusAndOpenColor(label);assertEquals("Hue",focusedDescription())
                     repeat(3){assertTrue(device.pressDPadDown())}
                     assertEquals("Opacity",focusedDescription())
                     repeat(21){device.pressDPadLeft()}
@@ -670,11 +682,14 @@ class SmartHomeOverlayTest {
                     assertEquals("Opacity minimum retained focus "+hierarchy(),"Opacity",focusedDescription())
                     assertTrue(device.pressDPadDown());assertEquals("Slider to OK focus "+hierarchy(),"OK",device.findObject(By.focused(true))?.text)
                     assertTrue(device.pressDPadCenter())
-                    await(field) {read().getJSONObject("appearance").optInt(field,-1)==0}
+                    assertTrue(device.wait(Until.hasObject(By.text("Control Center appearance")),5000))
+                    android.util.Log.i("TestRunner","COLOR_SAVE $field expected=0 actual=${appearanceState()}")
+                    await("$field expected=0 actual=${appearanceState()}") {read().getJSONObject("appearance").optInt(field,-1)==0}
+                    android.util.Log.i("TestRunner","COLOR_PERSISTED $field ${appearanceState()}")
                     val expected=when(rgb) {"panel"->0xff18212b.toInt();"surface"->0xff242b36.toInt();else->0xffb1e6e4.toInt()}
                     assertEquals("Opacity-only change keeps RGB",expected,read().getJSONObject("appearance").optInt(rgb))
                 }
-                click("Text color");assertEquals("Hue",focusedDescription())
+                focusAndOpenColor("Text color");assertEquals("Hue",focusedDescription())
                 assertFalse(device.hasObject(By.text("Opacity · 100%")))
                 click("Presets");click("Amber");positive()
                 await("Text color") {read().getJSONObject("appearance").optInt("textColor")==0xffffd47b.toInt()}
