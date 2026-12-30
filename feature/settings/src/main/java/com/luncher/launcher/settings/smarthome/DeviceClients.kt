@@ -63,6 +63,37 @@ internal class HueClient(private val transport:LanTransport=DirectLanTransport()
         }
         return HueInventory(targets.sortedWith(compareBy<HueTarget>{ it.kind=="Light" }.thenBy { it.name.lowercase() }))
     }
+    /** At most one group and one light read, targeted to a single resource when possible. */
+    fun toggleStatus(config:SmartHomeConfig,targets:Set<String>):HueToggleSnapshot {
+        val selected=targets.filter { target ->
+            val pair=target.split('/')
+            pair.size==2 && pair[0] in listOf("groups","lights") && validId(pair[1])
+        }.toSet()
+        val (version,read)=fadeCoordinator.readToggleStatus {
+            val memberships=mutableMapOf<String,Set<String>>()
+            val states=mutableMapOf<String,HueToggleState>()
+            for(kind in listOf("groups","lights")) {
+                val relevant=selected.filter { it.startsWith("$kind/") }
+                if(relevant.isEmpty()) continue
+                val batch=if(relevant.size>1) runCatching { get(config,"/$kind") }.getOrNull() else null
+                for(target in relevant) {
+                    val id=target.substringAfter('/')
+                    val item=if(relevant.size>1) batch?.optJSONObject(id) else runCatching { get(config,"/$target") }.getOrNull()
+                    val state=item?.optJSONObject("state")
+                    val on=if(kind=="groups") state?.opt("any_on") as? Boolean
+                        else if(state?.opt("reachable")==true) state?.opt("on") as? Boolean else null
+                    states[target]=HueToggleState.fromOn(on)
+                    if(kind=="groups") item?.optJSONArray("lights")?.let { ids ->
+                        memberships[target]=(0 until ids.length()).mapNotNull { i ->
+                            ids.optString(i).takeIf(::validId)
+                        }.toSet()
+                    }
+                }
+            }
+            states.toMap() to memberships.toMap()
+        }
+        return HueToggleSnapshot(config.huePin,version,read.first,read.second)
+    }
     private fun fadeIo(config:SmartHomeConfig)=object:HueFadeIo {
         override val bridge=config.huePin
         private fun light(id:String,item:JSONObject):FadeLight {

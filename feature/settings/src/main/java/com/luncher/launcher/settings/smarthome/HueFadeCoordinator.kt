@@ -7,6 +7,8 @@ import android.util.AtomicFile
 import android.widget.Toast
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicLong
 
 internal data class FadeLight(val id:String,val on:Boolean,val brightness:Int,val reachable:Boolean)
 internal interface HueFadeIo {
@@ -65,6 +67,14 @@ internal class HueFadeCoordinator(
     private class Batch { var cancel:(()->Unit)?=null }
     private val pending=mutableMapOf<String,Batch>()
     private val lastWrite=mutableMapOf<String,Long>()
+    private val revision=AtomicLong()
+    private val observers=CopyOnWriteArrayList<(HueFadeObservation)->Unit>()
+    fun latestRevision():Long=revision.get()
+    fun observeCompletion(observer:(HueFadeObservation)->Unit):()->Unit {
+        observers.add(observer)
+        return { observers.remove(observer) }
+    }
+    @Synchronized fun <T> readToggleStatus(work:()->T):Pair<Long,T> = revision.get() to work()
     private fun key(io:HueFadeIo,id:String)=io.bridge+"/"+id
     private fun relevant(io:HueFadeIo,target:String):Boolean {
         val keys=memory.snapshot().keys+pending.keys
@@ -95,6 +105,7 @@ internal class HueFadeCoordinator(
         return if(wasPending || lamp.brightness==1) saved ?: lamp.brightness else lamp.brightness
     }
     @Synchronized fun toggle(io:HueFadeIo,target:String,fade:Int):String {
+        revision.incrementAndGet()
         val lamps=states(io,target)
         val oldPending=lamps.associate { it.id to (key(io,it.id) in pending) }
         val turnOn=lamps.none { it.on && oldPending[it.id]!=true }
@@ -139,11 +150,14 @@ internal class HueFadeCoordinator(
     @Synchronized private fun finish(io:HueFadeIo,target:String,batch:Batch,ids:List<String>) {
         val affected=ids.filter { pending[key(io,it)]===batch }
         if(affected.isEmpty()) return
+        val eventRevision=revision.incrementAndGet()
+        var observation:List<FadeLight>?=null
         var failed=false
         try {
             // One fresh read protects changes made by another Hue controller; do not
             // overwrite a lamp whose brightness/on state no longer matches our fade.
             val actual=io.lights(target).associateBy { it.id }
+            observation=actual.values.toList()
             val stopped=mutableListOf<String>()
             for(id in affected) {
                 val light=actual[id]
@@ -153,17 +167,22 @@ internal class HueFadeCoordinator(
                 try { write(io,id,false,null,0);stopped.add(id) } catch(_:Exception) { failed=true }
             }
             if(stopped.isNotEmpty()) {
+                observation=null // do not report the before-write state if readback fails
                 val after=io.lights(target).associateBy { it.id }
+                observation=after.values.toList()
                 if(stopped.any { id -> after[id]?.let { !it.on && it.reachable }!=true }) failed=true
             }
         } catch(_:Exception) { failed=true }
         finally { affected.forEach { if(pending[key(io,it)]===batch) pending.remove(key(io,it)) } }
+        val event=HueFadeObservation(io.bridge,eventRevision,target,observation)
+        observers.forEach { runCatching { it(event) } }
         if(failed) onFailure()
     }
 
     /** Existing commands remain unchanged, except safely canceling a pending OFF and
      * restoring our own minimum-brightness state when the next explicit ON requests it. */
     @Synchronized fun ordinary(io:HueFadeIo,target:String,kind:ActionKind,fade:Int,work:()->String):String {
+        revision.incrementAndGet()
         if(!relevant(io,target)) return work()
         val lamps=io.lights(target)
         val wasPending=lamps.associate { it.id to (key(io,it.id) in pending) }

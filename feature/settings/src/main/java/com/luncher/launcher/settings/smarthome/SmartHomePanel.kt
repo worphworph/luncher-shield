@@ -146,6 +146,13 @@ internal class SmartHomePanel(
     private var cycleMode:String?=null
     private var modeReadGeneration=0
     private val cycleTiles=mutableListOf<Pair<Button,HomeProfile>>()
+    private val hueCoordinator by lazy { HueFadeCoordinator.app(context) }
+    private val toggleStatus=HueToggleStatus()
+    private val toggleTiles=mutableListOf<Pair<Button,HomeProfile>>()
+    private var toggleBridge=""
+    private var toggleTargets: Set<String> = emptySet()
+    private var toggleReadGeneration=0L
+    private var stopHueObservation:(()->Unit)?=null
     private var moveOriginal:List<HomeProfile>?=null
     private var moveDraft:MutableList<HomeProfile>?=null
     private var movingIndex:Int?=null
@@ -197,7 +204,8 @@ internal class SmartHomePanel(
         button.stateListAnimator=null;button.elevation=if(appearance.surfaceOpacity==0 && !moving) 0f else dp(2).toFloat()
         if(appearance.surfaceOpacity<35 && !moving) button.setShadowLayer(dp(2).toFloat(),0f,0f,rgb(if(Color.red(rowText)>128) Color.BLACK else Color.WHITE))
         val size=px(if(tile) 34f*appearance.shortcutIconPercent/100f else if(tab)26f else 24f*appearance.listTextPercent/100f)
-        val custom=profile?.let { MaterialIconCatalog.drawable(context,it.materialIcon,rgb(it.iconColor ?: profileColor(it.icon))) }
+        val toggle=profile?.singleHueToggleTarget()?.let(toggleStatus::state)
+        val custom=if(toggle!=null) toggleDrawable(toggle,size) else profile?.let { MaterialIconCatalog.drawable(context,it.materialIcon,rgb(it.iconColor ?: profileColor(it.icon))) }
         val graphic=(custom ?: (if(icon!=0) context.getDrawable(icon)?.mutate() else null))?.apply {
             setBounds(0,0,size,size)
             if(custom==null) setTint(rgb(profile?.let { it.iconColor ?: profileColor(it.icon) } ?: adaptiveForeground(rowColor)))
@@ -246,6 +254,7 @@ internal class SmartHomePanel(
         shortcuts()
         applyPlaybackBoost()
         refreshCycleModeOnOpen()
+        refreshHueToggleStatus()
     }
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
         super.onSizeChanged(w,h,oldw,oldh)
@@ -318,7 +327,7 @@ internal class SmartHomePanel(
     }
     private fun message(text:String) { status.text=text;status.visibility=if(text.isBlank()) View.GONE else View.VISIBLE }
     private fun page(title:String,back:(()->Unit)?) {
-        rootGridRows=emptyList();rootGridArea=null;rootGridCount=0;rootActionRows=emptyList();cycleTiles.clear()
+        rootGridRows=emptyList();rootGridArea=null;rootGridCount=0;rootActionRows=emptyList();cycleTiles.clear();toggleTiles.clear()
         contents.removeAllViews();contents.gravity=Gravity.TOP;first=null;backPage=back
         sectionTitle.text=title;sectionTitle.isFocusable=false;sectionTitle.nextFocusDownId=View.NO_ID
         message("");scroll.scrollTo(0,0)
@@ -405,6 +414,59 @@ internal class SmartHomePanel(
             button(a.title,actionIcon(a)) { openQuickAction(a) }
         requestFirstFocus()
     }
+    private fun toggleDrawable(state:HueToggleState,size:Int):android.graphics.drawable.Drawable? =
+        (MaterialIconCatalog.drawable(context,state.glyph,rgb(state.color))
+            ?: context.getDrawable(R.drawable.smart_home_lightbulb)?.mutate()?.apply { setTint(rgb(state.color)) })
+            ?.apply { setBounds(0,0,size,size) }
+    private fun updateToggleTile(tile:Button,profile:HomeProfile) {
+        val target=profile.singleHueToggleTarget() ?: return
+        val state=toggleStatus.state(target)
+        val size=px(34f*appearance.shortcutIconPercent/100f)
+        tile.setCompoundDrawables(null,toggleDrawable(state,size),null,null)
+        tile.contentDescription=profile.name+" · "+state.description+(if(tile.isActivated) ", moving" else "")
+    }
+    private fun updateToggleTiles() {
+        for((tile,profile) in toggleTiles) updateToggleTile(tile,profile)
+    }
+    private fun refreshHueToggleStatus() {
+        val config=cfg
+        val targets=if(launcherEntry && !config.enabled) emptySet() else config.profiles.mapNotNull { it.singleHueToggleTarget() }.toSet()
+        if(targets!=toggleTargets || config.huePin!=toggleBridge) {
+            toggleTargets=targets;toggleBridge=config.huePin
+            toggleStatus.reset(toggleBridge,toggleTargets)
+            updateToggleTiles()
+        }
+        if(targets.isEmpty() || config.hueEndpoint()==null) {
+            stopHueObservation?.invoke();stopHueObservation=null
+            toggleReadGeneration++
+            toggleStatus.reset(toggleBridge,toggleTargets);updateToggleTiles()
+            return
+        }
+        if(stopHueObservation==null) stopHueObservation=hueCoordinator.observeCompletion { observation ->
+            main.post {
+                if(!disposed && observation.bridge==toggleBridge && observation.revision==hueCoordinator.latestRevision()) {
+                    // A newer command or read invalidates an older delayed OFF event.
+                    val needsRead=toggleStatus.completed(observation)
+                    if(needsRead!=null) {
+                        updateToggleTiles()
+                        if(needsRead) refreshHueToggleStatus()
+                    }
+                }
+            }
+        }
+        val epoch=++toggleReadGeneration
+        worker.execute {
+            val snapshot=runCatching { HueClient(fadeCoordinator=hueCoordinator).toggleStatus(config,targets) }
+                .getOrElse { HueToggleSnapshot(config.huePin,hueCoordinator.latestRevision(),emptyMap(),emptyMap()) }
+            main.post {
+                if(!disposed && epoch==toggleReadGeneration) {
+                    if(snapshot.revision==hueCoordinator.latestRevision()) {
+                        if(toggleStatus.apply(snapshot)) updateToggleTiles()
+                    } else refreshHueToggleStatus() // a completion overtook this one-shot read
+                }
+            }
+        }
+    }
     private fun labelFor(profile:HomeProfile)=if(profile.isSingleModeCycle()) cycleModeTitle(cycleMode) ?: profile.name else profile.name
     private fun updateCycleTiles() {
         for((tile,profile) in cycleTiles) if(tile.isAttachedToWindow) {
@@ -461,8 +523,12 @@ internal class SmartHomePanel(
                     isActivated=movingIndex==index
                     if(movingIndex==index) contentDescription=labelFor(profile)+", moving"
                     if(profile.isSingleModeCycle()) cycleTiles.add(this to profile)
+                    if(profile.singleHueToggleTarget()!=null) {
+                        toggleTiles.add(this to profile)
+                        updateToggleTile(this,profile)
+                    }
                     setOnClickListener {
-                        if(!busy && moveDraft==null) runNow(profile.actions,{ shortcuts(index) })
+                        if(!busy && moveDraft==null) runNow(profile.actions,{ shortcuts(index) },keepToggleTile=profile.singleHueToggleTarget()!=null)
                         else if(!busy && movingIndex==index) commitMove()
                     }
                     setOnLongClickListener { if(!busy && moveDraft==null) { beginMove(index,profile);true } else false }
@@ -782,7 +848,7 @@ internal class SmartHomePanel(
         }
         if(actions.any { it.kind==ActionKind.TV_SCREEN_OFF }) confirmScreenOff(actions) else runNow(actions)
     }
-    private fun runNow(actions:List<HomeAction>,returnPage:()->Unit=::showSelected) {
+    private fun runNow(actions:List<HomeAction>,returnPage:()->Unit=::showSelected,keepToggleTile:Boolean=false) {
         val config=cfg
         if(launcherEntry && (!config.enabled || (actions.any { it.kind==ActionKind.TV_SCREEN_OFF } && !screenOffAvailable()))) {
             message("Enable Smart Home and its accessibility service before turning the screen off.")
@@ -791,16 +857,18 @@ internal class SmartHomePanel(
         val cycle=actions.size==1 && actions[0].kind==ActionKind.SOUNDBAR_NEXT_MODE
         val modeChange=actions.any { it.kind==ActionKind.SOUNDBAR_NEXT_MODE || it.kind==ActionKind.SOUNDBAR_MODE }
         if(modeChange) modeReadGeneration++
+        val hueChange=actions.any { it.kind.area==DeviceArea.LIGHTING }
+        if(hueChange) toggleReadGeneration++
         task({
-            val results=ProfileRunner(hue=HueClient(fadeCoordinator=HueFadeCoordinator.app(context))).run(config,actions).also { results ->
+            val results=ProfileRunner(hue=HueClient(fadeCoordinator=hueCoordinator)).run(config,actions).also { results ->
                 val off=results.any { it.action.kind==ActionKind.TV_SCREEN_OFF && it.message=="Verified" }
                 val on=results.any { it.action.kind==ActionKind.TV_SCREEN_ON && it.message=="Verified" }
                 if(off || on) main.post { screenState(off) }
             }
             val actual=if(modeChange) runCatching { SoundbarClient().currentMode(config) }.getOrNull() else null
             results to actual
-        },showWorking=!cycle) { (results,actual) ->
-            if(actions.any { it.kind.area==DeviceArea.LIGHTING }) hueCache=null
+        },showWorking=!cycle && !keepToggleTile) { (results,actual) ->
+            if(hueChange) { hueCache=null;refreshHueToggleStatus() }
             if(actions.any { it.kind.area==DeviceArea.TV }) tvCache=null
             if(actions.any { it.kind.area==DeviceArea.SOUNDBAR }) soundbarCache=null
             if(modeChange) { cycleMode=actual;updateCycleTiles() }
@@ -811,7 +879,7 @@ internal class SmartHomePanel(
                 if(problems.isNotEmpty() || results.isEmpty())
                     android.widget.Toast.makeText(context,problems.joinToString(" · ") { it.message }.ifBlank { "No command result" },android.widget.Toast.LENGTH_SHORT).show()
             } else if(results.isNotEmpty() && problems.isEmpty()) {
-                returnPage()
+                if(keepToggleTile) message("") else returnPage()
             } else {
                 page("Result",returnPage)
                 if(results.isEmpty()) label("No command result")
@@ -858,5 +926,5 @@ internal class SmartHomePanel(
         }
         return super.dispatchKeyEvent(event)
     }
-    fun dispose() { disposed=true;launcherToggle=null;blockedSlideKeys.clear();cancelHold();clearMove();request++;worker.shutdown() }
+    fun dispose() { disposed=true;stopHueObservation?.invoke();stopHueObservation=null;toggleReadGeneration++;launcherToggle=null;blockedSlideKeys.clear();cancelHold();clearMove();request++;worker.shutdown() }
 }

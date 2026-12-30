@@ -26,6 +26,7 @@ class HueFadeTest {
     private class Bridge(private val clock:Clock):LanTransport {
         val lamps=linkedMapOf("1" to Lamp(true,90),"2" to Lamp(true,180),"3" to Lamp(false,75))
         val writes=mutableListOf<Write>()
+        val reads=mutableListOf<String>()
         var reject:(Write)->Boolean={false}
         var failRead=false
         fun state(id:String)=lamps.getValue(id).let {
@@ -34,13 +35,16 @@ class HueFadeTest {
         override fun request(endpoint:LocalEndpoint,method:String,path:String,json:JSONObject?):String {
             val target=path.removePrefix("/api/testtoken123/")
             if(method=="GET") {
+                reads.add(target)
                 if(failRead) error("read unavailable")
                 if(target=="lights") return JSONObject().also { obj->lamps.keys.forEach { obj.put(it,state(it)) } }.toString()
                 if(target.startsWith("lights/")) return state(target.substringAfter('/')).toString()
-                if(target.startsWith("groups/")) {
-                    val ids=if(target=="groups/2") listOf("3") else listOf("1","2","3")
-                    return JSONObject().put("lights",JSONArray(ids)).put("state",JSONObject().put("any_on",ids.any { lamps.getValue(it).on })).toString()
+                fun group(id:String):JSONObject {
+                    val ids=if(id=="2") listOf("3") else listOf("1","2","3")
+                    return JSONObject().put("lights",JSONArray(ids)).put("state",JSONObject().put("any_on",ids.any { lamps.getValue(it).on }))
                 }
+                if(target=="groups") return JSONObject().put("1",group("1")).put("2",group("2")).toString()
+                if(target.startsWith("groups/")) return group(target.substringAfter('/')).toString()
             }
             check(method=="PUT" && json!=null)
             val id=target.split('/')[1]
@@ -179,6 +183,46 @@ class HueFadeTest {
         val count=r.bridge.writes.size
         r.clock.fireEvenCanceled()
         assertEquals(count,r.bridge.writes.size)
+    }
+
+    @Test fun toggleStateUsesSingleTargetOrTwoBatchedReadsAndUnknownOnFailure() {
+        val r=Rig()
+        val single=r.hue().toggleStatus(config,setOf("groups/1"))
+        assertEquals(listOf("groups/1"),r.bridge.reads)
+        assertEquals(HueToggleState.ON,single.states["groups/1"])
+        r.bridge.reads.clear()
+        r.bridge.lamps.getValue("2").reachable=false
+        val many=r.hue().toggleStatus(config,setOf("groups/1","groups/2","lights/1","lights/2"))
+        assertEquals(listOf("groups","lights"),r.bridge.reads)
+        assertEquals(HueToggleState.ON,many.states["groups/1"])
+        assertEquals(HueToggleState.OFF,many.states["groups/2"])
+        assertEquals(HueToggleState.ON,many.states["lights/1"])
+        assertEquals(HueToggleState.UNKNOWN,many.states["lights/2"])
+        assertEquals(setOf("1","2","3"),many.memberships["groups/1"])
+        r.bridge.failRead=true
+        assertEquals(HueToggleState.UNKNOWN,r.hue().toggleStatus(config,setOf("groups/1")).states["groups/1"])
+    }
+
+    @Test fun completedObserverUsesActualReadbackAndCanceledReversalHasNoLateEvent() {
+        val r=Rig()
+        val events=mutableListOf<HueFadeObservation>()
+        val unregister=r.coordinator.observeCompletion { events.add(it) }
+        r.hue().apply(config,toggle)
+        assertTrue(events.isEmpty())
+        r.clock.fireEvenCanceled()
+        assertEquals(1,events.size)
+        val event=events.single()
+        assertEquals(HueToggleState.OFF,HueToggleState.fromLights(checkNotNull(event.lights)))
+        assertEquals(r.coordinator.latestRevision(),event.revision)
+        r.hue().apply(config,toggle)
+        r.hue().apply(config,toggle)
+        r.hue().apply(config,toggle)
+        r.clock.fireEvenCanceled(1)
+        assertEquals(1,events.size)
+        unregister()
+        r.hue().apply(config,toggle)
+        r.clock.fireEvenCanceled(2)
+        assertEquals(1,events.size)
     }
 
 }
