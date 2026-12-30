@@ -1,0 +1,34 @@
+name: Targeted live playback brightness and deferred panel tests
+on:
+  push:
+    branches: [shield-1.0.40-playback-brightness-tests]
+permissions:
+  contents: read
+jobs:
+  fixtures:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Run only HDR decoder correlation and pre-open cancellation fixture tests
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests com.luncher.launcher.settings.smarthome.HdrLogEvidenceTest --tests com.luncher.launcher.settings.smarthome.PendingPanelOpenTest
+      - name: Confirm targeted test cases
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob,xml.etree.ElementTree as ET
+          cases=[c for p in glob.glob('feature/settings/build/test-results/testDebugUnitTest/*.xml') for c in ET.parse(p).iter('testcase')]
+          for c in cases:
+              print(c.get('name'), 'FAIL' if c.find('failure') is not None or c.find('error') is not None else 'PASS')
+          required={'retainedHdrFlipMatchesCurrentClientWithoutArbitraryThirtySecondExpiry','staleDecoderConflictResolvedOnlyByUniqueCurrentAllocation','completeOnceAndCancelObsoleteResult','timeoutAndDetectionShareExactlyOneCompletion','neutralProfilesRequireNoDetection'}
+          passed={c.get('name') for c in cases if c.find('failure') is None and c.find('error') is None and c.find('skipped') is None}
+          assert required <= passed,required-passed
+          PY
