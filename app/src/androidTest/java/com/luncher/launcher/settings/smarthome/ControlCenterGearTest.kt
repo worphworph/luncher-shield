@@ -119,7 +119,29 @@ class ControlCenterGearTest {
                 assertTrue(icon.isFocusable && icon.isClickable);assertFalse(label.isFocusable || label.isClickable)
                 val header=icon.parent as ViewGroup
                 val idx=header.indexOfChild(icon)
-                assertEquals("notification-config",header.getChildAt(idx-1).tag)
+                val bell=header.getChildAt(idx-1) as ViewGroup
+                assertEquals("notification-config",bell.tag)
+                val glyph=(icon as ViewGroup).getChildAt(0)
+                val bellGlyph=bell.getChildAt(0)
+                assertEquals(bellGlyph.width,glyph.width);assertEquals(bellGlyph.height,glyph.height)
+                assertTrue(glyph is android.widget.ImageView)
+                assertTrue(glyph.width>0 && glyph.height>0)
+                val bitmap=android.graphics.Bitmap.createBitmap(glyph.width,glyph.height,android.graphics.Bitmap.Config.ARGB_8888)
+                glyph.draw(android.graphics.Canvas(bitmap))
+                var green=0;var blue=0
+                for(y in 0 until bitmap.height) for(x in 0 until bitmap.width) {
+                    val c=bitmap.getPixel(x,y)
+                    if(android.graphics.Color.alpha(c)<180) continue
+                    val red=android.graphics.Color.red(c);val g=android.graphics.Color.green(c);val b=android.graphics.Color.blue(c)
+                    if(kotlin.math.abs(red-184)<=12 && kotlin.math.abs(g-217)<=12 && kotlin.math.abs(b-149)<=12) green++
+                    if(kotlin.math.abs(red-159)<=12 && kotlin.math.abs(g-209)<=12 && kotlin.math.abs(b-236)<=12) blue++
+                }
+                val bytes=java.io.ByteArrayOutputStream().use { out ->
+                    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);out.toByteArray()
+                }
+                println("V43_RD_RENDER size=${bitmap.width}x${bitmap.height} green=$green blue=$blue png=${android.util.Base64.encodeToString(bytes,android.util.Base64.NO_WRAP)}")
+                bitmap.recycle()
+                assertTrue("Authentic colored graphic rendered",green>0 && blue>0)
                 assertSame(label,header.getChildAt(idx+1))
                 assertEquals("global-search",header.getChildAt(idx+3).tag)
                 assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,13f,activity.resources.displayMetrics),label.textSize,0.1f)

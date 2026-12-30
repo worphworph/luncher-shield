@@ -878,7 +878,14 @@ class DeviceStatusActivity : Activity() {
             val entry=ListEntry(this).apply {
                 tag=focusTag; isFocusable=true; isFocusableInTouchMode=true; gravity=Gravity.CENTER
                 minimumHeight=dp(36); contentDescription=description
-                addView(OverviewIcon(this@DeviceStatusActivity,kind,if(kind==OverviewIcon.Kind.REAL_DEBRID) rootText else DeviceChartColors.category(actualRoot,category)),LinearLayout.LayoutParams(dp(22),dp(22)))
+                val glyph=if(kind==OverviewIcon.Kind.REAL_DEBRID) ImageView(this@DeviceStatusActivity).apply {
+                    setImageResource(R.drawable.real_debrid_mark)
+                    scaleType=ImageView.ScaleType.FIT_CENTER
+                    // Match the visible bell height inside the identical 22dp glyph slot.
+                    setPadding(dp(3),dp(3),dp(3),dp(3))
+                    importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                } else OverviewIcon(this@DeviceStatusActivity,kind,DeviceChartColors.category(actualRoot,category))
+                addView(glyph,LinearLayout.LayoutParams(dp(22),dp(22)))
                 style(roles)
                 setOnClickListener { click() }
             }
@@ -2054,17 +2061,7 @@ class DeviceStatusActivity : Activity() {
                     val path=android.graphics.Path().apply { moveTo(5f,17f); lineTo(7f,14f); lineTo(7f,10f); cubicTo(7f,6f,9f,4f,12f,4f); cubicTo(15f,4f,17f,6f,17f,10f); lineTo(17f,14f); lineTo(19f,17f); close() }
                     canvas.drawPath(path,paint); line(10f,20f,14f,20f); line(12f,2.5f,12f,4f)
                 }
-                Kind.REAL_DEBRID -> {
-                    // Monochrome RD monogram in the same 24-unit stroke style as the neighboring icons.
-                    val path=android.graphics.Path().apply {
-                        moveTo(3f,19f); lineTo(3f,5f); lineTo(7f,5f)
-                        cubicTo(12f,5f,12f,12f,7f,12f); lineTo(3f,12f)
-                        moveTo(7f,12f); lineTo(11f,19f)
-                        moveTo(14f,5f); lineTo(14f,19f); lineTo(16f,19f)
-                        cubicTo(24f,19f,24f,5f,16f,5f); close()
-                    }
-                    canvas.drawPath(path,paint)
-                }
+                Kind.REAL_DEBRID -> Unit // rendered as the attributed two-color vector in configIcon
                 Kind.SEARCH -> { circle(10f,10f,6f); line(14.5f,14.5f,21f,21f) }
                 Kind.LINK -> {
                     canvas.save(); canvas.rotate(-45f,12f,12f)

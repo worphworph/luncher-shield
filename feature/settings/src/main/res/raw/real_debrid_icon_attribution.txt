@@ -1,0 +1,9 @@
+Real Debrid vector icon, created/maintained by selfh.st and contributors (selfh.st Icons).
+Original source: https://github.com/selfhst/icons/blob/main/svg/real-debrid.svg
+Source Git blob SHA: a12e6f28be0ed324e38ddf942ad33eef1933b6fa
+Collection: https://github.com/selfhst/icons
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+https://creativecommons.org/licenses/by/4.0/
+Modification: SVG converted to Android VectorDrawable; original shape and colors retained,
+scaled within the existing launcher status icon slot. Real-Debrid is a trademark of its owner;
+used only to identify the connected service, without endorsement or affiliation.
