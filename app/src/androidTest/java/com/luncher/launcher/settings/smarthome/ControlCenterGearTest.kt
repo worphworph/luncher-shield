@@ -53,6 +53,7 @@ class ControlCenterGearTest {
         val config=previous?.let { JSONObject(it.toString(Charsets.UTF_8)) } ?: JSONObject()
         config.put("enabled",false)
         config.put("quickActions",JSONArray(listOf("APPEARANCE")))
+        config.put("appearance",JSONObject().put("widthPercent",20))
         write(file,config.toString().toByteArray(Charsets.UTF_8))
         try {
             device.pressHome();waitForHomeScreen()
@@ -67,6 +68,20 @@ class ControlCenterGearTest {
                 awaitText("Control Center");awaitText("Appearance");awaitText("Launcher setup")
                 assertFalse(device.hasObject(By.res(context.packageName,"settings_entries")))
                 assertFalse(device.hasObject(By.text("Device controls")))
+                SystemClock.sleep(250)
+                val displayWidth=device.displayWidth
+                instrumentation.runOnMainSync {
+                    val activity=ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
+                        .filterIsInstance<SettingsActivity>().single()
+                    val host=activity.findViewById<ViewGroup>(android.R.id.content).getChildAt(0) as ViewGroup
+                    val panel=host.getChildAt(0)
+                    val density=activity.resources.displayMetrics.density
+                    val expected=(displayWidth*.202f).toInt().coerceIn((180*density).toInt(),(420*density).toInt()).coerceAtMost(displayWidth)
+                    val position=IntArray(2);panel.getLocationOnScreen(position)
+                    println("V42_GEAR width=${panel.width} expected=$expected display=$displayWidth rightGap=${displayWidth-position[0]-panel.width}")
+                    assertEquals(expected,panel.width)
+                    assertTrue("Panel remains at right edge",displayWidth-position[0]-panel.width in 0..(20*density).toInt())
+                }
                 focusedText("Appearance");device.pressDPadDown();focusedText("Launcher setup")
                 device.pressDPadCenter();awaitText("Launcher setup");focusedText("Hide apps")
                 device.pressDPadDown();focusedText("Create folder tile")
@@ -103,7 +118,7 @@ class ControlCenterGearTest {
                 assertEquals("notification-config",header.getChildAt(idx-1).tag)
                 assertSame(label,header.getChildAt(idx+1))
                 assertEquals("global-search",header.getChildAt(idx+3).tag)
-                assertEquals(13f*activity.resources.displayMetrics.scaledDensity,label.textSize,0.1f)
+                assertEquals(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,13f,activity.resources.displayMetrics),label.textSize,0.1f)
                 assertTrue(icon.requestFocus())
             }
             device.pressDPadRight()

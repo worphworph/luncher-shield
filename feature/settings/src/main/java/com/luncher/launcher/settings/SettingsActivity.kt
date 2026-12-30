@@ -27,6 +27,11 @@ import com.luncher.launcher.settings.smarthome.PanelPlaybackMode
 import com.luncher.launcher.settings.smarthome.smartHomePanelWidthPx
 import com.luncher.launcher.settings.smarthome.screenVisualScale
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.view.ViewGroup
+import android.hardware.display.DisplayManager
+import android.view.Display
+import com.luncher.launcher.settings.smarthome.panelSlideDuration
 import com.luncher.domain.apps.LayoutProfile
 import com.luncher.domain.apps.LayoutTile
 import java.io.ByteArrayOutputStream
@@ -57,22 +62,29 @@ class SettingsActivity : Activity() {
         window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
         window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN)
-        window.attributes=window.attributes.apply {
-            gravity=Gravity.TOP or Gravity.END
-            x=margin;y=margin
-            this.width=width;this.height=height
-            windowAnimations=0
-        }
+        window.setWindowAnimations(0)
         panel=SmartHomePanel(this,store,::finish,
             initialPlaybackMode=if(intent.hasExtra(CONTROL_CENTER_ENTRY)) PanelPlaybackMode.UNKNOWN else PanelPlaybackMode.SDR,
             launcherEntry=true,screenOffAvailable={false},localRoute=::openLocalRoute) {}
         panel.translationX=width.toFloat()
-        setContentView(panel)
-        window.setLayout(width,height)
+        // The original translucent host spans the display. Place the identical panel on
+        // the right rather than relying on a device-specific floating Activity window size.
+        val surface=FrameLayout(this).apply {
+            addView(panel,FrameLayout.LayoutParams(width,height,Gravity.END or Gravity.TOP).apply {
+                marginEnd=margin;topMargin=margin
+            })
+        }
+        setContentView(surface)
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.MATCH_PARENT)
         panel.viewTreeObserver.addOnPreDrawListener(object:android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw():Boolean {
                 if(panel.viewTreeObserver.isAlive) panel.viewTreeObserver.removeOnPreDrawListener(this)
-                if(!isFinishing) panel.animate().translationX(0f).setDuration(160).start()
+                if(!isFinishing) {
+                    val refresh=runCatching {
+                        (getSystemService(DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)?.refreshRate ?: 60f
+                    }.getOrDefault(60f)
+                    panel.animate().translationX(0f).setDuration(panelSlideDuration(refresh)).start()
+                }
                 return true
             }
         })

@@ -61,16 +61,50 @@ internal fun corroboratedPlaybackMode(snapshot:HdrSnapshot,displaySupportsHdr:Bo
     return trustedPlaybackMode(snapshot.evidence,displaySupportsHdr)
 }
 
-/** One local, bounded, opt-in read on opening a non-default panel. Never collects general
- * logcat, persists raw lines, starts a watcher, or changes playback/system settings. */
+/** Android 11 AOSP MediaSessionRecord.dump: only the owner, package, active and state
+ * fields are inspected. Titles, queue and metadata lines are never retained. */
+internal fun playingSessionOwner(lines:Sequence<String>,expectedPackage:String):Int? {
+    val ownerPattern=Regex("^ownerPid=(\\d+), ownerUid=\\d+, userId=\\d+$")
+    val statePattern=Regex("^state=PlaybackState \\{state=(\\d+),.*$")
+    var owner:Int?=null;var name:String?=null;var active:Boolean?=null
+    val matches=mutableSetOf<Pair<String,Int>>()
+    for(raw in lines) {
+        val line=raw.trim()
+        if(line.contains("Permission Denial") || line.contains("DUMP TIMEOUT")) return null
+        val record=ownerPattern.matchEntire(line)
+        if(record!=null) {
+            owner=record.groupValues[1].toIntOrNull();name=null;active=null
+            continue
+        }
+        if(owner==null) continue
+        if(line.startsWith("package=")) name=line.substringAfter('=')
+        if(line=="active=true") active=true else if(line=="active=false") active=false
+        val state=statePattern.matchEntire(line)
+        if(state!=null || line=="state=null") {
+            if(state?.groupValues?.get(1)=="3" && active==true && name!=null)
+                matches.add(checkNotNull(name) to checkNotNull(owner))
+            owner=null;name=null;active=null
+        }
+    }
+    return matches.singleOrNull()?.takeIf {it.first==expectedPackage}?.second
+}
+
+/** Bounded opt-in snapshot, on a relevant playback event or opening. Never persists raw
+ * lines or changes playback/system settings. */
 internal object LocalPlaybackBrightness {
+    internal data class Reading(val mode:PanelPlaybackMode,val sessionVerified:Boolean=false,val sessionPid:Int?=null)
     private const val PERMISSION="android.permission.READ_LOGS"
     // Android TV 11/Shield exposes supported types through HdrCapabilities; do not use API 34-only methods.
+    fun supported(context:Context):Boolean = Build.VERSION.SDK_INT>=26 &&
+        context.checkSelfPermission(PERMISSION)==PackageManager.PERMISSION_GRANTED &&
+        Build.MANUFACTURER.equals("NVIDIA",true) && Build.MODEL.contains("SHIELD",true)
+
+    /** expectedSessionPackage is only used for the optional event preflight, never required
+     * for an ordinary on-demand read. A same-PID video must belong to the sole playing session. */
+    fun detect(context:Context):PanelPlaybackMode=read(context,null).mode
     @Suppress("DEPRECATION")
-    fun detect(context:Context):PanelPlaybackMode {
-        if(Build.VERSION.SDK_INT<26 ||
-            context.checkSelfPermission(PERMISSION)!=PackageManager.PERMISSION_GRANTED ||
-            !Build.MANUFACTURER.equals("NVIDIA",true) || !Build.MODEL.contains("SHIELD",true)) return PanelPlaybackMode.UNKNOWN
+    fun read(context:Context,expectedSessionPackage:String?):Reading {
+        if(!supported(context)) return Reading(PanelPlaybackMode.UNKNOWN)
         val supportsHdr=runCatching {
             val display=(context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)
             display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty()
@@ -79,20 +113,30 @@ internal object LocalPlaybackBrightness {
         val snapshot=readOnce(arrayOf("logcat","-d","-b","main","-b","system","-v","epoch","-t","6000",
             "hwcomposer:V","OMXMaster:I","MediaCodec:I","ACodec:I","ResourceManagerService:I","*:S")) { lines ->
             HdrLogEvidence.inspect(lines,now,6L*60*60*1000)
-        } ?: return PanelPlaybackMode.UNKNOWN
-        if(snapshot.invalidLog) return PanelPlaybackMode.UNKNOWN
+        } ?: return Reading(PanelPlaybackMode.UNKNOWN)
+        if(snapshot.invalidLog) return Reading(PanelPlaybackMode.UNKNOWN)
         val dumpGranted=context.checkSelfPermission("android.permission.DUMP")==PackageManager.PERMISSION_GRANTED
         val resources=if(dumpGranted) readOnce(arrayOf("dumpsys","-t","1","media.resource_manager")) { lines ->
             ActivePlaybackEvidence.parseResources(lines,System.currentTimeMillis())
         } else null
         // If the already granted DUMP query failed, do not silently treat its missing output as absence.
-        if(dumpGranted && resources==null) return PanelPlaybackMode.UNKNOWN
+        if(dumpGranted && resources==null) return Reading(PanelPlaybackMode.UNKNOWN)
         val ownHome=if(resources?.empty==true) {
             readOnce(arrayOf("dumpsys","-t","1","activity","activities")) { lines ->
                 ActivePlaybackEvidence.knownOwnHome(lines,context.packageName)
             }==true
         } else false
-        return corroboratedPlaybackMode(snapshot,supportsHdr,resources,ownHome)
+        val mode=corroboratedPlaybackMode(snapshot,supportsHdr,resources,ownHome)
+        if(expectedSessionPackage==null) return Reading(mode)
+        val video=resources?.takeUnless {it.videoWithoutCodec}?.clients?.singleOrNull()
+            ?: return Reading(mode)
+        if(video.count!=1 || !expectedSessionPackage.matches(Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+"))) return Reading(mode)
+        // Android 11 can restrict /proc visibility even to a DUMP-granted app. The existing
+        // permission exposes MediaSessionRecord ownerPid; inspect ONLY owner/package/state.
+        val owner=readOnce(arrayOf("dumpsys","-t","1","media_session")) { lines ->
+            playingSessionOwner(lines,expectedSessionPackage)
+        }
+        return Reading(mode,owner==video.pid,owner?.takeIf {it==video.pid})
     }
     @android.annotation.TargetApi(26)
     private fun <T> readOnce(command:Array<String>,parse:(Sequence<String>)->T?):T? {
