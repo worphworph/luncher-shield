@@ -280,6 +280,9 @@ class SmartHomeHotkeyService:AccessibilityService() {
             return true
         }
         internal fun stopKeyCapture() { active?.get()?.endKeyCapture() }
+        /** Some ordinary or injected remote keys arrive in the focused window directly.
+         * They use the exact same capture state, never normal hotkey dispatch. */
+        internal fun captureFromFocusedWindow(event:KeyEvent):Boolean = active?.get()?.captureKey(event)==true
         internal fun openFromLauncher():Boolean=active?.get()?.openLauncherPanel() ?: false
         internal fun configurationChanged() { active?.get()?.reload() }
     }
