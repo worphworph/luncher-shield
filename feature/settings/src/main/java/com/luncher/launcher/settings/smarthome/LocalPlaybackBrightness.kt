@@ -64,13 +64,19 @@ internal fun corroboratedPlaybackMode(snapshot:HdrSnapshot,displaySupportsHdr:Bo
 /** One local, bounded, opt-in read on opening a non-default panel. Never collects general
  * logcat, persists raw lines, starts a watcher, or changes playback/system settings. */
 internal object LocalPlaybackBrightness {
+    internal data class Reading(val mode:PanelPlaybackMode,val sessionVerified:Boolean=false)
     private const val PERMISSION="android.permission.READ_LOGS"
     // Android TV 11/Shield exposes supported types through HdrCapabilities; do not use API 34-only methods.
+    fun supported(context:Context):Boolean = Build.VERSION.SDK_INT>=26 &&
+        context.checkSelfPermission(PERMISSION)==PackageManager.PERMISSION_GRANTED &&
+        Build.MANUFACTURER.equals("NVIDIA",true) && Build.MODEL.contains("SHIELD",true)
+
+    /** expectedSessionPackage is only used for the optional event preflight, never required
+     * for an ordinary on-demand read. A same-PID video must belong to the sole playing session. */
+    fun detect(context:Context):PanelPlaybackMode=read(context,null).mode
     @Suppress("DEPRECATION")
-    fun detect(context:Context):PanelPlaybackMode {
-        if(Build.VERSION.SDK_INT<26 ||
-            context.checkSelfPermission(PERMISSION)!=PackageManager.PERMISSION_GRANTED ||
-            !Build.MANUFACTURER.equals("NVIDIA",true) || !Build.MODEL.contains("SHIELD",true)) return PanelPlaybackMode.UNKNOWN
+    fun read(context:Context,expectedSessionPackage:String?):Reading {
+        if(!supported(context)) return Reading(PanelPlaybackMode.UNKNOWN)
         val supportsHdr=runCatching {
             val display=(context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)
             display?.hdrCapabilities?.supportedHdrTypes?.isNotEmpty()
@@ -79,20 +85,30 @@ internal object LocalPlaybackBrightness {
         val snapshot=readOnce(arrayOf("logcat","-d","-b","main","-b","system","-v","epoch","-t","6000",
             "hwcomposer:V","OMXMaster:I","MediaCodec:I","ACodec:I","ResourceManagerService:I","*:S")) { lines ->
             HdrLogEvidence.inspect(lines,now,6L*60*60*1000)
-        } ?: return PanelPlaybackMode.UNKNOWN
-        if(snapshot.invalidLog) return PanelPlaybackMode.UNKNOWN
+        } ?: return Reading(PanelPlaybackMode.UNKNOWN)
+        if(snapshot.invalidLog) return Reading(PanelPlaybackMode.UNKNOWN)
         val dumpGranted=context.checkSelfPermission("android.permission.DUMP")==PackageManager.PERMISSION_GRANTED
         val resources=if(dumpGranted) readOnce(arrayOf("dumpsys","-t","1","media.resource_manager")) { lines ->
             ActivePlaybackEvidence.parseResources(lines,System.currentTimeMillis())
         } else null
         // If the already granted DUMP query failed, do not silently treat its missing output as absence.
-        if(dumpGranted && resources==null) return PanelPlaybackMode.UNKNOWN
+        if(dumpGranted && resources==null) return Reading(PanelPlaybackMode.UNKNOWN)
         val ownHome=if(resources?.empty==true) {
             readOnce(arrayOf("dumpsys","-t","1","activity","activities")) { lines ->
                 ActivePlaybackEvidence.knownOwnHome(lines,context.packageName)
             }==true
         } else false
-        return corroboratedPlaybackMode(snapshot,supportsHdr,resources,ownHome)
+        val mode=corroboratedPlaybackMode(snapshot,supportsHdr,resources,ownHome)
+        if(expectedSessionPackage==null || mode==PanelPlaybackMode.UNKNOWN) return Reading(mode)
+        val video=resources?.takeUnless {it.videoWithoutCodec}?.clients?.singleOrNull()
+            ?: return Reading(mode)
+        if(video.count!=1 || !expectedSessionPackage.matches(Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+"))) return Reading(mode)
+        // pidof reads only the selected playing package, no shell/general process enumeration.
+        // An inaccessible process or a remote decoder is not proof of this session.
+        val pids=readOnce(arrayOf("pidof",expectedSessionPackage)) { lines ->
+            lines.flatMap {it.trim().split(Regex("\\s+")).asSequence()}.mapNotNull {it.toIntOrNull()}.toSet()
+        } ?: return Reading(mode)
+        return Reading(mode,video.pid in pids)
     }
     @android.annotation.TargetApi(26)
     private fun <T> readOnce(command:Array<String>,parse:(Sequence<String>)->T?):T? {
