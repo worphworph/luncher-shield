@@ -118,10 +118,23 @@ jobs:
           log_pid=$!
           trap 'kill "$log_pid" 2>/dev/null || true' EXIT
           set +e
-          ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=com.luncher.launcher.settings.smarthome.ControlCenterGearTest#gearOpensControlCenterWithSmartHomeOffAndHiddenActionsRemainAccessible,com.luncher.launcher.settings.smarthome.ControlCenterGearTest#realDebridHeaderOnlyIconFocusableAndNeighborsRetained,com.luncher.launcher.settings.smarthome.SmoothPanelOpenTest#v42NeutralAndDimSlideFirstFrameAndGearOverlayRoute"
-          result=$?
-          mkdir -p "$RUNNER_TEMP/final-test-results/ink"
-          cp -a app/build/outputs/androidTest-results/connected/. "$RUNNER_TEMP/final-test-results/ink/" || true
+          methods=(
+            "com.luncher.launcher.settings.smarthome.ControlCenterGearTest#gearOpensControlCenterWithSmartHomeOffAndHiddenActionsRemainAccessible"
+            "com.luncher.launcher.settings.smarthome.ControlCenterGearTest#realDebridHeaderOnlyIconFocusableAndNeighborsRetained"
+            "com.luncher.launcher.settings.smarthome.SmoothPanelOpenTest#v42NeutralAndDimSlideFirstFrameAndGearOverlayRoute"
+          )
+          result=0
+          index=0
+          for method in "${methods[@]}"; do
+            echo "RUN METHOD $method"
+            ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$method"
+            status=$?
+            echo "METHOD EXIT $method = $status"
+            if [ "$status" -ne 0 ]; then result=1; fi
+            index=$((index+1))
+            mkdir -p "$RUNNER_TEMP/final-test-results/$index"
+            cp -a app/build/outputs/androidTest-results/connected/. "$RUNNER_TEMP/final-test-results/$index/" || true
+          done
           exit "$result"
 
       - name: Record instrumentation results
