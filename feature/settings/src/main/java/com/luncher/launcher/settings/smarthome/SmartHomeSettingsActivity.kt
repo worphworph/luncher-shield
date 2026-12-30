@@ -34,6 +34,7 @@ class SmartHomeSettingsActivity:Activity() {
     private val executor=Executors.newSingleThreadExecutor()
     private var working=false
     private var capture=false
+    private var wakeTvDialog:AlertDialog?=null
     private var keyDown=0
     private var editing=false
     private var draftIndex:Int?=null
@@ -54,8 +55,8 @@ class SmartHomeSettingsActivity:Activity() {
         }
     }
     override fun onResume() { super.onResume(); if(::store.isInitialized && !editing && !working && !configuringCenter) showMain() }
-    override fun onPause() { stopCapture();super.onPause() }
-    override fun onDestroy() { stopCapture();discovery.cancel();executor.shutdownNow();super.onDestroy() }
+    override fun onPause() { wakeTvDialog?.dismiss();stopCapture();super.onPause() }
+    override fun onDestroy() { wakeTvDialog?.dismiss();stopCapture();discovery.cancel();executor.shutdownNow();super.onDestroy() }
     private fun dp(n:Int)=(n*resources.displayMetrics.density+.5f).toInt()
     private fun screen(title:String) {
         column=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(24),dp(16),dp(24),dp(16)) }
@@ -97,6 +98,7 @@ class SmartHomeSettingsActivity:Activity() {
             status.text="Press the desired remote key (Netflix on Shield, Menu, colour, function or spare button). Back cancels."
         }
         if(cfg.key!=0) button("Clear remote key") { save { it.copy(key=0) };showMain() }
+        button("Wake TV") { configureWakeTv() }
         label("Lighting · Hue: "+if(cfg.hueEndpoint()!=null) "Paired" else "Not connected")
         button("Discover Hue bridge") { discover("_hue._tcp.",::chooseHue) }
         button("Hue bridge IP") { address("Hue bridge IP",cfg.hueIp,::chooseHue) }
@@ -128,13 +130,106 @@ class SmartHomeSettingsActivity:Activity() {
             if(SafeRemoteKeys.allowed(event.keyCode)) {
                 if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) keyDown=event.keyCode
                 if(event.action==KeyEvent.ACTION_UP && keyDown==event.keyCode) {
-                    val key=event.keyCode;stopCapture();save { it.copy(key=key) };showMain()
+                    val key=event.keyCode;stopCapture()
+                    if(!event.isCanceled) {
+                        val wake=store.read().wakeTv
+                        if(wake.key==key && wake.gesture!=WakeTvGesture.LONG)
+                            toast("The Control Center key can only share Wake TV as Long press.")
+                        else save { it.copy(key=key) }
+                    }
+                    showMain()
                 }
                 return true
             }
         }
         return super.dispatchKeyEvent(event)
     }
+    /** One draft dialog; capture, gesture, hold length, Screen On, clear and save stay together. */
+    private fun configureWakeTv() {
+        var draft=store.read().wakeTv
+        var assigning=false
+        var down=0
+        val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL;setPadding(dp(20),dp(8),dp(20),dp(8)) }
+        fun row(text:String,action:()->Unit)=Button(this).apply {
+            this.text=text;isAllCaps=false;isFocusable=true;setOnClickListener { action() };box.addView(this)
+        }
+        val notice=TextView(this).apply { textSize=14f }
+        lateinit var assign:Button
+        lateinit var gesture:Button
+        val holdLabel=TextView(this).apply { textSize=16f }
+        val hold=SeekBar(this).apply {
+            max=15;keyProgressIncrement=1;isFocusable=true
+            setOnKeyListener { _,key,_->horizontalSliderBoundary(this,key) }
+        }
+        fun render() {
+            assign.text="Assign key: "+if(draft.key==0) "Not assigned" else SafeRemoteKeys.title(draft.key)
+            gesture.text="Gesture: "+draft.gesture.title
+            holdLabel.text="Hold duration: "+draft.holdMillis+" ms"
+            val visible=if(draft.gesture==WakeTvGesture.LONG) View.VISIBLE else View.GONE
+            holdLabel.visibility=visible;hold.visibility=visible
+        }
+        fun endAssignment() {
+            assigning=false;down=0;SmartHomeHotkeyService.configuring=false
+        }
+        assign=row("Assign key") {
+            assigning=true;down=0;SmartHomeHotkeyService.configuring=true
+            notice.text="Press the desired remote key. Back cancels assignment."
+        }
+        gesture=row("Gesture") {
+            val values=WakeTvGesture.entries
+            val candidate=draft.copy(gesture=values[(values.indexOf(draft.gesture)+1)%values.size])
+            if(candidate.key!=0 && !candidate.validFor(store.read().key)) {
+                notice.text="A shared Control Center key requires Long press. Assign a different key to select Short or Double."
+            } else { draft=candidate;notice.text="";render() }
+        }
+        val screenOn=android.widget.Switch(this).apply {
+            text="Also turn screen on";isChecked=draft.screenOn;isFocusable=true
+            setOnCheckedChangeListener { _,checked -> draft=draft.copy(screenOn=checked) }
+        }
+        box.addView(screenOn)
+        box.addView(notice)
+        box.addView(holdLabel);box.addView(hold)
+        hold.progress=((draft.holdMillis-500)/100).coerceIn(0,15)
+        hold.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar:SeekBar,progress:Int,fromUser:Boolean) {
+                draft=draft.copy(holdMillis=500+progress*100);holdLabel.text="Hold duration: "+draft.holdMillis+" ms"
+            }
+            override fun onStartTrackingTouch(bar:SeekBar)=Unit
+            override fun onStopTrackingTouch(bar:SeekBar)=Unit
+        })
+        val dialog=AlertDialog.Builder(this).setTitle("Wake TV").setView(box)
+            .setPositiveButton("Save",null).setNeutralButton("Clear key",null).setNegativeButton("Cancel",null).create()
+        dialog.setOnKeyListener { _,key,event ->
+            if(!assigning) false
+            else {
+                if(key==KeyEvent.KEYCODE_BACK && event.action==KeyEvent.ACTION_UP) {
+                    endAssignment();notice.text="Key assignment cancelled."
+                } else if(SafeRemoteKeys.allowed(key)) {
+                    if(event.action==KeyEvent.ACTION_DOWN && event.repeatCount==0) down=key
+                    if(event.action==KeyEvent.ACTION_UP && down==key) {
+                        endAssignment()
+                        val candidate=draft.copy(key=key)
+                        if(event.isCanceled) notice.text="Key assignment cancelled."
+                        else if(!candidate.validFor(store.read().key)) notice.text="A shared Control Center key requires Long press."
+                        else { draft=candidate;notice.text="";render() }
+                    }
+                }
+                true
+            }
+        }
+        dialog.setOnDismissListener { endAssignment();wakeTvDialog=null }
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener { endAssignment();draft=draft.copy(key=0);notice.text="";render() }
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                endAssignment()
+                if(draft.key!=0 && !draft.validFor(store.read().key)) notice.text="A shared Control Center key requires Long press."
+                else { save { it.copy(wakeTv=draft) };dialog.dismiss() }
+            }
+            assign.requestFocus()
+        }
+        wakeTvDialog=dialog;render();dialog.show()
+    }
+
     private fun address(title:String,initial:String,chosen:(String)->Unit) {
         val edit=EditText(this).apply { setSingleLine(true);setText(initial);hint="192.168.x.x" }
         val dialog=AlertDialog.Builder(this).setTitle(title).setView(edit).setPositiveButton("Continue",null).setNegativeButton("Cancel",null).create()

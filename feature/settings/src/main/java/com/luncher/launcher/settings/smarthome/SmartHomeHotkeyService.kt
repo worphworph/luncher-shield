@@ -69,25 +69,27 @@ class SmartHomeHotkeyService:AccessibilityService() {
         if(!::store.isInitialized) return
         val previous=config
         config=store.read()
-        if(opening.pending && previous!=config) cancelPendingOpen()
+        if(previous!=config) { keys.reset(); if(opening.pending) cancelPendingOpen() }
         if(previous!=config && panelSlide?.isClosing==true) closePanel()
         val info=serviceInfo ?: return
         info.eventTypes=0
-        val enabled=config.enabled && SafeRemoteKeys.allowed(config.key)
+        val centerEnabled=config.enabled && SafeRemoteKeys.allowed(config.key)
+        val enabled=config.enabled && (centerEnabled || config.wakeTv.validFor(config.key))
         info.flags=if(enabled) info.flags or AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS
             else info.flags and AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS.inv()
         serviceInfo=info
-        playbackPreflight.configure(enabled && config.appearance.needsPlaybackBrightnessDetection())
+        playbackPreflight.configure(centerEnabled && config.appearance.needsPlaybackBrightnessDetection())
         if(!enabled) { closePanel(); ownScreenOff=false }
     }
     override fun onAccessibilityEvent(event:AccessibilityEvent?) = Unit
-    override fun onInterrupt() { closePanel() }
+    override fun onInterrupt() { keys.reset();closePanel() }
 
     override fun onKeyEvent(event:KeyEvent):Boolean {
-        if(configuring) return false
+        if(configuring) { keys.reset();cancelPendingOpen();return false }
         if(config.enabled && event.keyCode==config.key) receivedAssignedEvents++
         val result=keys.accept(event.keyCode,event.deviceId,event.action,event.repeatCount,
-            config.enabled && SafeRemoteKeys.allowed(config.key),config.key,ownScreenOff)
+            config.enabled,config.key,ownScreenOff,config.wakeTv,event.eventTime,event.isCanceled,
+            android.view.ViewConfiguration.getLongPressTimeout().toLong(),android.view.ViewConfiguration.getDoubleTapTimeout().toLong())
         when(result) {
             HotkeySequence.Result.PASS -> return false
             HotkeySequence.Result.CONSUME -> {
@@ -103,6 +105,28 @@ class SmartHomeHotkeyService:AccessibilityService() {
                 return true
             }
             HotkeySequence.Result.WAKE -> { wakeScreen(); return true }
+            HotkeySequence.Result.WAKE_TV -> { if(event.keyCode==config.key) cancelPendingOpen();wakeTv();return true }
+            HotkeySequence.Result.CANCEL -> { if(event.keyCode==config.key) cancelPendingOpen();return true }
+        }
+    }
+    private fun wakeTv() {
+        val snapshot=config
+        if(snapshot.tvEndpoint()==null) {
+            android.widget.Toast.makeText(this,"Connect the television first.",android.widget.Toast.LENGTH_SHORT).show()
+            return
+        }
+        val worker=Executors.newSingleThreadExecutor()
+        worker.execute {
+            val result=runCatching { PhilipsClient().wakeTv(snapshot) }
+            main.post {
+                when(result.getOrNull()) {
+                    WakeTvOutcome.SCREEN_ON_VERIFIED -> ownScreenOff=false
+                    WakeTvOutcome.SCREEN_ON_UNCONFIRMED -> android.widget.Toast.makeText(this,"TV Back sent; screen on not confirmed.",android.widget.Toast.LENGTH_SHORT).show()
+                    WakeTvOutcome.BACK_SENT -> Unit
+                    null -> android.widget.Toast.makeText(this,"Wake TV failed; check connection.",android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            worker.shutdown()
         }
     }
     private fun wakeScreen() {
@@ -320,22 +344,52 @@ internal object SafeRemoteKeys {
     fun wake(key:Int,selected:Int)=key==selected || key in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_CENTER
 }
 internal class HotkeySequence {
-    enum class Result { PASS, CONSUME, TOGGLE, WAKE }
-    private data class Key(val code:Int,val device:Int,val wake:Boolean)
+    enum class Result { PASS, CONSUME, TOGGLE, WAKE, WAKE_TV, CANCEL }
+    private data class Key(val code:Int,val device:Int,val wake:Boolean,val control:Boolean,
+        val startedAt:Long,val wakeTv:WakeTvShortcut?,val secondTap:Boolean)
+    private data class Tap(val code:Int,val device:Int,val releasedAt:Long)
     private var pressed:Key?=null
-    fun accept(code:Int,device:Int,action:Int,repeat:Int,enabled:Boolean,selected:Int,ownScreenOff:Boolean):Result {
+    private var firstTap:Tap?=null
+    fun reset() { pressed=null;firstTap=null }
+    fun accept(code:Int,device:Int,action:Int,repeat:Int,enabled:Boolean,selected:Int,ownScreenOff:Boolean,
+        wakeTv:WakeTvShortcut=WakeTvShortcut(),at:Long=0L,canceled:Boolean=false,
+        shortMillis:Long=500L,doubleMillis:Long=300L):Result {
         val old=pressed
         if(old!=null && old.code==code && old.device==device) {
             if(action==KeyEvent.ACTION_UP) {
                 pressed=null
-                return if(!enabled) Result.CONSUME else if(old.wake) Result.WAKE else Result.TOGGLE
+                if(!enabled) {firstTap=null;return Result.CONSUME}
+                if(canceled && old.wakeTv!=null) {firstTap=null;return Result.CANCEL}
+                val shortcut=old.wakeTv
+                if(shortcut!=null) {
+                    if(shortcut!=wakeTv || !wakeTv.validFor(selected)) {firstTap=null;return Result.CANCEL}
+                    val elapsed=(at-old.startedAt).coerceAtLeast(0L)
+                    when(shortcut.gesture) {
+                        WakeTvGesture.LONG -> if(elapsed>=shortcut.holdMillis) {firstTap=null;return Result.WAKE_TV}
+                        WakeTvGesture.SHORT -> if(elapsed<shortMillis) {firstTap=null;return Result.WAKE_TV}
+                        WakeTvGesture.DOUBLE -> {
+                            if(elapsed<shortMillis) {
+                                if(old.secondTap) {firstTap=null;return Result.WAKE_TV}
+                                firstTap=Tap(code,device,at)
+                            } else firstTap=null
+                        }
+                    }
+                }
+                return if(old.wake) Result.WAKE else if(old.control) Result.TOGGLE else Result.CONSUME
             }
             return Result.CONSUME
         }
-        if(!enabled || old!=null || action!=KeyEvent.ACTION_DOWN || repeat!=0) return Result.PASS
-        val wake=ownScreenOff && SafeRemoteKeys.wake(code,selected)
-        if(code!=selected && !wake) return Result.PASS
-        pressed=Key(code,device,wake)
+        if(!enabled) {firstTap=null;return Result.PASS}
+        if(old!=null || action!=KeyEvent.ACTION_DOWN || repeat!=0) return Result.PASS
+        val control=SafeRemoteKeys.allowed(selected) && code==selected
+        val wake=SafeRemoteKeys.allowed(selected) && ownScreenOff && SafeRemoteKeys.wake(code,selected)
+        val shortcut=wakeTv.takeIf { it.key==code && it.validFor(selected) }
+        val tap=firstTap
+        val second=shortcut?.gesture==WakeTvGesture.DOUBLE && tap!=null && tap.code==code && tap.device==device &&
+            at>=tap.releasedAt && at-tap.releasedAt<=doubleMillis
+        firstTap=null
+        if(!control && !wake && shortcut==null) return Result.PASS
+        pressed=Key(code,device,wake,control,at,shortcut,second)
         return Result.CONSUME
     }
 }

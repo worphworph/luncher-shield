@@ -149,22 +149,40 @@ internal data class ControlCenterAppearance(
         )
     }
 }
+internal enum class WakeTvGesture(val title:String) {
+    SHORT("Short press"), LONG("Long press"), DOUBLE("Double press")
+}
+internal data class WakeTvShortcut(val key:Int=0,val gesture:WakeTvGesture=WakeTvGesture.LONG,
+    val holdMillis:Int=500,val screenOn:Boolean=false) {
+    fun validFor(controlKey:Int):Boolean = SafeRemoteKeys.allowed(key) && (key!=controlKey || gesture==WakeTvGesture.LONG)
+    fun encode()=obj("key" to key,"gesture" to gesture.name,"holdMillis" to holdMillis,"screenOn" to screenOn)
+    companion object {
+        fun decode(j:JSONObject?):WakeTvShortcut {
+            if(j==null) return WakeTvShortcut()
+            val gesture=WakeTvGesture.entries.firstOrNull { it.name==j.optString("gesture") } ?: return WakeTvShortcut()
+            val key=j.optInt("key").takeIf(SafeRemoteKeys::allowed) ?: 0
+            return WakeTvShortcut(key,gesture,j.optInt("holdMillis",500).coerceIn(500,2000),j.optBoolean("screenOn"))
+        }
+    }
+}
+
 internal data class SmartHomeConfig(
     val enabled:Boolean=false,val key:Int=0,val hueIp:String="",val huePin:String="",val hueToken:String="",
     val tvIp:String="",val soundbarIp:String="",val soundbarPin:String="",val profiles:List<HomeProfile> = emptyList(),
-    val quickActions:List<QuickAction> = QuickAction.defaults,val appearance:ControlCenterAppearance=ControlCenterAppearance()
+    val quickActions:List<QuickAction> = QuickAction.defaults,val appearance:ControlCenterAppearance=ControlCenterAppearance(),
+    val wakeTv:WakeTvShortcut=WakeTvShortcut()
 ) {
     fun hueEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(hueIp) && huePin.matches(Regex("[0-9a-f]{64}")) && hueToken.matches(Regex("[A-Za-z0-9_-]{8,80}"))) LocalEndpoint(hueIp,443,huePin) else null
     fun tvEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(tvIp)) LocalEndpoint(tvIp,1925) else null
     fun soundbarEndpoint():LocalEndpoint?=if(LocalEndpoint.isPrivateAddress(soundbarIp) && soundbarPin.matches(Regex("[0-9a-f]{64}"))) LocalEndpoint(soundbarIp,1516,soundbarPin) else null
     fun encode()=obj("enabled" to enabled,"key" to key,"hueIp" to hueIp,"huePin" to huePin,"hueToken" to hueToken,
         "tvIp" to tvIp,"soundbarIp" to soundbarIp,"soundbarPin" to soundbarPin,"profiles" to JSONArray(profiles.map { it.encode() }),
-        "quickActions" to JSONArray(quickActions.map { it.name }),"appearance" to appearance.encode())
+        "quickActions" to JSONArray(quickActions.map { it.name }),"appearance" to appearance.encode(),"wakeTv" to wakeTv.encode())
     companion object {
         fun decode(j:JSONObject)=SmartHomeConfig(j.optBoolean("enabled"),j.optInt("key"),j.optString("hueIp"),j.optString("huePin"),
             j.optString("hueToken"),j.optString("tvIp"),j.optString("soundbarIp"),j.optString("soundbarPin"),j.optJSONArray("profiles")?.let { a ->
                 (0 until minOf(a.length(),100)).mapNotNull { runCatching { HomeProfile.decode(a.getJSONObject(it)) }.getOrNull() }
-            } ?: emptyList(),QuickAction.decode(j.optJSONArray("quickActions")),ControlCenterAppearance.decode(j.optJSONObject("appearance")))
+            } ?: emptyList(),QuickAction.decode(j.optJSONArray("quickActions")),ControlCenterAppearance.decode(j.optJSONObject("appearance")),WakeTvShortcut.decode(j.optJSONObject("wakeTv")))
     }
 }
 

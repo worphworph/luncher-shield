@@ -296,6 +296,82 @@ class SmartHomeTest {
         assertEquals(HotkeySequence.Result.CONSUME,event(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.ACTION_DOWN,off=true))
         assertEquals(HotkeySequence.Result.WAKE,event(KeyEvent.KEYCODE_DPAD_CENTER,KeyEvent.ACTION_UP,off=true))
     }
+    @Test fun wakeTvConfigMigratesUnassignedAndConflictsNeverCapture() {
+        val old=SmartHomeConfig.decode(config.encode().apply { remove("wakeTv") })
+        assertEquals(WakeTvShortcut(),old.wakeTv)
+        val wake=WakeTvShortcut(KeyEvent.KEYCODE_F10,WakeTvGesture.DOUBLE,1500,true)
+        val restored=SmartHomeConfig.decode(config.copy(key=KeyEvent.KEYCODE_F9,wakeTv=wake).encode())
+        assertEquals(wake,restored.wakeTv)
+        assertTrue(wake.validFor(KeyEvent.KEYCODE_F9))
+        assertFalse(wake.validFor(KeyEvent.KEYCODE_F10))
+        assertTrue(wake.copy(gesture=WakeTvGesture.LONG).validFor(KeyEvent.KEYCODE_F10))
+        assertFalse(WakeTvShortcut(KeyEvent.KEYCODE_BACK).validFor(0))
+        assertFalse(WakeTvShortcut.decode(JSONObject().put("key",KeyEvent.KEYCODE_F10).put("gesture","UNKNOWN")).validFor(0))
+        assertEquals(2000,WakeTvShortcut.decode(wake.encode().put("holdMillis",3000)).holdMillis)
+    }
+
+    @Test fun wakeTvLongSharedShortSeparateDoubleAndCancellationAreExclusive() {
+        val seq=HotkeySequence();val center=SafeRemoteKeys.SHIELD_NETFLIX;val other=KeyEvent.KEYCODE_F10
+        var wake=WakeTvShortcut(center,WakeTvGesture.LONG,700)
+        fun event(code:Int,action:Int,time:Long,repeat:Int=0,enabled:Boolean=true,off:Boolean=false,cancel:Boolean=false,device:Int=1,selected:Int=center)=
+            seq.accept(code,device,action,repeat,enabled,selected,off,wake,time,cancel,500,300)
+        fun down(code:Int,time:Long,off:Boolean=false)=event(code,KeyEvent.ACTION_DOWN,time,off=off)
+        fun up(code:Int,time:Long,off:Boolean=false)=event(code,KeyEvent.ACTION_UP,time,off=off)
+        assertEquals(HotkeySequence.Result.CONSUME,down(center,1000))
+        assertEquals(HotkeySequence.Result.TOGGLE,up(center,1699))
+        assertEquals(HotkeySequence.Result.CONSUME,down(center,2000,true))
+        assertEquals(HotkeySequence.Result.CONSUME,event(center,KeyEvent.ACTION_DOWN,2700,repeat=1,off=true))
+        assertEquals(HotkeySequence.Result.CONSUME,event(center,KeyEvent.ACTION_DOWN,2900,repeat=2,off=true))
+        assertEquals(HotkeySequence.Result.WAKE_TV,up(center,3000,true))
+        assertEquals(HotkeySequence.Result.PASS,up(center,3001,true))
+        assertEquals(HotkeySequence.Result.CONSUME,down(center,4000,true))
+        assertEquals(HotkeySequence.Result.WAKE,up(center,4010,true))
+        assertEquals(HotkeySequence.Result.CONSUME,down(center,5000))
+        assertEquals(HotkeySequence.Result.CANCEL,event(center,KeyEvent.ACTION_UP,6000,cancel=true))
+        wake=WakeTvShortcut(other,WakeTvGesture.SHORT)
+        assertEquals(HotkeySequence.Result.CONSUME,down(other,7000))
+        assertEquals(HotkeySequence.Result.WAKE_TV,up(other,7010))
+        down(other,8000);assertEquals(HotkeySequence.Result.CONSUME,up(other,9000))
+        wake=wake.copy(gesture=WakeTvGesture.DOUBLE)
+        down(other,10000);assertEquals(HotkeySequence.Result.CONSUME,up(other,10040))
+        down(other,10340);assertEquals(HotkeySequence.Result.WAKE_TV,up(other,10390))
+        down(other,11000);assertEquals(HotkeySequence.Result.CONSUME,up(other,11040))
+        down(other,11341);assertEquals(HotkeySequence.Result.CONSUME,up(other,11400))
+        down(other,11500);assertEquals(HotkeySequence.Result.CANCEL,event(other,KeyEvent.ACTION_UP,11540,cancel=true))
+        down(other,11600);assertEquals(HotkeySequence.Result.CONSUME,up(other,11620))
+        seq.reset()
+        assertEquals(HotkeySequence.Result.PASS,event(other,KeyEvent.ACTION_DOWN,12000,enabled=false))
+        wake=wake.copy(key=center)
+        down(center,13000);assertEquals(HotkeySequence.Result.TOGGLE,up(center,13020))
+        wake=WakeTvShortcut(other,WakeTvGesture.SHORT)
+        assertEquals(HotkeySequence.Result.CONSUME,event(other,KeyEvent.ACTION_DOWN,14000,selected=0))
+        assertEquals(HotkeySequence.Result.WAKE_TV,event(other,KeyEvent.ACTION_UP,14010,selected=0))
+    }
+
+    @Test fun wakeTvBackIsOnlyCommandUnlessScreenOnExplicitlySelected() {
+        val fake=Fake { call ->
+            assertEquals("192.168.10.12",call.endpoint.ip);assertEquals(1925,call.endpoint.port);assertNull(call.endpoint.pin)
+            when(call.path) {
+                "/6/input/key" -> { assertEquals("POST",call.method); val json=JSONObject(call.body!!);assertEquals(1,json.length());assertEquals("Back",json.getString("key"));"{}" }
+                "/6/screenstate" -> if(call.method=="POST") {assertEquals("On",JSONObject(call.body!!).getString("screenstate"));"{}"} else """{"screenstate":"On"}"""
+                else -> error("Unexpected command")
+            }
+        }
+        assertEquals(WakeTvOutcome.BACK_SENT,PhilipsClient(fake).wakeTv(config))
+        assertEquals(listOf("/6/input/key"),fake.calls.map { it.path })
+        val on=config.copy(wakeTv=WakeTvShortcut(screenOn=true))
+        assertEquals(WakeTvOutcome.SCREEN_ON_VERIFIED,PhilipsClient(fake).wakeTv(on))
+        assertEquals(listOf("POST /6/input/key","POST /6/screenstate","GET /6/screenstate"),fake.calls.drop(1).map { "${it.method} ${it.path}" })
+        assertTrue(runCatching { PhilipsClient(fake).wakeTv(config.copy(tvIp="")) }.isFailure)
+        assertEquals(4,fake.calls.size)
+        val fail=Fake { error("Refused") }
+        assertTrue(runCatching { PhilipsClient(fail).wakeTv(on) }.isFailure)
+        assertEquals(listOf("/6/input/key"),fail.calls.map { it.path })
+        val partial=Fake { if(it.path=="/6/input/key") "{}" else error("Screen On failed") }
+        assertEquals(WakeTvOutcome.SCREEN_ON_UNCONFIRMED,PhilipsClient(partial).wakeTv(on))
+        assertEquals(listOf("/6/input/key","/6/screenstate"),partial.calls.map { it.path })
+    }
+
     @Test fun soundbarLocalSessionPinnedReadbackAndNoReplayOnDenial() {
         val cfg=config.copy(soundbarIp="192.168.10.13",soundbarPin=pin)
         var volume=8

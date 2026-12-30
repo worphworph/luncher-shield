@@ -58,7 +58,7 @@ class ControlCenterCloseTest {
     private fun activityPanel(activity:Activity):View =
         SettingsActivity::class.java.getDeclaredField("panel").apply { isAccessible=true }.get(activity) as View
 
-    private fun fixture(enabled:Boolean,block:()->Unit) {
+    private fun fixture(enabled:Boolean,wakeTv:JSONObject?=null,block:()->Unit) {
         val configurator=Configurator.getInstance()
         val oldFlags=configurator.uiAutomationFlags
         configurator.setUiAutomationFlags(flags)
@@ -76,6 +76,7 @@ class ControlCenterCloseTest {
         try {
             val config=JSONObject().put("enabled",enabled).put("key",KeyEvent.KEYCODE_F9)
                 .put("quickActions",JSONArray().put("APPEARANCE"))
+            if(wakeTv!=null) config.put("wakeTv",wakeTv)
             write(config.toString().toByteArray(Charsets.UTF_8))
             val other=oldServices.split(':').filter { it.isNotBlank() && it!="null" && it!=component }
             val services=(other+if(enabled) listOf(component) else emptyList()).joinToString(":")
@@ -149,6 +150,73 @@ class ControlCenterCloseTest {
             assertTrue(gearPanel.dispatchKeyEvent(KeyEvent(now,now+1,KeyEvent.ACTION_UP,KeyEvent.KEYCODE_MENU,0)))
         }
         assertTrue(until { main { servicePanel(service)==null && !gearPanel.isAttachedToWindow } })
+    }
+
+    @Test fun configuredSharedHoldUsesBoundServiceWithoutTogglingOrWaking() = fixture(true,
+        JSONObject().put("key",KeyEvent.KEYCODE_F9).put("gesture","LONG").put("holdMillis",700).put("screenOn",false)) {
+        val bound=checkNotNull(main { service() })
+        val method=SmartHomeHotkeyService::class.java.getDeclaredMethod("onKeyEvent",KeyEvent::class.java).apply {isAccessible=true}
+        val off=SmartHomeHotkeyService::class.java.getDeclaredField("ownScreenOff").apply {isAccessible=true}
+        val waking=SmartHomeHotkeyService::class.java.getDeclaredField("waking").apply {isAccessible=true}
+        val key=KeyEvent.KEYCODE_F9
+        fun gesture(duration:Long,cancel:Boolean=false) {
+            val now=SystemClock.uptimeMillis()
+            assertEquals(true,method.invoke(bound,KeyEvent(now,now,KeyEvent.ACTION_DOWN,key,0)))
+            if(duration>=700) assertEquals(true,method.invoke(bound,KeyEvent(now,now+700,KeyEvent.ACTION_DOWN,key,1)))
+            val flags=if(cancel) KeyEvent.FLAG_CANCELED else 0
+            assertEquals(true,method.invoke(bound,KeyEvent(now,now+duration,KeyEvent.ACTION_UP,key,0,0,-1,0,flags)))
+        }
+        // No TV endpoint in this fixture: the actual global handler runs without sending LAN requests.
+        main { gesture(1500);assertNull(servicePanel(bound));gesture(1500,true);assertNull(servicePanel(bound)) }
+        main { off.setBoolean(bound,true);gesture(1500);assertTrue(off.getBoolean(bound));assertFalse(waking.getBoolean(bound));assertNull(servicePanel(bound));off.setBoolean(bound,false) }
+        main { gesture(20) }
+        assertTrue(until { main { servicePanel(bound)?.translationX?.let { it<=.5f }==true } })
+        val panel=checkNotNull(main { servicePanel(bound) })
+        main { gesture(1500);assertSame(panel,servicePanel(bound)) }
+        main { gesture(20) }
+        assertTrue(until { main { servicePanel(bound)==null } })
+    }
+
+    @Test fun wakeTvSingleDialogCapturesPhysicalKeyAndPersistsGestureHoldScreenOnClear() = fixture(false) {
+        val file=AtomicFile(File(context.noBackupFilesDir,"smart-home.json"))
+        fun saved()=JSONObject(file.readFully().toString(Charsets.UTF_8))
+        fun text(label:String)=androidx.test.uiautomator.By.text(label)
+        fun await(label:String)=assertTrue("Missing "+label,until { device.hasObject(text(label)) })
+        fun click(label:String) { await(label);device.findObject(text(label)).click() }
+        ActivityScenario.launch(SmartHomeSettingsActivity::class.java).use {
+            waitForFocus(SmartHomeSettingsActivity::class.java)
+            val entry=androidx.test.uiautomator.UiScrollable(androidx.test.uiautomator.UiSelector().scrollable(true))
+            entry.scrollIntoView(androidx.test.uiautomator.UiSelector().text("Wake TV"))
+            click("Wake TV")
+            await("Assign key: Not assigned")
+            device.pressDPadCenter()
+            device.pressKeyCode(KeyEvent.KEYCODE_F9)
+            await("Assign key: KEYCODE_F9")
+            click("Gesture: Long press")
+            await("Gesture: Long press")
+            await("A shared Control Center key requires Long press. Assign a different key to select Short or Double.")
+            click("Assign key: KEYCODE_F9")
+            device.pressKeyCode(KeyEvent.KEYCODE_F10)
+            await("Assign key: KEYCODE_F10")
+            click("Gesture: Long press");await("Gesture: Double press")
+            click("Gesture: Double press");await("Gesture: Short press")
+            click("Gesture: Short press");await("Gesture: Long press")
+            click("Also turn screen on")
+            val seek=device.findObject(androidx.test.uiautomator.By.clazz("android.widget.SeekBar"))
+            assertNotNull(seek);seek.click();device.pressDPadRight()
+            click("Save")
+            assertTrue(until {saved().optJSONObject("wakeTv")?.optInt("key")==KeyEvent.KEYCODE_F10})
+            val wake=saved().getJSONObject("wakeTv")
+            assertEquals(KeyEvent.KEYCODE_F9,saved().getInt("key"))
+            assertEquals("LONG",wake.getString("gesture"))
+            assertTrue(wake.getBoolean("screenOn"))
+            assertTrue("Hold adjusted with D-pad",wake.getInt("holdMillis") in 600..2000)
+            val storedHold=wake.getInt("holdMillis")
+            click("Wake TV");await("Assign key: KEYCODE_F10");await("Hold duration: $storedHold ms")
+            click("Clear key");await("Assign key: Not assigned");click("Save")
+            assertTrue(until {saved().getJSONObject("wakeTv").getInt("key")==0})
+            assertEquals(KeyEvent.KEYCODE_F9,saved().getInt("key"))
+        }
     }
 
     @Test fun smartHomeOffLocalGearAndMenuToggleWithoutLosingFocus() = fixture(false) {

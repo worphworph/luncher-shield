@@ -183,10 +183,18 @@ internal class HueClient(private val transport:LanTransport=DirectLanTransport()
 internal data class TvSnapshot(val screen:String?,val volume:Int?,val min:Int?,val max:Int?,val muted:Boolean?,
     val ambilightPower:String?,val ambilightMode:String?,val styles:List<String>,
     val menu:List<TvMenuControl> = emptyList(),val huePower:String?=null)
+internal enum class WakeTvOutcome { BACK_SENT, SCREEN_ON_VERIFIED, SCREEN_ON_UNCONFIRMED }
 internal class PhilipsClient(private val transport:LanTransport=DirectLanTransport()) {
     private fun endpoint(config:SmartHomeConfig)=requireNotNull(config.tvEndpoint()) { "Connect the television first." }
     private fun get(config:SmartHomeConfig,path:String)=json(transport.request(endpoint(config),"GET","/6/$path"))
     private fun post(config:SmartHomeConfig,path:String,body:JSONObject)=transport.request(endpoint(config),"POST","/6/$path",body)
+    /** Actual Philips Back first; screen-on is a separate, explicit user option. */
+    fun wakeTv(config:SmartHomeConfig):WakeTvOutcome {
+        post(config,"input/key",obj("key" to "Back"))
+        if(!config.wakeTv.screenOn) return WakeTvOutcome.BACK_SENT
+        val result=runCatching { apply(config,HomeAction(ActionKind.TV_SCREEN_ON)) }.getOrNull()
+        return if(result=="Verified") WakeTvOutcome.SCREEN_ON_VERIFIED else WakeTvOutcome.SCREEN_ON_UNCONFIRMED
+    }
     fun snapshot(config:SmartHomeConfig):TvSnapshot {
         val screen=runCatching { get(config,"screenstate").optString("screenstate").takeIf { it=="On" || it=="Off" } }.getOrNull()
         val audio=runCatching { get(config,"audio/volume") }.getOrNull()
