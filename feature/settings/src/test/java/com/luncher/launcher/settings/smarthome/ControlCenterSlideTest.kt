@@ -6,10 +6,10 @@ import org.junit.Test
 class ControlCenterSlideTest {
     @Test fun adaptiveDurationIsTheSameForBothDirectionsAndPartialTravel() {
         for(hz in listOf(23.976f,24f,25f,25.5f)) {
-            assertEquals(334L,panelSlideTravelDuration(hz,0f,1f))
-            assertEquals(334L,panelSlideTravelDuration(hz,1f,0f))
-            assertEquals(84L,panelSlideTravelDuration(hz,.25f,0f))
-            assertEquals(251L,panelSlideTravelDuration(hz,.25f,1f))
+            assertEquals(360L,panelSlideTravelDuration(hz,0f,1f))
+            assertEquals(360L,panelSlideTravelDuration(hz,1f,0f))
+            assertEquals(90L,panelSlideTravelDuration(hz,.25f,0f))
+            assertEquals(270L,panelSlideTravelDuration(hz,.25f,1f))
         }
         assertEquals(160L,panelSlideTravelDuration(60f,0f,1f))
         assertEquals(160L,panelSlideTravelDuration(60f,1f,0f))

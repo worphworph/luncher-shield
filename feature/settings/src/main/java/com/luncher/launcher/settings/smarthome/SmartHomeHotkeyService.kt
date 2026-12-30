@@ -37,7 +37,7 @@ internal fun screenVisualScale(screenWidth:Int,density:Float)=minOf(density.coer
 
 /** At film cadence this gives ~6 displayed-frame opportunities instead of ~4; the easing and rate stay unchanged. */
 internal fun panelSlideDuration(refreshRate:Float):Long =
-    if(refreshRate in 23f..25.5f) 334L else 160L
+    if(refreshRate in 23f..25.5f) 360L else 160L
 
 /** No window-content or text capture. Optional local mode preflight uses system playback changes, never polling. */
 class SmartHomeHotkeyService:AccessibilityService() {
