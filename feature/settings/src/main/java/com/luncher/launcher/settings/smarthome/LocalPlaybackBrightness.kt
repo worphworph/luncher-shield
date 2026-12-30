@@ -48,7 +48,7 @@ internal object LocalPlaybackBrightness {
     private const val PERMISSION="android.permission.READ_LOGS"
     fun detect(context:Context):PanelPlaybackMode {
         if(Build.VERSION.SDK_INT<26 ||
-            androidx.core.content.ContextCompat.checkSelfPermission(context,PERMISSION)!=PackageManager.PERMISSION_GRANTED ||
+            context.checkSelfPermission(PERMISSION)!=PackageManager.PERMISSION_GRANTED ||
             !Build.MANUFACTURER.equals("NVIDIA",true) || !Build.MODEL.contains("SHIELD",true)) return PanelPlaybackMode.UNKNOWN
         val supportsHdr=runCatching {
             val display=(context.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager).getDisplay(Display.DEFAULT_DISPLAY)
@@ -60,7 +60,7 @@ internal object LocalPlaybackBrightness {
             HdrLogEvidence.inspect(lines,now,6L*60*60*1000)
         } ?: return PanelPlaybackMode.UNKNOWN
         if(snapshot.contradictory) return PanelPlaybackMode.UNKNOWN
-        val dumpGranted=androidx.core.content.ContextCompat.checkSelfPermission(context,"android.permission.DUMP")==PackageManager.PERMISSION_GRANTED
+        val dumpGranted=context.checkSelfPermission("android.permission.DUMP")==PackageManager.PERMISSION_GRANTED
         val resources=if(dumpGranted) readOnce(arrayOf("dumpsys","-t","1","media.resource_manager")) { lines ->
             ActivePlaybackEvidence.parseResources(lines,System.currentTimeMillis())
         } else null

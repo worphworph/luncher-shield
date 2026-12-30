@@ -749,7 +749,7 @@ class SmartHomeOverlayTest {
                 click("Back")
             }
             assertEquals("No elevated log grant in this test",android.content.pm.PackageManager.PERMISSION_DENIED,
-                androidx.core.content.ContextCompat.checkSelfPermission(context,"android.permission.READ_LOGS"))
+                context.checkSelfPermission("android.permission.READ_LOGS"))
             val existing=priorServices.takeUnless {it=="null" || it.isBlank()}
             command("settings put secure enabled_accessibility_services "+listOfNotNull(existing,component).joinToString(":"))
             command("settings put secure accessibility_enabled 1")

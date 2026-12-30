@@ -462,7 +462,7 @@ class SmartHomeSettingsActivity:Activity() {
         button("SDR brightness · ${a.sdrBrightness}%") { number("SDR brightness (%)",40,100,a.sdrBrightness,5) { v -> save { it.copy(appearance=it.appearance.copy(sdrBrightness=v)) };centerAppearance() } }
         button("HDR10 brightness · ${a.hdr10Brightness}%") { number("HDR10 brightness (%)",40,100,a.hdr10Brightness,5) { v -> save { it.copy(appearance=it.appearance.copy(hdr10Brightness=v)) };centerAppearance() } }
         button("Dolby Vision brightness · ${a.dolbyBrightness}%") { number("Dolby Vision brightness (%)",40,100,a.dolbyBrightness,5) { v -> save { it.copy(appearance=it.appearance.copy(dolbyBrightness=v)) };centerAppearance() } }
-        if(androidx.core.content.ContextCompat.checkSelfPermission(this,"android.permission.READ_LOGS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+        if(android.os.Build.VERSION.SDK_INT<23 || checkSelfPermission("android.permission.READ_LOGS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
             label("Automatic playback brightness needs one-time ADB permission. Unknown playback mode keeps 100%.")
         button("Reset appearance") { save { it.copy(appearance=ControlCenterAppearance()) };centerAppearance() }
         button("Back") { showMain() }
