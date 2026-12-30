@@ -1,0 +1,40 @@
+# Isolated batch-only validation; no release, signing, APK upload, real process stop or device use.
+name: Verify one-session cached process batch
+on:
+  push:
+    branches: [shield-v42-cached-stop-test]
+    paths:
+      - '.github/workflows/tile-lighting-emulator.yml'
+      - 'feature/settings/**'
+permissions:
+  contents: read
+jobs:
+  targeted:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-provider: basic
+          cache-read-only: true
+      - name: Verify cached batch state and single-session outcomes
+        run: ./gradlew :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.CachedStopBatchTest'
+      - name: Compile debug app with actual AIDL service and Device Status
+        run: ./gradlew :app:assembleDebug
+      - name: Record targeted tests
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, xml.etree.ElementTree as ET
+          cases=[c for p in glob.glob('feature/settings/build/test-results/testDebugUnitTest/TEST-*.xml') for c in ET.parse(p).iter('testcase')]
+          for c in cases:
+              errors=c.findall('failure')+c.findall('error')
+              print(c.get('classname'), c.get('name'), 'FAIL' if errors else 'SKIP' if c.find('skipped') is not None else 'PASS')
+              for e in errors: print(e.text or e.get('message'))
+          assert len(cases)==4 and not any(c.findall('failure') or c.findall('error') for c in cases)
+          PY
