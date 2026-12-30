@@ -200,10 +200,7 @@ class SmartHomeHotkeyService:AccessibilityService() {
      * panel instance; incomplete/invalid evidence stays neutral until the next opening. */
     private fun openPanel() {
         if(panel!=null || !config.enabled) return
-        val mode=if(config.appearance.needsPlaybackBrightnessDetection())
-            playbackPreflight.cachedMode() ?: PanelPlaybackMode.UNKNOWN
-            else PanelPlaybackMode.UNKNOWN
-        attachPanel(mode)
+        attachPanel(config.appearance.openingPlaybackMode {playbackPreflight.cachedMode()})
     }
     @Suppress("DEPRECATION")
     private fun attachPanel(mode:PanelPlaybackMode) {
