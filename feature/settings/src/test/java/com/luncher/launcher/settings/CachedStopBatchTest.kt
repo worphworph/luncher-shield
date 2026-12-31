@@ -82,6 +82,23 @@ class CachedStopBatchTest {
         assertEquals(Outcome.UNAVAILABLE,CachedStopBatch.stopOne(pkg,emptySet(),{before}) { error("No approved PID") })
     }
 
+    @Test fun vpnReconnectingAfterSelectionNeverDispatchesForceStop() {
+        val pkg="com.vpn.free.hotspot.secure.vpnify"
+        val before=snapshot(pkg to setOf(41))
+        fun check(observed:DeviceVpnStatus.Observation?)=CachedStopBatch.stopOne(
+            pkg,setOf(41),{before},
+            stillEligible={DeviceVpnStatus.safeToStopConfiguredVpn(observed)}
+        ) { error("Do not stop a connecting, active, split or unknown VPN") }
+        assertEquals(Outcome.NO_LONGER_ELIGIBLE,check(null))
+        assertEquals(Outcome.NO_LONGER_ELIGIBLE,check(DeviceVpnStatus.Observation(DeviceVpnStatus.State.ACTIVE)))
+        assertEquals(Outcome.NO_LONGER_ELIGIBLE,check(DeviceVpnStatus.Observation(DeviceVpnStatus.State.SPLIT)))
+        var reads=0
+        val gone=snapshot("system" to setOf(1),cached=emptySet())
+        assertEquals(Outcome.STOPPED,CachedStopBatch.stopOne(pkg,setOf(41),{if(reads++==0) before else gone},
+            stillEligible={DeviceVpnStatus.safeToStopConfiguredVpn(DeviceVpnStatus.Observation(DeviceVpnStatus.State.INACTIVE))}) {
+            Command.COMPLETED
+        })
+    }
     @Test fun strictMeminfoSnapshotGroupsSubprocessesAndRejectsIncompleteOrDuplicateRows() {
         val dump="""
             Total PSS by process:

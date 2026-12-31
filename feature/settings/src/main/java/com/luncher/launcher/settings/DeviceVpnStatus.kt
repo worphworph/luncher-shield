@@ -5,6 +5,13 @@ internal object DeviceVpnStatus {
     enum class State { ACTIVE, SPLIT, INACTIVE }
     data class Observation(val state:State,val ranges:List<IntRange>?=null,val owners:Set<Int> = emptySet())
     data class Installed(val packageName:String,val uid:Int?,val ordinary:Boolean?)
+    /** Only a positive live observation of INACTIVE makes the configured VPN eligible.
+     * A missing/ambiguous observation, active or split VPN remains protected. */
+    fun safeToStopConfiguredVpn(observation:Observation?):Boolean = observation?.state==State.INACTIVE
+
+    fun protectedConfiguredVpn(packageName:String?,observation:Observation?):String? =
+        packageName?.takeUnless { safeToStopConfiguredVpn(observation) }
+
     fun parse(output:String):State?=inspect(output)?.state
     fun inspect(output:String):Observation? {
         val lines=output.lineSequence().toList()
@@ -22,7 +29,15 @@ internal object DeviceVpnStatus {
             val transports=line.substringAfter("Transports:").trimStart().substringBefore(' ')
             transports.split('|').contains("VPN")
         }
-        if(vpn.isEmpty()) return Observation(State.INACTIVE)
+        if(vpn.isEmpty()) {
+            // A live VPN agent that is transitioning is not confirmed disconnected.
+            // In that case fail closed rather than allow a cached stop during connect.
+            val transitioning=agents.any { line ->
+                line.contains("Transports:") &&
+                    line.substringAfter("Transports:").trimStart().substringBefore(' ').split('|').contains("VPN")
+            }
+            return if(transitioning) null else Observation(State.INACTIVE)
+        }
         val owner=Regex("""(?:^|\s)OwnerUid:\s*(\d+)\b""")
         val owners=vpn.mapNotNull { owner.find(it)?.groupValues?.get(1)?.toIntOrNull() }.toSet()
         val scopes=vpn.map(::parseRanges)

@@ -1,0 +1,96 @@
+name: Luncher Shield 1.0.51 tests and signed release
+on:
+  push:
+    branches: [shield-1.0.51-vpn]
+permissions:
+  contents: read
+concurrency:
+  group: luncher-shield-v51-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  test-build-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache/restore@v4
+        id: deps
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: luncher-deps-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts','gradle/libs.versions.toml','gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: luncher-deps-${{ runner.os }}-
+      - name: Test conditional VPN protection and cached-stop pipeline
+        run: |
+          ./gradlew --no-build-cache :feature:settings:testDebugUnitTest \
+              --tests 'com.luncher.launcher.settings.ProcessManagementTest' \
+              --tests 'com.luncher.launcher.settings.CachedStopBatchTest' \
+              --tests 'com.luncher.launcher.settings.AdvancedDiagnosticsTest' \
+              --tests 'com.luncher.launcher.settings.DeviceShizukuClientTest'
+      - uses: actions/cache/save@v4
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Build exact installed Shield variant (same application ID)
+        run: ./gradlew --no-build-cache :app:assembleDebug
+      - name: Sign and verify without exposing the key to Gradle
+        env:
+          LUNCHER_SHIELD_RELEASE: ${{ secrets.LUNCHER_SHIELD_RELEASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYS="$(mktemp -d "$RUNNER_TEMP/luncher-signing.XXXXXX")"
+          trap 'rm -rf -- "$KEYS"' EXIT
+          export KEYS
+          python - <<'PY'
+          import base64,os,pathlib,json
+          d=pathlib.Path(os.environ['KEYS'])
+          c=json.loads(os.environ['LUNCHER_SHIELD_RELEASE'])
+          (d/'apk.p12').write_bytes(base64.b64decode(c['keystore_b64'],validate=True))
+          (d/'password').write_text(c['password']+'\n')
+          (d/'manifest.pem').write_bytes(base64.b64decode(c['manifest_private_b64'],validate=True))
+          PY
+          mkdir -p release
+          SIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          AAPT="$(dirname "$SIGNER")/aapt"
+          APK=release/Luncher-Shield-1.0.51-signed.apk
+          "$SIGNER" sign --ks "$KEYS/apk.p12" --ks-pass "file:$KEYS/password" --ks-key-alias luncher-shield --v4-signing-enabled false --out "$APK" app/build/outputs/apk/debug/app-debug.apk
+          "$SIGNER" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/luncher-cert.txt"
+          cat "$RUNNER_TEMP/luncher-cert.txt"
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/luncher-badging.txt"
+          grep -F "package: name='com.luncher.launcher.shield' versionCode='1000051' versionName='1.0.51'" "$RUNNER_TEMP/luncher-badging.txt"
+          unzip -tq "$APK"
+          python - <<'PY'
+          import re,os,pathlib,hashlib,json
+          cert='f1fa459a31508af51918d2b5cddbaafdc1d2c9b8e656005c6cf451ec9ec07e76'
+          raw=(pathlib.Path(os.environ['RUNNER_TEMP'])/'luncher-cert.txt').read_text()
+          seen=set(re.findall(r'certificate SHA-256 digest:\s*([a-fA-F0-9]{64})',raw))
+          assert {v.lower() for v in seen}=={cert}
+          assert 'Verified using v2 scheme (APK Signature Scheme v2): true' in raw
+          p=pathlib.Path('release/Luncher-Shield-1.0.51-signed.apk')
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          m={'schema':1,'repository':os.environ['GITHUB_REPOSITORY'],'revision':os.environ['GITHUB_SHA'],
+             'files':{p.name:{'size':p.stat().st_size,'sha256':digest}},'apk_certificate_sha256':cert}
+          pathlib.Path('release/manifest.json').write_text(json.dumps(m,sort_keys=True,separators=(',',':'))+'\n')
+          print(m['files'])
+          PY
+          openssl pkeyutl -sign -rawin -inkey "$KEYS/manifest.pem" -in release/manifest.json -out release/manifest.sig
+          openssl pkeyutl -verify -rawin -pubin -inkey docs/luncher-shield-release-public.pem -in release/manifest.json -sigfile release/manifest.sig
+      - name: Publish verified release (no Actions Artifacts)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_SHA" release/Luncher-Shield-1.0.51-signed.apk release/manifest.json release/manifest.sig \
+            --target "$GITHUB_SHA" --prerelease --title "Luncher Shield 1.0.51" --notes "Only allow stopping the configured VPN when a fresh snapshot confirms it is disconnected. Retains APK ID and original signing key."

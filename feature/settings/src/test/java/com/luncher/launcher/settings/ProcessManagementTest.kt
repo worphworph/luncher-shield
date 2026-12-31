@@ -33,6 +33,18 @@ class ProcessManagementTest {
         assertTrue(state("android",ordinary=false).visible)
         assertFalse(state("android",ordinary=false).eligible)
     }
+    @Test fun configuredVpnOnlyBecomesEligibleAfterConfirmedInactiveState() {
+        val vpn="com.vpn.free.hotspot.secure.vpnify"
+        fun state(observation:DeviceVpnStatus.Observation?)=ProcessManagement.playbackState(
+            true,true,vpn,"com.luncher.launcher.shield",null,DeviceVpnStatus.protectedConfiguredVpn(vpn,observation))
+        assertTrue(state(DeviceVpnStatus.Observation(DeviceVpnStatus.State.INACTIVE)).visible)
+        assertTrue(state(DeviceVpnStatus.Observation(DeviceVpnStatus.State.INACTIVE)).eligible)
+        for(observation in listOf(null,DeviceVpnStatus.Observation(DeviceVpnStatus.State.ACTIVE),DeviceVpnStatus.Observation(DeviceVpnStatus.State.SPLIT))) {
+            assertTrue(state(observation).visible)
+            assertFalse(state(observation).eligible)
+        }
+        assertFalse(ProcessManagement.playbackState(false,true,vpn,"com.luncher.launcher.shield",null,null).eligible)
+    }
     @Test fun actionableFirstRetainsChosenSortWithinBothGroupsAndFreshApproval() {
         val sorted=listOf("system","appB","bridge","appA")
         assertEquals(listOf("appB","appA","system","bridge"),ProcessManagement.actionableFirst(sorted) { it.startsWith("app") })

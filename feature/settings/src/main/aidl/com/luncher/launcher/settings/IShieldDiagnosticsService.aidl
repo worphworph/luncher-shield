@@ -10,5 +10,6 @@ interface IShieldDiagnosticsService {
     Bundle readPssOnly() = 6;
     Bundle readCachedStopSnapshot() = 7;
     String stopCachedPackage(String packageName, in int[] expectedPids) = 8;
+    String stopCachedPackageWithVpnGuard(String packageName, in int[] expectedPids, boolean requiresVpnGuard) = 9;
     void destroy() = 16777114;
 }

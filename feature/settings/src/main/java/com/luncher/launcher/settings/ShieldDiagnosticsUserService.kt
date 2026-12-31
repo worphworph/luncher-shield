@@ -104,7 +104,12 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
         }
     }
 
-    override fun stopCachedPackage(packageName:String?,expectedPids:IntArray?):String {
+    // Retain the old transaction ID for an older transient client, which remains
+    // conservatively guarded. The new caller explicitly identifies its configured VPN.
+    override fun stopCachedPackage(packageName:String?,expectedPids:IntArray?):String =
+        stopCachedPackageWithVpnGuard(packageName,expectedPids,true)
+
+    override fun stopCachedPackageWithVpnGuard(packageName:String?,expectedPids:IntArray?,requiresVpnGuard:Boolean):String {
         fun outcome(value:CachedStopBatch.Outcome)=value.name
         val name=packageName ?: return outcome(CachedStopBatch.Outcome.NO_LONGER_ELIGIBLE)
         val pids=expectedPids?.takeIf { it.isNotEmpty() && it.size<=4096 && it.all { pid -> pid>0 } }
@@ -124,9 +129,10 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
             ?: return outcome(CachedStopBatch.Outcome.UNAVAILABLE)
         if(!ProcessManagement.playbackState(true,true,name,ownerPackage,input,null,name==home).eligible)
             return outcome(CachedStopBatch.Outcome.NO_LONGER_ELIGIBLE)
-        // The client also checks its current configured VPN and app eligibility. This
-        // independently checks fresh cached process state after the shell-level guards.
-        return outcome(CachedStopBatch.stopOne(name,pids,AdvancedDiagnostics::readCachedStopSnapshotViaShell) {
+        // Recheck the approved cached PIDs, then the live VPN before issuing am.
+        // Unknown connectivity is protected; no extra reads for other apps.
+        return outcome(CachedStopBatch.stopOne(name,pids,AdvancedDiagnostics::readCachedStopSnapshotViaShell,
+            stillEligible={ !requiresVpnGuard || DeviceVpnStatus.safeToStopConfiguredVpn(AdvancedDiagnostics.readVpnOnlyViaShell()) }) {
             val result=runFixedResult(listOf("/system/bin/am","force-stop","--user","current",name))
             when(result?.exitCode) {
                 0 -> CachedStopBatch.Command.COMPLETED

@@ -40,6 +40,9 @@ internal object AdvancedDiagnostics {
     fun readPssOnlyViaShell():List<Row>? =
         if(android.os.Process.myUid()==2000) dump(Service.MEMORY)?.let(::parsePss) else null
 
+    fun readVpnOnlyViaShell():DeviceVpnStatus.Observation? =
+        if(android.os.Process.myUid()==2000) dump(Service.CONNECTIVITY)?.let(DeviceVpnStatus::inspect) else null
+
     private fun readPermitted(usageAccess:Boolean,viaShizuku:Boolean,includeCpu:Boolean):Result {
         val temperatures = diagnosticOrNull("thermal sensor read") { dump(Service.THERMAL)?.let(::parseTemperatures) }
         val memory = if (usageAccess && !Thread.currentThread().isInterrupted) diagnosticOrNull("process dump") { dump(Service.MEMORY) } else null

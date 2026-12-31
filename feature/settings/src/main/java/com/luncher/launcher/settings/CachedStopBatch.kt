@@ -35,9 +35,11 @@ internal object CachedStopBatch {
 
     /** The shell service independently takes its own fresh snapshot directly before am.
      * Never repeat the stop command, even if its result was uncertain. */
-    fun stopOne(name:String,expected:Set<Int>,read:()->Snapshot?,command:()->Command):Outcome {
+    fun stopOne(name:String,expected:Set<Int>,read:()->Snapshot?,stillEligible:()->Boolean={true},command:()->Command):Outcome {
         val before=read() ?: return Outcome.UNAVAILABLE
         precheck(name,expected,before)?.let { return it }
+        if(Thread.currentThread().isInterrupted) return Outcome.UNAVAILABLE
+        if(!stillEligible()) return Outcome.NO_LONGER_ELIGIBLE
         if(Thread.currentThread().isInterrupted) return Outcome.UNAVAILABLE
         val result=command()
         val after=read() ?: return Outcome.UNAVAILABLE

@@ -1,6 +1,7 @@
 package com.luncher.launcher.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -114,6 +115,9 @@ class AdvancedDiagnosticsTest {
         assertEquals(DeviceVpnStatus.State.ACTIVE,DeviceVpnStatus.parse(current.replace("Uid: 10517 ","")))
         assertEquals(DeviceVpnStatus.State.INACTIVE,DeviceVpnStatus.parse("Current Networks:\n$ethernet\nNetwork Requests:\n$split"))
         assertNull(DeviceVpnStatus.parse("Historical log:\n$split"))
+        val connecting=split.replace("CONNECTED/CONNECTED","CONNECTING/CONNECTING")
+        assertNull(DeviceVpnStatus.parse("Current Networks:\n$ethernet\n$connecting\nNetwork Requests:"))
+        assertFalse(DeviceVpnStatus.safeToStopConfiguredVpn(DeviceVpnStatus.inspect("Current Networks:\n$ethernet\n$connecting\nNetwork Requests:")))
         assertEquals("not visible",DeviceVpnStatus.label(null as DeviceVpnStatus.State?,"Not visible"))
         assertEquals("active · Split",DeviceVpnStatus.label(DeviceVpnStatus.State.SPLIT,"Not visible"))
     }

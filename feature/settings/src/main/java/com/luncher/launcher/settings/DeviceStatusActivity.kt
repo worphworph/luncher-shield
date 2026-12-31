@@ -1488,7 +1488,8 @@ class DeviceStatusActivity : Activity() {
     private fun readProcessReport(details:AdvancedDiagnostics.Result=readAdvanced(includeCpu=true)):ProcessReport {
         val keyboard=runCatching { Settings.Secure.getString(contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
             ?.let(ComponentName::unflattenFromString)?.packageName }.getOrNull()
-        val vpn=runCatching { graph.vpnShortcut.read()?.packageName }.getOrNull()
+        val configuredVpn=runCatching { graph.vpnShortcut.read()?.packageName }.getOrNull()
+        val vpn=DeviceVpnStatus.protectedConfiguredVpn(configuredVpn,details.vpn)
         val rows=details.processes.orEmpty().associate { it.process to it.bytes }
         val names=rows.keys+listOfNotNull(keyboard,packageName)
         val apps=names.mapNotNull { name ->
@@ -1897,8 +1898,9 @@ class DeviceStatusActivity : Activity() {
     private fun cachedBatchEligible(name:String):Boolean=runCatching {
         val keyboard=Settings.Secure.getString(contentResolver,Settings.Secure.DEFAULT_INPUT_METHOD)
             ?.let(ComponentName::unflattenFromString)?.packageName
-        val vpn=graph.vpnShortcut.read()?.packageName
-        ProcessManagement.playbackState(true,ordinaryApp(name)!=null,name,packageName,keyboard,vpn,isDefaultHome(name)).eligible
+        // The configured VPN is checked from fresh connectivity in the same shell
+        // session immediately before stop. Never nest a separate Shizuku call here.
+        ProcessManagement.playbackState(true,ordinaryApp(name)!=null,name,packageName,keyboard,null,isDefaultHome(name)).eligible
     }.getOrDefault(false)
 
     private fun stopPlayback(approved:Map<String,Set<Int>>,labels:Map<String,String>) {
@@ -1912,7 +1914,9 @@ class DeviceStatusActivity : Activity() {
         render()
         task=service.submit(Runnable {
             val beforeRam=availableRam()
-            val batch=client.stopCachedBatch(approved,::cachedBatchEligible)
+            val batch=client.stopCachedBatch(approved,::cachedBatchEligible) { name ->
+                runCatching { graph.vpnShortcut.read()?.packageName==name }.getOrDefault(true)
+            }
             val after=batch.after?.takeIf { it.processes!=null }?.let { details ->
                 diagnosticOrNull("prepare playback refresh") { readProcessReport(details) }
             }

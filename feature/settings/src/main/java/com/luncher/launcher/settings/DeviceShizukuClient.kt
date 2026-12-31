@@ -80,7 +80,7 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
 
     /** One authorized, non-daemon Shizuku binding for the entire confirmed selection.
      * The shell service revalidates and verifies each package separately. */
-    fun stopCachedBatch(approved:Map<String,Set<Int>>,eligible:(String)->Boolean):StopBatchResult =
+    fun stopCachedBatch(approved:Map<String,Set<Int>>,eligible:(String)->Boolean,requiresVpnGuard:(String)->Boolean):StopBatchResult =
         call { binder ->
             fun ready()=active.get()?.let { !it.closed.get() && it.service.get()===binder }==true &&
                 !Thread.currentThread().isInterrupted && status()==Status.AUTHORIZED
@@ -89,7 +89,9 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
                 eligible={ name -> runCatching { eligible(name) }.getOrDefault(false) },
                 stop={ name,pids ->
                     if(!ready()) CachedStopBatch.Outcome.UNAVAILABLE
-                    else CachedStopBatch.Outcome.decode(diagnosticOrNull("cached batch stop") { binder.stopCachedPackage(name,pids.toIntArray()) })
+                    else CachedStopBatch.Outcome.decode(diagnosticOrNull("cached batch stop") {
+                        binder.stopCachedPackageWithVpnGuard(name,pids.toIntArray(),runCatching { requiresVpnGuard(name) }.getOrDefault(true))
+                    })
                 })
             val after=if(ready()) diagnosticOrNull("cached batch refresh") { decode(binder.readDiagnostics(true)) } else null
             StopBatchResult(outcomes,after)
