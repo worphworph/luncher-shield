@@ -1,0 +1,37 @@
+name: Review exact captured v57 screenshots without rebuilding
+on:
+  push:
+    branches: [shield-1.0.57-screenshot-review]
+permissions:
+  contents: write
+jobs:
+  review:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Verify and render captured screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir screenshots
+          gh release download mapping-66ad49886db86704a359e9086be2da6b17e5b72a --repo "$GITHUB_REPOSITORY" --pattern 'now-playing-v57*.png' --dir screenshots
+          echo '98691c846aa042ca5aa262de942a493e83528d60b5d3d23fa5448f429e3d2f51  screenshots/now-playing-v57.png' | sha256sum -c -
+          echo 'af09d88f41ab93309a5c0fbf22b2b417fcecbac1eb319fb61166a8fd13ab0687  screenshots/now-playing-v57-mode.png' | sha256sum -c -
+          echo '8999e24896e58be3f477a3f2da1bcdbe87d2f38c99189d1adb3ccbee4d906d69  screenshots/now-playing-v57-focus.png' | sha256sum -c -
+          python -m pip install --quiet pillow
+          python - <<'PY'
+          from PIL import Image
+          import io,base64
+          def output(name,im):
+              b=io.BytesIO()
+              im.save(b,format='JPEG',quality=92,optimize=True)
+              enc=base64.b64encode(b.getvalue()).decode()
+              for i in range(0,len(enc),1200):print('IMAGE_REVIEW|'+name+'|'+enc[i:i+1200])
+          for suffix in ['', '-mode','-focus','-retracted','-focus-zero','-unfocus-zero','-long-times','-fft','-editor-wide']:
+              name='now-playing-v57'+suffix
+              im=Image.open('screenshots/'+name+'.png').convert('RGB')
+              if suffix=='-editor-wide':
+                  im.thumbnail((1280,720));output(name,im)
+              else:
+                  crop=im.crop((96,234,528 if suffix in ['','-mode','-focus','-retracted'] else 592,394))
+                  output(name,crop.resize((crop.width*2,crop.height*2),Image.Resampling.LANCZOS))
+          PY
