@@ -46,6 +46,14 @@ class AppActionTest {
         )
     }
 
+    @Test
+    fun `uninstall is only offered when the caller confirms it is available`() {
+        val apps = arranged("a", "b")
+        val app = homeApp("a")
+        assertEquals(false, appActions(apps, app, true).any { it.action == AppAction.Uninstall })
+        assertEquals(AppMenuEntry(AppAction.Uninstall), appActions(apps, app, true, canUninstall = true).last())
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `is for a shown app only`() {
         appActions(arranged("a", hidden = listOf("b")), homeApp("b"), hasAppInfo = true)

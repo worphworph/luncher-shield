@@ -203,6 +203,7 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
         AppAction.Placement -> R.string.home_menu_placement
         AppAction.Group -> R.string.home_menu_group
         AppAction.Info -> R.string.home_menu_info
+        AppAction.Uninstall -> R.string.home_menu_uninstall
         AppAction.DeleteFolder -> R.string.home_delete_folder
     }
 
@@ -215,6 +216,7 @@ internal class TileMenu(private val activity: Activity) : Dialog(activity, R.sty
         AppAction.Placement -> UiR.drawable.icon_move
         AppAction.Group -> UiR.drawable.icon_folder
         AppAction.Info -> UiR.drawable.icon_info
+        AppAction.Uninstall -> UiR.drawable.icon_trash
         AppAction.DeleteFolder -> UiR.drawable.icon_folder
     }
 

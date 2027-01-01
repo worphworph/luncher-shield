@@ -26,6 +26,7 @@ import android.content.ComponentName
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import com.luncher.launcher.settings.FolderPopupStyle
+import com.luncher.launcher.settings.TileUninstallAccess
 import android.window.OnBackInvokedDispatcher
 import com.luncher.domain.appearance.Appearance
 import com.luncher.domain.appearance.AppName
@@ -154,6 +155,8 @@ class HomeActivity : Activity() {
     private val ownAnimations = Runnable { window.setWindowAnimations(animations) }
 
     private var groupDialog: AlertDialog? = null
+    private var uninstalling = false
+    private var homeStarted = false
 
     private val openApp = View.OnClickListener { openTile((it as AppTileView).app) }
 
@@ -162,7 +165,9 @@ class HomeActivity : Activity() {
         val tile = it as AppTileView
         val menu = menu ?: TileMenu(this).also { menu = it }
         menu.style(com.luncher.launcher.ui.AdaptiveTheme.roles(shownTheme ?: appearanceSettings.read().theme), tiles.tileStyle.corners)
-        menu.show(tile, appActions(arranged, tile.app, appInfoScreen.exists())) { action -> act(action, tile) }
+        val canUninstall = !uninstalling && !tile.app.launchable.isFolder &&
+            TileUninstallAccess.candidate(this, tile.app.launchable.packageName, graph.vpnShortcut.read()?.packageName) != null
+        menu.show(tile, appActions(arranged, tile.app, appInfoScreen.exists(), canUninstall)) { action -> act(action, tile) }
         true
     }
 
@@ -240,6 +245,7 @@ class HomeActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        homeStarted = true
         val adaptive = com.luncher.launcher.ui.AdaptiveTheme
         adaptive.initialize(this)
         adaptiveSelection = adaptive.isEnabled(this) to adaptive.source(this)
@@ -276,6 +282,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onStop() {
+        homeStarted = false
         super.onStop()
         unregisterReceiver(calendarDateChanged)
         // Leaving the home screen (another app, the screen off) closes the menu, or the rename
@@ -478,6 +485,7 @@ class HomeActivity : Activity() {
             AppAction.Placement -> editPlacement(tile.app)
             AppAction.Group -> editGroup(tile.app)
             AppAction.Info -> Handover.toScreen { openAppInfo(tile.app) }
+            AppAction.Uninstall -> confirmTileUninstall(tile.app)
             AppAction.DeleteFolder -> deleteFolder(tile.app)
         }
     }
@@ -817,6 +825,44 @@ class HomeActivity : Activity() {
                 dialog.show()
                 com.luncher.launcher.ui.PopupAppearance.applyFonts(dialog.window!!.decorView, style)
             }
+    }
+
+    private fun confirmTileUninstall(app: HomeApp) {
+        if (app.launchable.isFolder || uninstalling) return
+        val target = TileUninstallAccess.candidate(this, app.launchable.packageName, graph.vpnShortcut.read()?.packageName)
+        if (target == null) {
+            Toast.makeText(this, R.string.home_uninstall_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        groupDialog?.dismiss()
+        groupDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+            .setTitle(getString(R.string.home_uninstall_title, app.installed.label))
+            .setMessage(getString(R.string.home_uninstall_message, target.packageName))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.home_uninstall_confirm) { _, _ ->
+                if (!uninstalling) {
+                    uninstalling = true
+                    val context = applicationContext
+                    val vpn = graph.vpnShortcut.read()?.packageName
+                    Thread({
+                        val result = TileUninstallAccess.uninstall(context, target, vpn)
+                        runOnUiThread {
+                            uninstalling = false
+                            if (!isDestroyed && homeStarted) {
+                                // Android also announces package removal through InstalledApps.
+                                if (result == TileUninstallAccess.Result.REMOVED) refresh()
+                                val message = when (result) {
+                                    TileUninstallAccess.Result.REMOVED -> getString(R.string.home_uninstall_removed, app.installed.label)
+                                    TileUninstallAccess.Result.FAILED -> getString(R.string.home_uninstall_failed)
+                                    TileUninstallAccess.Result.UNCONFIRMED -> getString(R.string.home_uninstall_uncertain)
+                                    TileUninstallAccess.Result.UNAVAILABLE -> getString(R.string.home_uninstall_unavailable)
+                                }
+                                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                            }
+                        }
+                    }, "shield-tile-uninstall").start()
+                }
+            }.show().also { it.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus() }
     }
 
     private fun deleteFolder(app: HomeApp) {

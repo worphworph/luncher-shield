@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_menu_uninstall">Odinstaluj aplikację</string>
+    <string name="home_uninstall_title">Odinstalować %1$s?</string>
+    <string name="home_uninstall_message">%1$s\n\nAplikacja i jej lokalne dane zostaną usunięte dla bieżącego użytkownika za pomocą Shizuku.</string>
+    <string name="home_uninstall_confirm">Odinstaluj</string>
+    <string name="home_uninstall_unavailable">Odinstalowanie niedostępne lub aplikacja uległa zmianie.</string>
+    <string name="home_uninstall_removed">Odinstalowano %1$s.</string>
+    <string name="home_uninstall_failed">Nie udało się odinstalować. Aplikacja pozostaje zainstalowana.</string>
+    <string name="home_uninstall_uncertain">Nie udało się potwierdzić odinstalowania. Sprawdź przed ponowną próbą.</string>
+</resources>

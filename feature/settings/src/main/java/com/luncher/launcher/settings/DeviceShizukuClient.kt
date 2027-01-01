@@ -75,6 +75,7 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
     }
     fun inventory():List<DeviceInventory.Package>?=call { decodeInventory(it.readInventory()) }
     fun forceStop(packageName:String):Boolean?=call { it.forceStopPackage(packageName) }
+    fun uninstallTilePackage(packageName:String,expectedUid:Int):String?=call { it.uninstallTilePackage(packageName,expectedUid) }
 
     data class StopBatchResult(val outcomes:Map<String,CachedStopBatch.Outcome>,val after:AdvancedDiagnostics.Result?)
 
@@ -126,7 +127,7 @@ internal class DeviceShizukuClient(context:Context,private val changed:()->Unit)
         val service=AtomicReference<IShieldDiagnosticsService?>()
         private var bound=false // main-thread only
         private val args=Shizuku.UserServiceArgs(ComponentName(appContext.packageName,ShieldDiagnosticsUserService::class.java.name))
-            .daemon(false).processNameSuffix("shield_diagnostics").tag("shield-diagnostics").version(6)
+            .daemon(false).processNameSuffix("shield_diagnostics").tag("shield-diagnostics").version(7)
 
         fun bind() { main.post {
             if(closed.get() || status()!=Status.AUTHORIZED) { ready.countDown(); return@post }

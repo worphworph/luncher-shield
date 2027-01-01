@@ -22,6 +22,14 @@
     <!-- App info: open the app's page in the device's settings (its storage, permissions, force
          stop, uninstall), as Android's own "App info". Dimmed where the device has no such page. -->
     <string name="home_menu_info">App info</string>
+    <string name="home_menu_uninstall">Uninstall application</string>
+    <string name="home_uninstall_title">Uninstall %1$s?</string>
+    <string name="home_uninstall_message">%1$s\n\nThe application and its local data will be removed from the current user using Shizuku.</string>
+    <string name="home_uninstall_confirm">Uninstall</string>
+    <string name="home_uninstall_unavailable">Uninstall unavailable or the application has changed.</string>
+    <string name="home_uninstall_removed">%1$s was uninstalled.</string>
+    <string name="home_uninstall_failed">Uninstall failed. The application remains installed.</string>
+    <string name="home_uninstall_uncertain">Could not confirm whether the application was uninstalled. Check before trying again.</string>
     <!-- A message, when App info was chosen but the device's settings no longer open the app's page. -->
     <string name="home_menu_info_unavailable">App info isn\'t available on this device</string>
     <!-- The dialog Rename in that menu opens, over the home screen: its title, then a field with

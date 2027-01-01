@@ -91,6 +91,27 @@ class ShieldDiagnosticsUserService(context:Context):IShieldDiagnosticsService.St
         return runFixed(listOf("/system/bin/am","force-stop","--user","current",name))!=null
     }
 
+    /** A single, confirmed package. Repeat the critical checks under shell, not only in Home. */
+    override fun uninstallTilePackage(packageName:String?, expectedUid:Int):String {
+        val name=packageName ?: return TileUninstallAccess.Result.UNAVAILABLE.name
+        if(!isOwner()) return TileUninstallAccess.Result.UNAVAILABLE.name
+        if(AdvancedDiagnostics.readVpnOnlyViaShell()?.owners?.contains(expectedUid)==true)
+            return TileUninstallAccess.Result.UNAVAILABLE.name
+        val input=runFixed(listOf("/system/bin/settings","get","secure","default_input_method"))
+            ?.trim()?.substringBefore('/')?.takeIf { it.contains('.') }
+        val home=runFixed(listOf("/system/bin/cmd","package","resolve-activity","--brief","-a","android.intent.action.MAIN","-c","android.intent.category.HOME"))
+            ?.lineSequence()?.lastOrNull { '/' in it }?.substringBefore('/')
+        return TileUninstallPolicy.execute(name,expectedUid,ownerPackage,input,home,
+            eligiblePackages={ runFixed(listOf("/system/bin/pm","list","packages","-3","-e","-U","--user","current")) },
+            uninstall={
+                // Never execute a command string, clear data separately, or affect every user.
+                val result=runFixedResult(listOf("/system/bin/pm","uninstall","--user","current",name),timeoutSeconds=40)
+                result?.let { it.exitCode==0 && it.output.lineSequence().any { line -> line.trim()=="Success" } }
+            },
+            installedPackages={ runFixed(listOf("/system/bin/pm","list","packages","--user","current")) }
+        ).name
+    }
+
     /** Narrow methods for a single user-approved cached-app batch. Never expose arbitrary commands. */
     override fun readCachedStopSnapshot():Bundle {
         if(!isOwner()) return Bundle()

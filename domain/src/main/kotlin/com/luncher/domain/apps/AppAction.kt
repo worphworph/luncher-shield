@@ -31,6 +31,9 @@ sealed interface AppAction {
     /** Opens the app's page in the device's settings ([AppInfoScreen]). */
     data object Info : AppAction
 
+    /** Uninstall the installed package, not just its tile, after a separate confirmation. */
+    data object Uninstall : AppAction
+
     data object DeleteFolder : AppAction
 }
 
@@ -47,7 +50,7 @@ data class AppMenuEntry(val action: AppAction, val available: Boolean = true)
  * it, so it isn't listed. App info is listed always, available where the device has the app's
  * page in its settings ([hasAppInfo], [AppInfoScreen.exists]).
  */
-fun appActions(arranged: ArrangedApps, app: HomeApp, hasAppInfo: Boolean): List<AppMenuEntry> {
+fun appActions(arranged: ArrangedApps, app: HomeApp, hasAppInfo: Boolean, canUninstall: Boolean = false): List<AppMenuEntry> {
     require(app in arranged.shown) { "not shown: ${app.launchable}" }
     return listOfNotNull(
         AppMenuEntry(AppAction.Move).takeIf { arranged.shown.size > 1 },
@@ -58,5 +61,6 @@ fun appActions(arranged: ArrangedApps, app: HomeApp, hasAppInfo: Boolean): List<
         AppMenuEntry(AppAction.Placement),
         AppMenuEntry(AppAction.Group),
         if (app.launchable.isFolder) AppMenuEntry(AppAction.DeleteFolder) else AppMenuEntry(AppAction.Info, available = hasAppInfo),
+        AppMenuEntry(AppAction.Uninstall).takeIf { canUninstall && !app.launchable.isFolder },
     )
 }

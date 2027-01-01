@@ -298,6 +298,14 @@ class HomeLayoutTest(private val screen: TvScreen) {
         for (tile in activity.menuTiles()) activity.checkMenu(tile)
     }
 
+    @Test
+    fun `uninstall menu entry fits with the existing tile actions`() {
+        val activity = start()
+        val actions = listOf(AppAction.Move, AppAction.Hide, AppAction.Rename, AppAction.TileBanner,
+            AppAction.TileWallpaper, AppAction.Placement, AppAction.Group, AppAction.Info, AppAction.Uninstall).map { AppMenuEntry(it) }
+        for (tile in activity.menuTiles()) activity.checkMenu(tile, actions)
+    }
+
     // App info dimmed: as wide and tall, so it fits alike.
     @Test
     fun `a tile's menu fits with App info dimmed`() {

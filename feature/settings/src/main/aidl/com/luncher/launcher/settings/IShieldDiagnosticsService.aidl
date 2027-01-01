@@ -11,5 +11,6 @@ interface IShieldDiagnosticsService {
     Bundle readCachedStopSnapshot() = 7;
     String stopCachedPackage(String packageName, in int[] expectedPids) = 8;
     String stopCachedPackageWithVpnGuard(String packageName, in int[] expectedPids, boolean requiresVpnGuard) = 9;
+    String uninstallTilePackage(String packageName, int expectedUid) = 10;
     void destroy() = 16777114;
 }
