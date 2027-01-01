@@ -1,0 +1,33 @@
+name: Publish visually reviewed signed v56 candidate without rebuilding
+on:
+  push:
+    branches: [shield-1.0.56-release-publish]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify exact candidate asset set and publish original draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=build-29504bf4e3472a3ae154c45e5fcbf627d97184f9
+          apk=Luncher-Shield-1.0.56-signed.apk
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft --jq '.isDraft and (([.assets[].name]|sort)==["Luncher-Shield-1.0.56-signed.apk","manifest.json","manifest.sig"])' | grep -Fx true
+          mkdir candidate
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir candidate
+          echo '7027bc7fcecf958c745b33e79469836bb605ae08e6dcdb5124c29ddafae57cec  candidate/Luncher-Shield-1.0.56-signed.apk' | sha256sum -c -
+          test "$(stat -c%s "candidate/$apk")" = 985562
+          openssl pkeyutl -verify -rawin -pubin -inkey docs/luncher-shield-release-public.pem -in candidate/manifest.json -sigfile candidate/manifest.sig
+          jq -e --arg rev '29504bf4e3472a3ae154c45e5fcbf627d97184f9' --arg repo "$GITHUB_REPOSITORY" --arg apk "$apk" '.revision==$rev and .repository==$repo and (.files|keys)==[$apk] and .files[$apk].size==985562 and .files[$apk].sha256=="7027bc7fcecf958c745b33e79469836bb605ae08e6dcdb5124c29ddafae57cec" and .apk_certificate_sha256=="f1fa459a31508af51918d2b5cddbaafdc1d2c9b8e656005c6cf451ec9ec07e76"' candidate/manifest.json
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --target '29504bf4e3472a3ae154c45e5fcbf627d97184f9'
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets,isDraft,isPrerelease,url --jq '.'
+          mkdir released
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir released
+          for f in "$apk" manifest.json manifest.sig; do cmp "candidate/$f" "released/$f"; done
+          echo PUBLISHED_UNCHANGED_V56
