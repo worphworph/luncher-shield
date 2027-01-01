@@ -47,6 +47,12 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
                 logoWidthDp = (stored[LOGO_WIDTH] as? String)?.toIntOrNull()?.coerceIn(32, 480) ?: 160,
                 logoSide = com.luncher.domain.appearance.Side.entries.firstOrNull { it.name == stored[LOGO_SIDE] } ?: com.luncher.domain.appearance.Side.LEFT,
                 logoDim = (stored["header_logo_dim"] as? String)?.toIntOrNull()?.coerceIn(0, 100) ?: 0,
+                nowPlaying = com.luncher.domain.appearance.NowPlayingAppearance(
+                    enabled = stored["now_playing_enabled"] == "true",
+                    x = (stored["now_playing_x"] as? String)?.toIntOrNull() ?: 0,
+                    y = (stored["now_playing_y"] as? String)?.toIntOrNull() ?: 50,
+                    scale = (stored["now_playing_scale"] as? String)?.toIntOrNull() ?: 100,
+                ).normalized(),
             )) }
             .also { current = it }
     }
@@ -65,6 +71,11 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         if (bar.logoDim == 0) editor.remove("header_logo_dim") else editor.putString("header_logo_dim", bar.logoDim.toString())
         if (bar.logoWidthDp == 160) editor.remove(LOGO_WIDTH) else editor.putString(LOGO_WIDTH, bar.logoWidthDp.toString())
         if (bar.logoSide == com.luncher.domain.appearance.Side.LEFT) editor.remove(LOGO_SIDE) else editor.putString(LOGO_SIDE, bar.logoSide.name)
+        val media = bar.nowPlaying.normalized()
+        editor.putString("now_playing_enabled", media.enabled.toString())
+        editor.putString("now_playing_x", media.x.toString())
+        editor.putString("now_playing_y", media.y.toString())
+        editor.putString("now_playing_scale", media.scale.toString())
         editor.apply()
         listeners.toList().forEach { it() }
     }

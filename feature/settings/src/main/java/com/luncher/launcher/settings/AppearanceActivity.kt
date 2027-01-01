@@ -92,6 +92,13 @@ class AppearanceActivity : Activity() {
                 logo.setOnClickListener { editLogo() }
                 options.addView(logo)
                 groupViews += logo
+                val media = layoutInflater.inflate(R.layout.settings_appearance_group, options, false)
+                media.findViewById<TextView>(R.id.settings_group_title).setText(R.string.settings_now_playing)
+                media.findViewById<ImageView>(R.id.settings_group_icon).setImageResource(UiR.drawable.icon_palette)
+                media.findViewById<ImageView>(R.id.settings_group_arrow).setImageResource(UiR.drawable.icon_chevron)
+                media.setOnClickListener { editNowPlaying() }
+                options.addView(media)
+                groupViews += media
                 val weather = layoutInflater.inflate(R.layout.settings_appearance_group, options, false)
                 weather.findViewById<TextView>(R.id.settings_group_title).setText(R.string.settings_weather)
                 weather.findViewById<ImageView>(R.id.settings_group_icon).setImageResource(UiR.drawable.icon_palette)
@@ -228,6 +235,55 @@ class AppearanceActivity : Activity() {
                 }
             }
         }.setNegativeButton(android.R.string.cancel, null).show()
+    }
+
+    private fun editNowPlaying() {
+        fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+        val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18),dp(8),dp(18),dp(8)) }
+        val sample = NowPlayingPreview(this)
+        content.addView(sample, LinearLayout.LayoutParams(-1, dp(90)))
+        val enable = android.widget.CheckBox(this).apply {
+            text = getString(R.string.settings_now_playing_enable)
+            isFocusable = true
+            isFocusableInTouchMode = true
+            isChecked = settings.read().topBar.nowPlaying.enabled
+        }
+        content.addView(enable)
+        fun current() = settings.read().topBar.nowPlaying
+        val controls = mutableListOf<View>()
+        fun refresh() {
+            sample.config = current()
+            controls.forEach { it.visibility = if (current().enabled) View.VISIBLE else View.GONE }
+        }
+        fun save(a: com.luncher.domain.appearance.NowPlayingAppearance) {
+            val stored = settings.read()
+            change(stored.copy(topBar = stored.topBar.copy(nowPlaying = a.normalized())))
+            refresh()
+        }
+        fun slider(label: Int, value: () -> Int, max: Int, offset: Int, step: Int, update: (Int) -> Unit) {
+            val control = com.luncher.launcher.settings.smarthome.compactAppearanceSlider(
+                this, getString(label), { "${value()}%" }, max, value()-offset, step
+            ) { p, fromUser -> if (fromUser) update(p+offset) }
+            content.addView(control.row)
+            controls += control.row
+        }
+        slider(R.string.settings_now_playing_x, { current().x }, 100, 0, 5) { save(current().copy(x=it)) }
+        slider(R.string.settings_now_playing_y, { current().y }, 100, 0, 5) { save(current().copy(y=it)) }
+        slider(R.string.settings_now_playing_scale, { current().scale }, 75, 75, 5) { save(current().copy(scale=it)) }
+        content.addView(TextView(this).apply {
+            text = getString(R.string.settings_now_playing_permission)
+            textSize = 12f
+            maxLines = 3
+        })
+        enable.setOnCheckedChangeListener { _, checked -> save(current().copy(enabled=checked)) }
+        refresh()
+        dialog?.dismiss()
+        dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+            .setTitle(R.string.settings_now_playing)
+            .setView(content)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+        enable.requestFocus()
     }
 
     private fun adaptiveOptions() {

@@ -76,6 +76,8 @@ class HomeActivity : Activity() {
     private val clock by lazy { graph.clock }
     private val appearanceSettings by lazy { graph.appearanceSettings }
     private lateinit var topBar: TopBarView
+    private val nowPlaying by lazy { NowPlayingController(this) { topBar.mediaTrack(it) } }
+    private var mediaEnabled = false
     private val logoLoader by lazy { graph.focusJobs?.let { com.luncher.domain.jobs.LatestRequest(it, com.luncher.domain.jobs.JobPriority.PICTURE_SCREENS) { action -> runOnUiThread { action() } } } }
     private var logoKey: Triple<com.luncher.domain.pictures.PictureId, Int, Int>? = null
     private lateinit var tiles: AppTilesView
@@ -176,6 +178,7 @@ class HomeActivity : Activity() {
         setContentView(R.layout.home_activity)
         animations = window.attributes.windowAnimations   // the theme's, once the window has its content
         topBar = findViewById(R.id.home_top_bar)
+        topBar.mediaClick { nowPlaying.toggle() }
         tiles = findViewById(R.id.home_apps)
         empty = findViewById(R.id.home_empty)
         clockView = findViewById(R.id.home_clock)
@@ -200,7 +203,7 @@ class HomeActivity : Activity() {
             { colorRoles(appearanceSettings.read().theme).homeAccent }, ::onAdaptivePalette)
         move = MoveMode(
             tiles,
-            normalBar = listOf(clockView, notificationsEntry, settingsEntry, vpnEntry, findViewById<View>(R.id.home_logo)),
+            normalBar = listOf(clockView, notificationsEntry, settingsEntry, vpnEntry, findViewById<View>(R.id.home_logo), topBar.mediaNormalBar()),
             title = findViewById(R.id.home_move_title),
             hint = findViewById(R.id.home_move_hint),
             arrangements,
@@ -283,6 +286,8 @@ class HomeActivity : Activity() {
 
     override fun onStop() {
         homeStarted = false
+        if (mediaEnabled) nowPlaying.stop()
+        mediaEnabled = false
         super.onStop()
         unregisterReceiver(calendarDateChanged)
         // Leaving the home screen (another app, the screen off) closes the menu, or the rename
@@ -387,6 +392,11 @@ class HomeActivity : Activity() {
         tiles.tileStyle = appearance.tileStyle
         tiles.paints.bannerQuality = appearance.bannerQuality
         topBar.appearance = appearance.topBar
+        val enabled = homeStarted && appearance.topBar.nowPlaying.enabled
+        if (enabled != mediaEnabled) {
+            mediaEnabled = enabled
+            if (enabled) nowPlaying.start() else nowPlaying.stop()
+        }
         showLogo(appearance.topBar)
         wallpaper.show(appearance.background, appearance.wallpaperQuality)
         showTheme(appearance.theme)
@@ -406,6 +416,7 @@ class HomeActivity : Activity() {
         if (roles == shownRoles) return
         shownRoles = roles
         tiles.accent = roles.homeAccent
+        topBar.mediaTheme(roles.homeAccent)
         menu?.style(roles, tiles.tileStyle.corners)
         working.roles = roles
     }
@@ -546,6 +557,7 @@ class HomeActivity : Activity() {
     /** Moving an app ended: the tiles show [arranged] already, unless apps changed meanwhile. */
     private fun movingEnded(arranged: ArrangedApps) {
         topBar.restoreLogo()
+        topBar.restoreMedia()
         updateNotifications()
         this.arranged = arranged
         shown = arranged.shown

@@ -616,4 +616,10 @@
     <string name="settings_tile_light_percent">%1$d%%</string>
     <string name="settings_smart_home">Smart Home</string>
     <string name="settings_smart_home_accessibility_description">Optional Smart Home remote shortcut. Only the assigned non-text key is filtered; no screen content or typed text is read. Local control only, when explicitly requested.</string>
+    <string name="settings_now_playing">Now playing</string>
+    <string name="settings_now_playing_enable">Enable</string>
+    <string name="settings_now_playing_x">Position X</string>
+    <string name="settings_now_playing_y">Position Y</string>
+    <string name="settings_now_playing_scale">Size</string>
+    <string name="settings_now_playing_permission">Requires notification access.</string>
 </resources>
