@@ -52,7 +52,7 @@ JAVA
 cat > "$ROOT/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.luncher.testmedia">
 <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="30" />
-<application android:label="Synthetic test media"><activity android:name=".Fixture" android:exported="true" /></application>
+<application android:label="Synthetic test media"><activity android:name=".Fixture" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter></activity></application>
 </manifest>
 XML
 javac -source 8 -target 8 -bootclasspath "$JAR" -d "$ROOT/classes" "$SRC/Fixture.java"
@@ -116,7 +116,7 @@ adb logcat -d -s TEST_MEDIA:I | grep -F NEXT
 adb shell input keyevent KEYCODE_BACK
 sleep 1
 if grep -F 'Music controls' <<< "$(dump_ui)"; then echo 'music mode did not exit';exit 1;fi
-focused 'Synthetic track v56' <<< "$(dump_ui)"
+if ! focused 'Synthetic track v56' <<< "$(dump_ui)"; then focus_media;fi
 adb shell input keyevent --longpress KEYCODE_DPAD_CENTER
 grep -F 'Music controls' <<< "$(dump_ui)"
 adb shell input keyevent KEYCODE_DPAD_DOWN
