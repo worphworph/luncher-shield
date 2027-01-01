@@ -13,11 +13,12 @@ jobs:
     timeout-minutes: 50
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 2
+          fetch-depth: 3
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -35,8 +36,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD^)" = 4442868a129041547ad73f9de21fd9b0588e5d16
-          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/scripts/verify-v59-manifests.py .github/workflows/v59-banner.yml | sort)"
+          git cat-file -e 4442868a129041547ad73f9de21fd9b0588e5d16^{commit}
+          test "$(git diff --name-only 4442868a129041547ad73f9de21fd9b0588e5d16 HEAD | sort)" = "$(printf '%s\n' .github/scripts/verify-v59-manifests.py .github/workflows/v59-banner.yml | sort)"
           gh api "repos/$GITHUB_REPOSITORY/actions/jobs/164785556835" --jq '.steps[] | select(.name == "Test source, tile menu, configuration and diagnostics") | .conclusion' | grep -Fx success
           echo "All application and test sources identical to verified source gate 53212865273"
       - uses: actions/cache/save@v4
