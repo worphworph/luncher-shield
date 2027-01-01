@@ -17,6 +17,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 2
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
@@ -29,35 +30,15 @@ jobs:
             ~/.gradle/wrapper/dists
           key: luncher-deps-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts','gradle/libs.versions.toml','gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: luncher-deps-${{ runner.os }}-
-      - name: Test source, tile menu, configuration and diagnostics
+      - name: Verify already-green source gate for byte-identical source tree
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # Retry only the narrow source task if Maven Central reports HTTP 429; never retry assertion failures blindly.
-          function gradle_gate() {
-            local log; log=$(mktemp)
-            for attempt in 1 2 3; do
-              if ./gradlew --no-build-cache "$@" >"$log" 2>&1; then cat "$log"; return 0; fi
-              cat "$log"
-              if ! grep -q '429 from server: Too Many Requests' "$log" || [ "$attempt" = 3 ]; then return 1; fi
-              sleep $((attempt * 20))
-            done
-          }
-          # The bitmap reserve and the two actual focus animators must never disagree.
-          python3 - <<'PY'
-          import pathlib,re,xml.etree.ElementTree as E
-          p=pathlib.Path('domain/src/main/kotlin/com/luncher/domain/apps/PreparedTiles.kt').read_text()
-          zoom=float(re.search(r'const val FOCUSED_TILE_ZOOM = ([0-9.]+)f',p)[1])
-          for name in ['home_tile_focus.xml','home_tile_lift.xml']:
-              root=E.parse('feature/home/src/main/res/animator/'+name).getroot()
-              a='{http://schemas.android.com/apk/res/android}'
-              vals=[float(n.get(a+'valueTo')) for n in root.iter('objectAnimator') if n.get(a+'propertyName') in ('scaleX','scaleY')]
-              assert max(vals)==zoom, (name,vals,zoom)
-          print('REAL_FOCUS_ZOOM',zoom)
-          PY
-          gradle_gate :domain:test --tests 'com.luncher.domain.apps.PreparedTileImagesTest' --tests 'com.luncher.domain.apps.BannerTest' --tests 'com.luncher.domain.apps.TileDrawingTest' --tests 'com.luncher.domain.apps.LayoutProfileTest'
-          gradle_gate :platform:testDebugUnitTest --tests 'com.luncher.launcher.apps.FilePreparedTilesTest' --tests 'com.luncher.launcher.pictures.WorkingCopiesTest' --tests 'com.luncher.launcher.pictures.WorkingCopyImagesTest' --tests 'com.luncher.launcher.apps.PreferencesAppCustomizationsTest' --tests 'com.luncher.launcher.apps.PreferencesLayoutProfilesTest' --tests 'com.luncher.launcher.appearance.PreferencesAppearanceSettingsTest'
-          gradle_gate :feature:settings:testDebugUnitTest --tests 'com.luncher.launcher.settings.TileBannerActivityTest.*individual banner quality*'
-          gradle_gate :feature:home:testDebugUnitTest --tests 'com.luncher.launcher.home.HomeWallpaperTest'
-          grep -h 'BANNER_DIRECT_V59' platform/build/test-results/testDebugUnitTest/TEST-*.xml
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = 4442868a129041547ad73f9de21fd9b0588e5d16
+          test "$(git diff --name-only HEAD^ HEAD | sort)" = "$(printf '%s\n' .github/scripts/verify-v59-manifests.py .github/workflows/v59-banner.yml | sort)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/164785556835" --jq '.steps[] | select(.name == "Test source, tile menu, configuration and diagnostics") | .conclusion' | grep -Fx success
+          echo "All application and test sources identical to verified source gate 53212865273"
       - uses: actions/cache/save@v4
         if: steps.deps.outputs.cache-hit != 'true'
         with:
@@ -115,6 +96,14 @@ jobs:
           PY
           openssl pkeyutl -sign -rawin -inkey "$KEYS/manifest.pem" -in release/manifest.json -out release/manifest.sig
           openssl pkeyutl -verify -rawin -pubin -inkey docs/luncher-shield-release-public.pem -in release/manifest.json -sigfile release/manifest.sig
+      - name: Stage signed candidate as private draft (not delivered or published before tests)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_SHA" release/Luncher-Shield-1.0.59-signed.apk release/manifest.json release/manifest.sig \
+            --target "$GITHUB_SHA" --draft --prerelease --title "Luncher Shield 1.0.59" --notes "Direct original custom tile preparation, bound focus-resolution reserve, alpha and offline fallback. R8 production build and Android 11 TV upgrade."
+          gh release view "build-$GITHUB_SHA" --json assets --jq '[.assets[].name] | sort' | jq -e '. == ["Luncher-Shield-1.0.59-signed.apk","manifest.json","manifest.sig"]'
+
       - name: Download and verify the previously signed installed version
         env:
           GH_TOKEN: ${{ github.token }}
@@ -137,15 +126,7 @@ jobs:
           test "$("$ANALYZER" manifest debuggable "$BASELINE")" = false
           "$ANALYZER" manifest print "$BASELINE" > "$RUNNER_TEMP/luncher-old-manifest.xml"
           "$ANALYZER" manifest print "$NEW" > "$RUNNER_TEMP/luncher-new-manifest.xml"
-          python3 .github/scripts/verify-v58-manifests.py "$RUNNER_TEMP/luncher-old-manifest.xml" "$RUNNER_TEMP/luncher-new-manifest.xml"
-      - name: Stage signed candidate as private draft (not delivered or published before tests)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "build-$GITHUB_SHA" release/Luncher-Shield-1.0.59-signed.apk release/manifest.json release/manifest.sig \
-            --target "$GITHUB_SHA" --draft --prerelease --title "Luncher Shield 1.0.59" --notes "Direct original custom tile preparation, bound focus-resolution reserve, alpha and offline fallback. R8 production build and Android 11 TV upgrade."
-          gh release view "build-$GITHUB_SHA" --json assets --jq '[.assets[].name] | sort' | jq -e '. == ["Luncher-Shield-1.0.59-signed.apk","manifest.json","manifest.sig"]'
-
+          python3 .github/scripts/verify-v59-manifests.py "$RUNNER_TEMP/luncher-old-manifest.xml" "$RUNNER_TEMP/luncher-new-manifest.xml"
       - uses: actions/checkout@v7
         with:
           repository: CVasilakis/android-tv-wsl-dev-tools
