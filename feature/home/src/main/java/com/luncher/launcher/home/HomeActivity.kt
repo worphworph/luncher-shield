@@ -1095,7 +1095,7 @@ class HomeActivity : Activity() {
         slider(R.string.home_now_playing_x,{current().x},400,0,true){save(current().copy(x=it))}
         slider(R.string.home_now_playing_y,{current().y},400,0,true){save(current().copy(y=it))}
         slider(R.string.home_now_playing_scale,{current().scale},75,75){save(current().copy(scale=it))}
-        slider(R.string.home_now_playing_width,{current().width},100,75){save(current().copy(width=it))}
+        slider(R.string.home_now_playing_width,{current().width},40,85){save(current().copy(width=it))}
         slider(R.string.home_now_playing_opacity,{current().opacity},100,0){save(current().copy(opacity=it))}
         slider(R.string.home_now_playing_main_opacity,{current().mainOpacity},100,0){save(current().copy(mainOpacity=it))}
         val visual=android.widget.CheckBox(this).apply {

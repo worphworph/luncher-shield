@@ -12,7 +12,7 @@ data class NowPlayingAppearance(
     val mainOpacity:Int=100,
 ) {
     fun normalized()=copy(x=x.coerceIn(0,400),y=y.coerceIn(0,400),scale=scale.coerceIn(75,150),
-        width=width.coerceIn(75,175),opacity=opacity.coerceIn(0,100),mainOpacity=mainOpacity.coerceIn(0,100))
+        width=width.coerceIn(85,125),opacity=opacity.coerceIn(0,100),mainOpacity=mainOpacity.coerceIn(0,100))
 }
 
 data class NowPlayingBounds(val left:Int,val top:Int,val width:Int,val height:Int)

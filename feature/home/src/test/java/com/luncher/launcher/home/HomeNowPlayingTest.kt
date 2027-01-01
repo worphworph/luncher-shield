@@ -58,7 +58,7 @@ class HomeNowPlayingTest {
         assertEquals(headerHeight,bar.height);assertEquals(tilesTop,tiles.top)
         val card=overlay.card
         val original=card.width
-        overlay.config=overlay.config.copy(x=400,y=400,width=150,opacity=0,mainOpacity=50)
+        overlay.config=overlay.config.copy(x=400,y=400,width=125,opacity=0,mainOpacity=50)
         layout()
         assertTrue(card.width>original)
         assertEquals(overlay.width,card.right)

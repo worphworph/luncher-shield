@@ -6,7 +6,7 @@ permissions:
   contents: read
 concurrency:
   group: luncher-shield-v56-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   test-build-release:
     runs-on: ubuntu-24.04

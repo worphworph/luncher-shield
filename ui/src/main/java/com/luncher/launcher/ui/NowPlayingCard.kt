@@ -296,9 +296,11 @@ class NowPlayingCard(context:Context):View(context) {
         text(c,time(duration),mainRight-26f,112.5f,8f,0xffb5b5b6.toInt(),24f)
         paint.strokeWidth=.9f;paint.strokeCap=Paint.Cap.ROUND;paint.style=Paint.Style.STROKE;paint.shader=null
         val marker=if(pos>=0)left+(right-left)*pos else -1f
-        val n=32
+        // Fixed cadence: extending the middle adds strokes, never stretches them.
+        val spacing=3.7f
+        val n=((right-left)/spacing).toInt().coerceAtLeast(1)
         for(i in 0..n) {
-            val x=left+(right-left)*i/n
+            val x=left+spacing*i
             val live=target!=null&&(marker<0||x<=marker)
             val amp=if(live)displayed[(i*displayed.size/(n+1)).coerceIn(0,displayed.lastIndex)] else 0f
             val a=if(live)(amp*10f).coerceAtLeast(.7f) else .55f
