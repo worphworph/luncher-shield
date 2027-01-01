@@ -3,7 +3,7 @@ on:
   push:
     branches: [shield-1.0.55-screenshot-review]
 permissions:
-  contents: read
+  contents: write
 jobs:
   review:
     runs-on: ubuntu-24.04
