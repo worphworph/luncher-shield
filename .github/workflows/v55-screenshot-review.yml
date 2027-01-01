@@ -16,6 +16,7 @@ jobs:
           gh release download mapping-26c0b16b888ae1c3feca8034413ec99cc9a4b276 --repo "$GITHUB_REPOSITORY" --pattern 'now-playing-v55*.png' --dir screenshots
           echo '6bdb4610ce0ae40bad3f34399f7c9e3df913b00e6e6bf2c737328835dc115160  screenshots/now-playing-v55.png' | sha256sum -c -
           echo '2ec02aa3dd80aa8cfc183224a6def7b3e717d1b96b7386b04d91aaab232f0f77  screenshots/now-playing-v55-editor-wide.png' | sha256sum -c -
+          python -m pip install --quiet pillow
           python - <<'PY'
           from PIL import Image
           import io,base64
