@@ -4,19 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NowPlayingAppearanceTest {
-    @Test fun disabledOrTooNarrowHasNoSlot() {
-        assertNull(nowPlayingSlot(700,1f,NowPlayingAppearance()))
-        assertNull(nowPlayingSlot(100,1f,NowPlayingAppearance(enabled=true)))
+    @Test fun disabledOrEmptyViewportHasNoBounds() {
+        assertNull(nowPlayingBounds(1920,1080,2f,NowPlayingAppearance()))
+        assertNull(nowPlayingBounds(0,1080,2f,NowPlayingAppearance(true)))
     }
-    @Test fun allSlidersBoundedAtAllSizes() {
-        for (available in listOf(130,220,300,700)) for (scale in listOf(75,100,150)) for (x in listOf(0,50,100)) for (y in listOf(0,50,100)) {
-            val slot=nowPlayingSlot(available,1f,NowPlayingAppearance(true,x,y,scale))!!
-            assertTrue(slot.width<=available)
-            assertTrue(slot.left+slot.contentWidth==slot.width)
-            assertTrue(slot.top in 0..16)
-            if (x==0) assertEquals(0,slot.left)
-            if (x==100) assertEquals(available,slot.width)
+    @Test fun allControlsClampedWithoutReflow() {
+        for((w,h) in listOf(480 to 270,1920 to 1080,3840 to 2160))for(scale in listOf(75,100,150))for(width in listOf(75,100,175))for(x in listOf(0,50,100))for(y in listOf(0,50,100)){
+            val b=nowPlayingBounds(w,h,2f,NowPlayingAppearance(true,x,y,scale,width))!!
+            assertTrue(b.width>0&&b.height>0)
+            assertTrue(b.left>=0&&b.top>=0&&b.left+b.width<=w&&b.top+b.height<=h)
+            if(x==100)assertEquals(w,b.left+b.width)
+            if(y==100)assertEquals(h,b.top+b.height)
         }
-        assertEquals(NowPlayingAppearance(true,0,100,150),NowPlayingAppearance(true,-9,999,1000).normalized())
+    }
+    @Test fun defaultCompactUnderLogoIndependentWidthAndOpacity(){
+        val c=NowPlayingAppearance(enabled=true)
+        val b=nowPlayingBounds(3840,2160,4f,c)!!
+        assertTrue(b.left/3 in 55..75)
+        assertTrue(b.top/3 in 140..165)
+        assertTrue(b.width/3 in 230..260)
+        val wide=nowPlayingBounds(3840,2160,4f,c.copy(width=150))!!
+        assertTrue(wide.width>b.width);assertEquals(b.height,wide.height)
+        assertEquals(b,nowPlayingBounds(3840,2160,4f,c.copy(opacity=0)))
+        assertFalse(c.visualizer)
     }
 }

@@ -6,9 +6,6 @@ import android.view.FocusFinder
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.ImageView
-import android.widget.FrameLayout
-import com.luncher.launcher.ui.NowPlayingCard
-import com.luncher.domain.appearance.nowPlayingSlot
 import android.graphics.Bitmap
 import com.luncher.domain.appearance.Side
 import com.luncher.domain.appearance.TopBarAppearance
@@ -29,10 +26,6 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
     private lateinit var clock: ClockView
     private lateinit var settings: View
     private lateinit var logo: ImageView
-    private lateinit var media: FrameLayout
-    private lateinit var card: NowPlayingCard
-    private var track: PlayingTrack? = null
-    private var mediaAvailable = false
     private var logoWidth = 0
     private var logoHeight = 0
     private val gap get() = resources.getDimensionPixelSize(R.dimen.home_clock_gap)
@@ -51,10 +44,6 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
         clock = findViewById(R.id.home_clock)
         settings = findViewById(R.id.home_actions)
         logo = findViewById(R.id.home_logo)
-        media = FrameLayout(context).apply { visibility = View.GONE; isFocusable = false }
-        card = NowPlayingCard(context)
-        media.addView(card, FrameLayout.LayoutParams(0, 0))
-        addView(media, LayoutParams(0, 0))
         arrange()
     }
 
@@ -75,36 +64,8 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
         move(if (settingsAtLeft) settings else clock, 0)
         move(if (settingsAtLeft) clock else settings, childCount - 1)
         move(logo, if (appearance.logoSide == Side.RIGHT) childCount - 1 else 0)
-        // Reserve an independent safe slot next to the configured logo; centered logo uses the row below.
-        val order = (0 until childCount).map { getChildAt(it) }.filter { it !== media }
-        val target = when (appearance.logoSide) {
-            Side.LEFT -> order.indexOf(logo)+1
-            Side.RIGHT -> order.indexOf(logo)
-            else -> if (settingsAtLeft) order.indexOf(clock) else order.indexOf(settings)
-        }
-        move(media, target.coerceIn(0, childCount-1))
-        card.scale(appearance.nowPlaying.scale)
-        updateMediaVisibility()
         requestLayout()
         invalidate()
-    }
-
-    fun mediaTrack(value: PlayingTrack?) {
-        if ((value == null || !value.toggle) && card.hasFocus()) findViewById<View>(R.id.home_settings).requestFocus()
-        track = value
-        if (value != null) card.show(value.title, value.artist, value.artwork, value.playing, value.toggle)
-        else card.clear()
-        updateMediaVisibility()
-    }
-    fun mediaClick(action: () -> Unit) { card.setOnClickListener { action() } }
-    fun mediaTheme(accent: Int) { card.theme(accent) }
-    fun mediaNormalBar(): View = media
-    fun restoreMedia() { updateMediaVisibility() }
-    private fun updateMediaVisibility() {
-        val show = appearance.nowPlaying.enabled && track != null && clock.visibility == View.VISIBLE
-        if (!show && card.hasFocus()) findViewById<View>(R.id.home_settings).requestFocus()
-        media.visibility = if (show) View.VISIBLE else View.GONE
-        requestLayout()
     }
 
     fun showLogo(bitmap: Bitmap?, width: Int = 0, height: Int = 0) {
@@ -126,7 +87,7 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
 
     private fun measureDigitRow(includeLogo: Boolean): Int {
         val sideLogoHeight = if (includeLogo && logo.visibility == View.VISIBLE) logo.measuredHeight else 0
-        val accessoryHeight = maxOf(settings.measuredHeight, if (mediaAvailable) media.measuredHeight else 0)
+        val accessoryHeight = settings.measuredHeight
         val height = clock.measuredHeight
         val anchor = clock.digitCenter
         digitY = anchor
@@ -150,42 +111,15 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
         // follows the visible clock digits. The row grows to fit larger logos.
         logo.layoutParams.width = logoWidth
         logo.layoutParams.height = logoHeight
-        mediaAvailable = false
-        val show = appearance.nowPlaying.enabled && track != null && clock.visibility == View.VISIBLE
-        if (show) {
-            val unspecified = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-            clock.measure(unspecified, unspecified)
-            settings.measure(unspecified, unspecified)
-            val gap = (8 * resources.displayMetrics.density).toInt()
-            val reservedLogo = if (logo.visibility == View.VISIBLE && !centeredLogo) logoWidth else 0
-            val available = MeasureSpec.getSize(widthMeasureSpec)-paddingLeft-paddingRight-settings.measuredWidth-clock.measuredWidth-reservedLogo-gap
-            val slot = nowPlayingSlot(available, resources.displayMetrics.density, appearance.nowPlaying)
-            if (slot != null) {
-                mediaAvailable = true
-                media.layoutParams.width = slot.width + gap
-                media.layoutParams.height = slot.height
-                card.layoutParams = FrameLayout.LayoutParams(slot.contentWidth, slot.height-(16*resources.displayMetrics.density).toInt()).apply {
-                    leftMargin = slot.left+gap
-                    topMargin = slot.top
-                }
-            }
-        }
-        if (!mediaAvailable) {
-            media.layoutParams.width = 0
-            media.layoutParams.height = 0
-        }
-        if (!mediaAvailable && card.hasFocus()) findViewById<View>(R.id.home_settings).requestFocus()
-        card.visibility = if (mediaAvailable) View.VISIBLE else View.INVISIBLE
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
         if (clock.visibility != View.VISIBLE) return
         val settingsAtLeft = TopBarItem.SETTINGS in topBarLayout(appearance).left
         val logoSpace = if (logo.visibility == View.VISIBLE && !centeredLogo) logo.measuredWidth else 0
-        val mediaSpace = if (mediaAvailable) media.measuredWidth else 0
-        val left = (if (settingsAtLeft) settings.measuredWidth else 0) + (if (appearance.logoSide == Side.LEFT) logoSpace else 0) + (if (appearance.logoSide == Side.LEFT || (centeredLogo && settingsAtLeft)) mediaSpace else 0)
-        val right = (if (settingsAtLeft) 0 else settings.measuredWidth) + (if (appearance.logoSide == Side.RIGHT) logoSpace else 0) + (if (appearance.logoSide == Side.RIGHT || (centeredLogo && !settingsAtLeft)) mediaSpace else 0)
+        val left = (if (settingsAtLeft) settings.measuredWidth else 0) + if (appearance.logoSide == Side.LEFT) logoSpace else 0
+        val right = (if (settingsAtLeft) 0 else settings.measuredWidth) + if (appearance.logoSide == Side.RIGHT) logoSpace else 0
         clock.centerOffset = (right - left) / 2
         if (centeredLogo) {
-            val available = (measuredWidth - paddingLeft - paddingRight - settings.measuredWidth - mediaSpace).coerceAtLeast(0)
+            val available = (measuredWidth - paddingLeft - paddingRight - settings.measuredWidth).coerceAtLeast(0)
             clock.measure(MeasureSpec.makeMeasureSpec(available, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
         }
         val rowHeight = measureDigitRow(includeLogo = !centeredLogo)
@@ -209,7 +143,6 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
             super.onLayout(changed, l, t, r, b)
             place(clock, clock.left, rowTop + clockTop)
             place(settings, settings.left, anchor - settings.measuredHeight / 2)
-            if (mediaAvailable) place(media, media.left, anchor - media.measuredHeight / 2)
             if (logo.visibility == View.VISIBLE) {
                 val top = if (digitY != null) anchor - clock.digitHeight / 2 else rowTop + (rowHeight - logo.measuredHeight) / 2
                 place(logo, logo.left, top)
@@ -220,10 +153,7 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
             val settingsAtLeft = TopBarItem.SETTINGS in topBarLayout(appearance).left
             place(settings, if (settingsAtLeft) paddingLeft else width - paddingRight - settings.measuredWidth,
                 anchor - settings.measuredHeight / 2)
-            val mediaWidth = if (mediaAvailable) media.measuredWidth else 0
-            if (mediaAvailable) place(media, if (settingsAtLeft) paddingLeft + settings.measuredWidth else width - paddingRight - settings.measuredWidth - mediaWidth,
-                anchor - media.measuredHeight / 2)
-            place(clock, if (settingsAtLeft) paddingLeft + settings.measuredWidth + mediaWidth else paddingLeft,
+            place(clock, if (settingsAtLeft) paddingLeft + settings.measuredWidth else paddingLeft,
                 rowTop + clockTop)
         }
     }

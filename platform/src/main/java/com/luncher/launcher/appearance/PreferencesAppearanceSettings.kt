@@ -49,9 +49,12 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
                 logoDim = (stored["header_logo_dim"] as? String)?.toIntOrNull()?.coerceIn(0, 100) ?: 0,
                 nowPlaying = com.luncher.domain.appearance.NowPlayingAppearance(
                     enabled = stored["now_playing_enabled"] == "true",
-                    x = (stored["now_playing_x"] as? String)?.toIntOrNull() ?: 0,
-                    y = (stored["now_playing_y"] as? String)?.toIntOrNull() ?: 50,
+                    x = (stored["now_playing_overlay_x"] as? String)?.toIntOrNull() ?: 6,
+                    y = (stored["now_playing_overlay_y"] as? String)?.toIntOrNull() ?: 24,
                     scale = (stored["now_playing_scale"] as? String)?.toIntOrNull() ?: 100,
+                    width = (stored["now_playing_width"] as? String)?.toIntOrNull() ?: 100,
+                    opacity = (stored["now_playing_opacity"] as? String)?.toIntOrNull() ?: 45,
+                    visualizer = stored["now_playing_visualizer"] == "true",
                 ).normalized(),
             )) }
             .also { current = it }
@@ -73,9 +76,12 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         if (bar.logoSide == com.luncher.domain.appearance.Side.LEFT) editor.remove(LOGO_SIDE) else editor.putString(LOGO_SIDE, bar.logoSide.name)
         val media = bar.nowPlaying.normalized()
         if (media.enabled) editor.putString("now_playing_enabled", "true") else editor.remove("now_playing_enabled")
-        if (media.x != 0) editor.putString("now_playing_x", media.x.toString()) else editor.remove("now_playing_x")
-        if (media.y != 50) editor.putString("now_playing_y", media.y.toString()) else editor.remove("now_playing_y")
+        if (media.x != 6) editor.putString("now_playing_overlay_x", media.x.toString()) else editor.remove("now_playing_overlay_x")
+        if (media.y != 24) editor.putString("now_playing_overlay_y", media.y.toString()) else editor.remove("now_playing_overlay_y")
         if (media.scale != 100) editor.putString("now_playing_scale", media.scale.toString()) else editor.remove("now_playing_scale")
+        if (media.width != 100) editor.putString("now_playing_width", media.width.toString()) else editor.remove("now_playing_width")
+        if (media.opacity != 45) editor.putString("now_playing_opacity", media.opacity.toString()) else editor.remove("now_playing_opacity")
+        if (media.visualizer) editor.putString("now_playing_visualizer", "true") else editor.remove("now_playing_visualizer")
         editor.apply()
         listeners.toList().forEach { it() }
     }

@@ -76,8 +76,15 @@ class HomeActivity : Activity() {
     private val clock by lazy { graph.clock }
     private val appearanceSettings by lazy { graph.appearanceSettings }
     private lateinit var topBar: TopBarView
-    private val nowPlaying by lazy { NowPlayingController(this) { topBar.mediaTrack(it) } }
-    private var mediaEnabled = false
+    private lateinit var mediaOverlay: NowPlayingOverlay
+    private val NOW_PLAYING_AUDIO_PERMISSION=8055
+    private val nowPlaying by lazy { NowPlayingController(this,::mediaChanged) }
+    private val visualizer by lazy { NowPlayingVisualizer(this) { mediaOverlay.meter(it) } }
+    private var mediaEnabled=false
+    private var mediaResumed=false
+    private var mediaTrack:PlayingTrack?=null
+    private var mediaDialog:AlertDialog?=null
+    private var mediaPermissionPending=false
     private val logoLoader by lazy { graph.focusJobs?.let { com.luncher.domain.jobs.LatestRequest(it, com.luncher.domain.jobs.JobPriority.PICTURE_SCREENS) { action -> runOnUiThread { action() } } } }
     private var logoKey: Triple<com.luncher.domain.pictures.PictureId, Int, Int>? = null
     private lateinit var tiles: AppTilesView
@@ -178,7 +185,9 @@ class HomeActivity : Activity() {
         setContentView(R.layout.home_activity)
         animations = window.attributes.windowAnimations   // the theme's, once the window has its content
         topBar = findViewById(R.id.home_top_bar)
-        topBar.mediaClick { nowPlaying.toggle() }
+        mediaOverlay=NowPlayingOverlay(this) { settingsEntry.requestFocus() }
+        findViewById<android.widget.FrameLayout>(android.R.id.content).addView(mediaOverlay,android.widget.FrameLayout.LayoutParams(-1,-1))
+        mediaOverlay.card.actions({nowPlaying.previous()},{nowPlaying.toggle()},{nowPlaying.next()})
         tiles = findViewById(R.id.home_apps)
         empty = findViewById(R.id.home_empty)
         clockView = findViewById(R.id.home_clock)
@@ -203,7 +212,7 @@ class HomeActivity : Activity() {
             { colorRoles(appearanceSettings.read().theme).homeAccent }, ::onAdaptivePalette)
         move = MoveMode(
             tiles,
-            normalBar = listOf(clockView, notificationsEntry, settingsEntry, vpnEntry, findViewById<View>(R.id.home_logo), topBar.mediaNormalBar()),
+            normalBar = listOf(clockView, notificationsEntry, settingsEntry, vpnEntry, findViewById<View>(R.id.home_logo)),
             title = findViewById(R.id.home_move_title),
             hint = findViewById(R.id.home_move_hint),
             arrangements,
@@ -232,6 +241,7 @@ class HomeActivity : Activity() {
     // read. Moving an app ended as it stopped.
     override fun onResume() {
         super.onResume()
+        mediaResumed=true
         BridgeTransferOverlay.home(findViewById(R.id.home_settings))
         com.luncher.launcher.settings.AutoStopApps.onHomeResumed(this)
         val adaptive = com.luncher.launcher.ui.AdaptiveTheme
@@ -244,6 +254,11 @@ class HomeActivity : Activity() {
             else tilePalette.restore(tiles.focusedChild as? AppTileView)
         } else if (selection.first) onAdaptivePalette(true)
         window.decorView.postDelayed(ownAnimations, OWN_ANIMATIONS_AFTER)
+        if(intent?.getBooleanExtra("edit_now_playing",false)==true) {
+            intent.removeExtra("edit_now_playing")
+            window.decorView.post { editNowPlaying() }
+        }
+        updateVisualizer()
     }
 
     override fun onStart() {
@@ -279,6 +294,8 @@ class HomeActivity : Activity() {
     }
 
     override fun onPause() {
+        mediaResumed=false
+        if(mediaEnabled)visualizer.stop()
         BridgeTransferOverlay.home(null)
         com.luncher.launcher.settings.AutoStopApps.onHomePaused()
         super.onPause()
@@ -286,8 +303,9 @@ class HomeActivity : Activity() {
 
     override fun onStop() {
         homeStarted = false
-        if (mediaEnabled) nowPlaying.stop()
-        mediaEnabled = false
+        if(mediaEnabled)nowPlaying.stop()
+        mediaEnabled=false
+        if(!mediaPermissionPending)mediaDialog?.dismiss()
         super.onStop()
         unregisterReceiver(calendarDateChanged)
         // Leaving the home screen (another app, the screen off) closes the menu, or the rename
@@ -319,6 +337,11 @@ class HomeActivity : Activity() {
     // Home while the home screen is in front.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        if(intent.getBooleanExtra("edit_now_playing",false)) {
+            intent.removeExtra("edit_now_playing")
+            window.decorView.post { editNowPlaying() }
+        }
         menu?.dismiss()
         renameDialog?.dismiss()
         groupDialog?.dismiss()
@@ -392,11 +415,13 @@ class HomeActivity : Activity() {
         tiles.tileStyle = appearance.tileStyle
         tiles.paints.bannerQuality = appearance.bannerQuality
         topBar.appearance = appearance.topBar
-        val enabled = homeStarted && appearance.topBar.nowPlaying.enabled
-        if (enabled != mediaEnabled) {
-            mediaEnabled = enabled
-            if (enabled) nowPlaying.start() else nowPlaying.stop()
+        mediaOverlay.config=appearance.topBar.nowPlaying
+        val enabled=homeStarted&&appearance.topBar.nowPlaying.enabled
+        if(enabled!=mediaEnabled) {
+            mediaEnabled=enabled
+            if(enabled)nowPlaying.start() else {nowPlaying.stop();visualizer.stop()}
         }
+        updateVisualizer()
         showLogo(appearance.topBar)
         wallpaper.show(appearance.background, appearance.wallpaperQuality)
         showTheme(appearance.theme)
@@ -416,7 +441,7 @@ class HomeActivity : Activity() {
         if (roles == shownRoles) return
         shownRoles = roles
         tiles.accent = roles.homeAccent
-        topBar.mediaTheme(roles.homeAccent)
+        mediaOverlay.theme(roles.homeAccent)
         menu?.style(roles, tiles.tileStyle.corners)
         working.roles = roles
     }
@@ -557,7 +582,6 @@ class HomeActivity : Activity() {
     /** Moving an app ended: the tiles show [arranged] already, unless apps changed meanwhile. */
     private fun movingEnded(arranged: ArrangedApps) {
         topBar.restoreLogo()
-        topBar.restoreMedia()
         updateNotifications()
         this.arranged = arranged
         shown = arranged.shown
@@ -1007,6 +1031,106 @@ class HomeActivity : Activity() {
             false -> R.string.home_vpn_off
             null -> R.string.home_vpn_unknown
         })
+    }
+
+    private fun mediaChanged(track:PlayingTrack?) {
+        mediaTrack=track
+        mediaOverlay.track(track)
+        updateVisualizer()
+    }
+    private fun updateVisualizer() {
+        if(mediaEnabled && appearanceSettings.read().topBar.nowPlaying.visualizer && mediaTrack?.audioPlaying==true && homeStarted && mediaResumed)
+            visualizer.update(true)
+        else if(::mediaOverlay.isInitialized && mediaEnabled)visualizer.stop()
+    }
+
+    private fun editNowPlaying() {
+        if(mediaDialog?.isShowing==true)return
+        mediaOverlay.preview(true)
+        val current={appearanceSettings.read().topBar.nowPlaying}
+        fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
+        val content=LinearLayout(this).apply {
+            orientation=LinearLayout.VERTICAL; setPadding(dp(16),dp(6),dp(16),dp(8))
+        }
+        fun save(a:com.luncher.domain.appearance.NowPlayingAppearance) {
+            val existing=appearanceSettings.read()
+            appearanceSettings.write(existing.copy(topBar=existing.topBar.copy(nowPlaying=a.normalized())))
+        }
+        val enabled=android.widget.CheckBox(this).apply {
+            text=getString(R.string.home_now_playing_enable)
+            isChecked=current().enabled
+            isFocusable=true; isFocusableInTouchMode=true
+        }
+        content.addView(enabled)
+        val controls=mutableListOf<View>()
+        fun slider(label:Int,value:()->Int,max:Int,offset:Int,change:(Int)->Unit) {
+            val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
+            row.addView(TextView(this).apply { text=getString(label);textSize=13f },LinearLayout.LayoutParams(dp(110),-2))
+            val valueText=TextView(this).apply { text="${value()}%";textSize=13f }
+            val seek=android.widget.SeekBar(this).apply {
+                this.max=max;progress=value()-offset;keyProgressIncrement=5
+                isFocusable=true;isFocusableInTouchMode=true;contentDescription=getString(label)
+                progressTintList=android.content.res.ColorStateList.valueOf(0xffff7043.toInt())
+                thumbTintList=android.content.res.ColorStateList.valueOf(0xffff7043.toInt())
+            }
+            row.addView(seek,LinearLayout.LayoutParams(0,dp(34),1f))
+            row.addView(valueText,LinearLayout.LayoutParams(dp(44),-2))
+            seek.setOnSeekBarChangeListener(object:android.widget.SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar:android.widget.SeekBar,p:Int,fromUser:Boolean) {
+                    if(fromUser)change(p+offset)
+                    valueText.text="${value()}%"
+                }
+                override fun onStartTrackingTouch(bar:android.widget.SeekBar)=Unit
+                override fun onStopTrackingTouch(bar:android.widget.SeekBar)=Unit
+            })
+            content.addView(row);controls+=row
+        }
+        slider(R.string.home_now_playing_x,{current().x},100,0){save(current().copy(x=it))}
+        slider(R.string.home_now_playing_y,{current().y},100,0){save(current().copy(y=it))}
+        slider(R.string.home_now_playing_scale,{current().scale},75,75){save(current().copy(scale=it))}
+        slider(R.string.home_now_playing_width,{current().width},100,75){save(current().copy(width=it))}
+        slider(R.string.home_now_playing_opacity,{current().opacity},100,0){save(current().copy(opacity=it))}
+        val visual=android.widget.CheckBox(this).apply {
+            text=getString(R.string.home_now_playing_visualizer)
+            isChecked=current().visualizer&&visualizer.permitted()
+            isFocusable=true;isFocusableInTouchMode=true
+        }
+        content.addView(visual);controls+=visual
+        fun refresh(){controls.forEach{it.visibility=if(current().enabled)View.VISIBLE else View.GONE}}
+        enabled.setOnCheckedChangeListener{_,checked->save(current().copy(enabled=checked));refresh()}
+        visual.setOnClickListener {
+            if(visual.isChecked&&!visualizer.permitted()) {
+                visual.isChecked=false
+                mediaPermissionPending=true
+                requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO),NOW_PLAYING_AUDIO_PERMISSION)
+            } else save(current().copy(visualizer=visual.isChecked))
+        }
+        refresh()
+        val panel=com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+            .setTitle(R.string.home_now_playing_title).setView(content).setPositiveButton(android.R.string.ok,null)
+            .create()
+        panel.setOnDismissListener {
+            mediaDialog=null
+            mediaOverlay.preview(false)
+        }
+        mediaDialog=panel
+        panel.show()
+        panel.window?.apply {
+            clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setGravity(Gravity.BOTTOM or Gravity.RIGHT)
+            setLayout(minOf(dp(440),resources.displayMetrics.widthPixels/2),-2)
+        }
+        enabled.requestFocus()
+    }
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        if(requestCode!=NOW_PLAYING_AUDIO_PERMISSION)return
+        mediaPermissionPending=false
+        val a=appearanceSettings.read()
+        val granted=grantResults.firstOrNull()==android.content.pm.PackageManager.PERMISSION_GRANTED
+        appearanceSettings.write(a.copy(topBar=a.topBar.copy(nowPlaying=a.topBar.nowPlaying.copy(visualizer=granted))))
+        mediaDialog?.dismiss()
+        editNowPlaying()
     }
 
     private fun openSettings() {

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_now_playing_title">Teraz odtwarzane · podgląd na żywo</string>
+    <string name="home_now_playing_enable">Włącz</string>
+    <string name="home_now_playing_x">Pozycja X</string>
+    <string name="home_now_playing_y">Pozycja Y</string>
+    <string name="home_now_playing_scale">Rozmiar</string>
+    <string name="home_now_playing_width">Szerokość</string>
+    <string name="home_now_playing_opacity">Krycie tła</string>
+    <string name="home_now_playing_visualizer">Wizualizator audio (wymaga zgody na dźwięk)</string>
+</resources>

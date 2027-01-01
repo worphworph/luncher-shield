@@ -163,11 +163,11 @@ class PreferencesAppearanceSettingsTest {
     fun `now playing starts off preserves customization and removes only its own default keys`() {
         store(stored)
         assertEquals(com.luncher.domain.appearance.NowPlayingAppearance(), PreferencesAppearanceSettings(context).read().topBar.nowPlaying)
-        val media = com.luncher.domain.appearance.NowPlayingAppearance(true, 75, 25, 125)
+        val media = com.luncher.domain.appearance.NowPlayingAppearance(true, 75, 25, 125, 150, 20, true)
         val custom = changed.copy(topBar = changed.topBar.copy(nowPlaying = media))
         PreferencesAppearanceSettings(context).write(custom)
         assertEquals(custom, PreferencesAppearanceSettings(context).read())
-        assertEquals(stored + mapOf("now_playing_enabled" to "true", "now_playing_x" to "75", "now_playing_y" to "25", "now_playing_scale" to "125"), preferences.all)
+        assertEquals(stored + mapOf("now_playing_enabled" to "true", "now_playing_overlay_x" to "75", "now_playing_overlay_y" to "25", "now_playing_scale" to "125", "now_playing_width" to "150", "now_playing_opacity" to "20", "now_playing_visualizer" to "true"), preferences.all)
         PreferencesAppearanceSettings(context).write(changed)
         assertEquals(stored, preferences.all)
     }

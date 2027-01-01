@@ -11,7 +11,7 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 
-internal data class PlayingTrack(val title: String, val artist: String, val artwork: Bitmap?, val playing: Boolean, val toggle: Boolean)
+internal data class PlayingTrack(val title: String, val artist: String, val artwork: Bitmap?, val playing: Boolean, val toggle: Boolean, val previous: Boolean = false, val next: Boolean = false, val audioPlaying: Boolean = false)
 
 /** Media session access uses Luncher's existing enabled notification listener. Only while Home is visible. */
 internal class NowPlayingController(context: Context, private val changed: (PlayingTrack?) -> Unit) {
@@ -84,7 +84,7 @@ internal class NowPlayingController(context: Context, private val changed: (Play
             val playing = state?.state in setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING)
             val actions = state?.actions ?: 0L
             val toggle = actions and (if (playing) PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE) != 0L
-            changed(PlayingTrack(title(meta), meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "", artwork, playing, toggle))
+            changed(PlayingTrack(title(meta), meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "", artwork, playing, toggle, actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L, actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L, state?.state == PlaybackState.STATE_PLAYING))
         } catch (_: SecurityException) { stop() }
     }
     fun toggle() {
@@ -102,6 +102,16 @@ internal class NowPlayingController(context: Context, private val changed: (Play
                 c.dispatchMediaButtonEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE))
             }
         } catch (_: SecurityException) { stop() }
+    }
+    fun previous() = skip(PlaybackState.ACTION_SKIP_TO_PREVIOUS, true)
+    fun next() = skip(PlaybackState.ACTION_SKIP_TO_NEXT, false)
+    private fun skip(action:Long,previous:Boolean) {
+        val c=selected ?: return
+        if(!started)return
+        try {
+            if((c.playbackState?.actions ?: 0L) and action==0L)return
+            if(previous)c.transportControls.skipToPrevious() else c.transportControls.skipToNext()
+        } catch (_:SecurityException) { stop() }
     }
     private fun title(m: MediaMetadata?) = m?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
         ?: m?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: ""
