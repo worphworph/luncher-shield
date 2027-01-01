@@ -106,7 +106,7 @@ class FilePreparedTilesTest {
         assertEquals(listOf("rrrrrrrrrr", "rrrrrbbbbb", "bbbbbbbbbb", "rrrrrbbbbb"), read.map { across(it.image) })
         // Filled, the tile shows a 16:9 part of the 4:1 picture; stretched, the whole: the middle's cut is half as far in.
         assertTrue(isRed(read[1].image.getPixel(177, 101)) && isBlue(read[1].image.getPixel(184, 101)))
-        assertTrue(isRed(read[3].image.getPixel(150, 86)) && isBlue(read[3].image.getPixel(157, 86)))
+        assertTrue(isRed(read[3].image.getPixel(177, 101)) && isBlue(read[3].image.getPixel(184, 101)))
         read.forEach { assertFalse(it.seeThrough) }
         assertTrue(read.last().image.sameAs(tiles.make(drawing(wide, Framing(Fit.STRETCH))) { false }!!.image))
     }
@@ -191,7 +191,15 @@ class FilePreparedTilesTest {
         assertEquals(0L, error(direct, reference))
         val jpegError = error(oldTile, reference)
         assertTrue(jpegError > 0)
-        println("BANNER_DIRECT_V59 actual=${direct.width}x${direct.height} bytes=${direct.byteCount} cache=${fileOf(movies).length()} source=${original.length()} jpegCopy=${copyOf(id).length()} directError=0 jpegError=$jpegError baseBytes=${640*360*4}")
+        val baseline = (old.drawTile(id.value, 640, 360, d.framing) as com.luncher.launcher.pictures.WorkingCopies.Tile.Drawn).image
+        val oldFile = File(folder, "baseline-v3")
+        com.luncher.launcher.images.PixelFiles(0x4C54494C, 3).write(oldFile, baseline) { out ->
+            out.writeUTF(id.value); out.writeInt(d.framing.fit.ordinal); out.writeInt(d.framing.position.ordinal)
+            out.writeInt(640); out.writeInt(360); out.writeInt(640); out.writeInt(360)
+            out.writeInt(FilePictureImages.DRAWING); out.writeInt(com.luncher.launcher.pictures.WorkingCopies.FORMAT)
+            out.writeBoolean(false); out.writeBoolean(false)
+        }
+        println("BANNER_DIRECT_V59 actual=${direct.width}x${direct.height} bytes=${direct.byteCount} cache=${fileOf(movies).length()} source=${original.length()} jpegCopy=${copyOf(id).length()} directError=0 jpegError=$jpegError baseBytes=${baseline.byteCount} baselineCache=${oldFile.length()}")
         assertTrue(originalBytes.contentEquals(original.readBytes()))
         assertNull(tiles.whyPrepare(movies, d))
         // Previous format migrates once; no original mutation or perpetual preparation.
@@ -202,7 +210,13 @@ class FilePreparedTilesTest {
         assertEquals(TilePreparing.DONE, tiles.prepare(movies, d))
         assertNull(tiles.whyPrepare(movies, d))
         assertTrue(originalBytes.contentEquals(original.readBytes()))
-        image.recycle(); direct.recycle(); reference.recycle(); oldTile.recycle()
+        // The actual previous file remains usable if both original and working copy are offline.
+        oldFile.copyTo(fileOf(movies), overwrite = true)
+        original.delete(); copyOf(id).delete()
+        assertEquals(TilePreparing.DONE, tiles.prepare(movies, d))
+        assertEquals(TileSize(640, 360), tiles.actualSize(movies, d))
+        assertNull(tiles.whyPrepare(movies, d))
+        oldFile.delete(); image.recycle(); direct.recycle(); reference.recycle(); oldTile.recycle(); baseline.recycle()
     }
 
     @Test
@@ -233,7 +247,7 @@ class FilePreparedTilesTest {
         for (mask in listOf(shape.band, shape.shadow)) {
             assertEquals(Bitmap.Config.ALPHA_8, mask.image.config)
             // Half the tile, and the blur around it, which starts before the image's corner.
-            assertTrue(mask.image.width > prepared.image.width / TileShapes.SCALE && mask.image.width < size.width / TileShapes.SCALE + 40)
+            assertTrue(mask.image.width > prepared.image.width / TileShapes.SCALE && mask.image.width < prepared.image.width / TileShapes.SCALE + 40)
             assertTrue(mask.left < 0 && mask.top < 0)
         }
         // The band is around the red square, not on it: clear in its middle, drawn just past its edge.

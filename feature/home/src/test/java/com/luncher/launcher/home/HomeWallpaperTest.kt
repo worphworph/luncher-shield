@@ -194,4 +194,20 @@ class HomeWallpaperTest {
         assertNull(working())
         assertEquals(1, images.rendered.size)
     }
+    @Test
+    fun `individual background quality governs actual Home bitmap and default inherits global`() {
+        appearance.appearance = appearance.appearance.copy(
+            wallpaperQuality = com.luncher.domain.appearance.WallpaperQuality.FULL_HD,
+            background = appearance.appearance.background.copy(qualityOverride = com.luncher.domain.appearance.WallpaperQuality.SD))
+        val activity = start().get()
+        drawInTheBackground()
+        val image = (activity.background() as BitmapDrawable).bitmap
+        assertEquals(960 to 540, image.width to image.height)
+        assertEquals(PictureStyle(dim = 20), stored.kept?.first?.style)
+        appearance.write(appearance.appearance.copy(background = appearance.appearance.background.copy(qualityOverride = null)))
+        drawInTheBackground()
+        assertEquals(1920, stored.kept?.first?.width)
+        assertEquals(1080, stored.kept?.first?.height)
+    }
+
 }
