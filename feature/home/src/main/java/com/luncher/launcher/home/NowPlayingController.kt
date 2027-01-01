@@ -11,10 +11,12 @@ import android.media.session.PlaybackState
 import android.os.Handler
 import android.os.Looper
 
-internal data class PlayingTrack(val title: String, val artist: String, val artwork: Bitmap?, val playing: Boolean, val toggle: Boolean, val previous: Boolean = false, val next: Boolean = false, val audioPlaying: Boolean = false)
+internal data class PlayingTrack(val title: String, val artist: String, val artwork: Bitmap?, val playing: Boolean, val toggle: Boolean, val previous: Boolean = false, val next: Boolean = false, val audioPlaying: Boolean = false, val album:String = "", val app:String = "", val position:Long = -1, val duration:Long = -1, val updatedAt:Long = 0, val speed:Float = 0f)
 
 /** Media session access uses Luncher's existing enabled notification listener. Only while Home is visible. */
 internal class NowPlayingController(context: Context, private val changed: (PlayingTrack?) -> Unit) {
+    private val packages=context.packageManager
+    private var appLabel=""
     private val manager = context.getSystemService(MediaSessionManager::class.java)
     private val component = ComponentName(context, HomeNotificationListener::class.java)
     private val handler = Handler(Looper.getMainLooper())
@@ -78,13 +80,17 @@ internal class NowPlayingController(context: Context, private val changed: (Play
             val meta = c.metadata
             if (metadataKey == null || metadataKey != c.sessionToken) {
                 artwork = smallArtwork(meta)
+                appLabel=try { packages.getApplicationLabel(packages.getApplicationInfo(c.packageName,0)).toString() } catch (_:android.content.pm.PackageManager.NameNotFoundException) { c.packageName }
                 metadataKey = c.sessionToken
             }
             val state = c.playbackState
             val playing = state?.state in setOf(PlaybackState.STATE_PLAYING, PlaybackState.STATE_BUFFERING)
             val actions = state?.actions ?: 0L
             val toggle = actions and (if (playing) PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE else PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PLAY_PAUSE) != 0L
-            changed(PlayingTrack(title(meta), meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "", artwork, playing, toggle, actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L, actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L, state?.state == PlaybackState.STATE_PLAYING))
+            changed(PlayingTrack(title(meta), meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST) ?: "", artwork, playing, toggle, actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS != 0L, actions and PlaybackState.ACTION_SKIP_TO_NEXT != 0L, state?.state == PlaybackState.STATE_PLAYING,
+                meta?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty(), appLabel,
+                state?.position ?: -1, if(meta?.containsKey(MediaMetadata.METADATA_KEY_DURATION)==true)meta.getLong(MediaMetadata.METADATA_KEY_DURATION) else -1,
+                state?.lastPositionUpdateTime ?: 0, state?.playbackSpeed ?: 0f))
         } catch (_: SecurityException) { stop() }
     }
     fun toggle() {
@@ -119,8 +125,8 @@ internal class NowPlayingController(context: Context, private val changed: (Play
         val source = m?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
             ?: m?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: m?.getBitmap(MediaMetadata.METADATA_KEY_ART) ?: return null
-        if (source.width <= 96 && source.height <= 96) return source
-        val f = 96f / maxOf(source.width, source.height)
+        if (source.width <= 240 && source.height <= 240) return source
+        val f = 240f / maxOf(source.width, source.height)
         return Bitmap.createScaledBitmap(source, (source.width*f).toInt().coerceAtLeast(1), (source.height*f).toInt().coerceAtLeast(1), true)
     }
 }

@@ -1,29 +1,30 @@
 package com.luncher.domain.appearance
 
-/** Independent screen coordinates, size, width and alpha. Defaults position the card beneath the left logo. */
+/** Positions are quarter-percent units: 0..400. Independent scale/width and two background alphas. */
 data class NowPlayingAppearance(
-    val enabled: Boolean = false,
-    val x: Int = 6,
-    val y: Int = 24,
-    val scale: Int = 100,
-    val width: Int = 100,
-    val opacity: Int = 45,
-    val visualizer: Boolean = false,
+    val enabled:Boolean=false,
+    val x:Int=26,
+    val y:Int=102,
+    val scale:Int=100,
+    val width:Int=100,
+    val opacity:Int=100,
+    val visualizer:Boolean=false,
+    val mainOpacity:Int=100,
 ) {
-    fun normalized() = copy(x=x.coerceIn(0,100), y=y.coerceIn(0,100),
-        scale=scale.coerceIn(75,150), width=width.coerceIn(75,175), opacity=opacity.coerceIn(0,100))
+    fun normalized()=copy(x=x.coerceIn(0,400),y=y.coerceIn(0,400),scale=scale.coerceIn(75,150),
+        width=width.coerceIn(75,175),opacity=opacity.coerceIn(0,100),mainOpacity=mainOpacity.coerceIn(0,100))
 }
 
 data class NowPlayingBounds(val left:Int,val top:Int,val width:Int,val height:Int)
 
-/** A floating Home overlay: no space reserved, no layout side effects. Travel is clamped to the actual viewport. */
+/** The reference has 288×134 logical px on a 1280×720 viewport. Scale keeps all vertical proportions. */
 fun nowPlayingBounds(viewportWidth:Int,viewportHeight:Int,density:Float,appearance:NowPlayingAppearance):NowPlayingBounds? {
-    if(!appearance.enabled || viewportWidth<=0 || viewportHeight<=0 || density<=0f) return null
+    if(!appearance.enabled || viewportWidth<=0 || viewportHeight<=0 || density<=0f)return null
     val a=appearance.normalized()
-    val targetWidth=(190*density*a.width/100).toInt()
-    val minimum=(145*density*a.scale/100).toInt()
-    val defaultCap=(viewportWidth*0.20*a.width/100).toInt()
-    val w=maxOf(minimum,minOf(targetWidth,defaultCap)).coerceIn(1,viewportWidth)
-    val h=(76*density*a.scale/100).toInt().coerceIn(1,viewportHeight)
-    return NowPlayingBounds((viewportWidth-w)*a.x/100,(viewportHeight-h)*a.y/100,w,h)
+    val reference=minOf(viewportWidth/1280f,viewportHeight/720f)
+    val unit=reference*a.scale/100f
+    val h=(134*unit).toInt().coerceIn(1,viewportHeight)
+    // Keep room for cover, text and controls even at the largest size and narrowest width.
+    val w=maxOf((288*reference*a.width/100f).toInt(),(246*unit).toInt()).coerceIn(1,viewportWidth)
+    return NowPlayingBounds((viewportWidth-w)*a.x/400,(viewportHeight-h)*a.y/400,w,h)
 }

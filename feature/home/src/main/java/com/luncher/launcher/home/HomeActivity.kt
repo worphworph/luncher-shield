@@ -82,6 +82,7 @@ class HomeActivity : Activity() {
     private val visualizer by lazy { NowPlayingVisualizer(this) { mediaOverlay.meter(it) } }
     private var mediaEnabled=false
     private var mediaResumed=false
+    private var mediaBackHandled=false
     private var mediaTrack:PlayingTrack?=null
     private var mediaDialog:AlertDialog?=null
     private var mediaPermissionPending=false
@@ -349,8 +350,14 @@ class HomeActivity : Activity() {
         move.end()
     }
 
-    override fun dispatchKeyEvent(event: KeyEvent): Boolean =
-        move.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if(move.dispatchKeyEvent(event))return true
+        if(event.keyCode==KeyEvent.KEYCODE_BACK) {
+            if(event.action==KeyEvent.ACTION_DOWN && ::mediaOverlay.isInitialized && mediaOverlay.card.hasFocus() && mediaOverlay.card.exitMode()) {mediaBackHandled=true;return true}
+            if(event.action==KeyEvent.ACTION_UP && mediaBackHandled){mediaBackHandled=false;return true}
+        }
+        return super.dispatchKeyEvent(event)
+    }
 
     /**
      * Reads the apps again: apps may have been installed or removed, hidden or shown in the
@@ -441,7 +448,6 @@ class HomeActivity : Activity() {
         if (roles == shownRoles) return
         shownRoles = roles
         tiles.accent = roles.homeAccent
-        mediaOverlay.theme(roles.homeAccent)
         menu?.style(roles, tiles.tileStyle.corners)
         working.roles = roles
     }
@@ -1063,33 +1069,35 @@ class HomeActivity : Activity() {
         }
         content.addView(enabled)
         val controls=mutableListOf<View>()
-        fun slider(label:Int,value:()->Int,max:Int,offset:Int,change:(Int)->Unit) {
+        fun slider(label:Int,value:()->Int,max:Int,offset:Int,precise:Boolean=false,change:(Int)->Unit) {
             val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
             row.addView(TextView(this).apply { text=getString(label);textSize=13f },LinearLayout.LayoutParams(dp(110),-2))
-            val valueText=TextView(this).apply { text="${value()}%";textSize=13f }
+            fun valueLabel():String=if(precise)java.text.DecimalFormat("0.##").format(value()/4.0)+"%" else "${value()}%"
+            val valueText=TextView(this).apply { text=valueLabel();textSize=13f }
             val seek=android.widget.SeekBar(this).apply {
-                this.max=max;progress=value()-offset;keyProgressIncrement=5
+                this.max=max;progress=value()-offset;keyProgressIncrement=if(precise)1 else 5
                 isFocusable=true;isFocusableInTouchMode=true;contentDescription=getString(label)
                 progressTintList=android.content.res.ColorStateList.valueOf(0xffff7043.toInt())
                 thumbTintList=android.content.res.ColorStateList.valueOf(0xffff7043.toInt())
             }
             row.addView(seek,LinearLayout.LayoutParams(0,dp(34),1f))
-            row.addView(valueText,LinearLayout.LayoutParams(dp(44),-2))
+            row.addView(valueText,LinearLayout.LayoutParams(dp(64),-2))
             seek.setOnSeekBarChangeListener(object:android.widget.SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar:android.widget.SeekBar,p:Int,fromUser:Boolean) {
                     if(fromUser)change(p+offset)
-                    valueText.text="${value()}%"
+                    valueText.text=valueLabel()
                 }
                 override fun onStartTrackingTouch(bar:android.widget.SeekBar)=Unit
                 override fun onStopTrackingTouch(bar:android.widget.SeekBar)=Unit
             })
             content.addView(row);controls+=row
         }
-        slider(R.string.home_now_playing_x,{current().x},100,0){save(current().copy(x=it))}
-        slider(R.string.home_now_playing_y,{current().y},100,0){save(current().copy(y=it))}
+        slider(R.string.home_now_playing_x,{current().x},400,0,true){save(current().copy(x=it))}
+        slider(R.string.home_now_playing_y,{current().y},400,0,true){save(current().copy(y=it))}
         slider(R.string.home_now_playing_scale,{current().scale},75,75){save(current().copy(scale=it))}
         slider(R.string.home_now_playing_width,{current().width},100,75){save(current().copy(width=it))}
         slider(R.string.home_now_playing_opacity,{current().opacity},100,0){save(current().copy(opacity=it))}
+        slider(R.string.home_now_playing_main_opacity,{current().mainOpacity},100,0){save(current().copy(mainOpacity=it))}
         val visual=android.widget.CheckBox(this).apply {
             text=getString(R.string.home_now_playing_visualizer)
             isChecked=current().visualizer&&visualizer.permitted()

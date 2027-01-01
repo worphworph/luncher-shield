@@ -163,15 +163,26 @@ class PreferencesAppearanceSettingsTest {
     fun `now playing starts off preserves customization and removes only its own default keys`() {
         store(stored)
         assertEquals(com.luncher.domain.appearance.NowPlayingAppearance(), PreferencesAppearanceSettings(context).read().topBar.nowPlaying)
-        val media = com.luncher.domain.appearance.NowPlayingAppearance(true, 75, 25, 125, 150, 20, true)
+        val media = com.luncher.domain.appearance.NowPlayingAppearance(true, 301, 99, 125, 150, 20, true, 65)
         val custom = changed.copy(topBar = changed.topBar.copy(nowPlaying = media))
         PreferencesAppearanceSettings(context).write(custom)
         assertEquals(custom, PreferencesAppearanceSettings(context).read())
-        assertEquals(stored + mapOf("now_playing_enabled" to "true", "now_playing_overlay_x" to "75", "now_playing_overlay_y" to "25", "now_playing_scale" to "125", "now_playing_width" to "150", "now_playing_opacity" to "20", "now_playing_visualizer" to "true"), preferences.all)
+        assertEquals(stored + mapOf("now_playing_enabled" to "true", "now_playing_x_quarters" to "301", "now_playing_y_quarters" to "99", "now_playing_scale" to "125", "now_playing_width" to "150", "now_playing_outer_opacity" to "20", "now_playing_visualizer" to "true", "now_playing_main_opacity" to "65"), preferences.all)
         PreferencesAppearanceSettings(context).write(changed)
         assertEquals(stored, preferences.all)
     }
 
+    @Test
+    fun `legacy integer position retains the same percentage with quarter steps`() {
+        store(stored+mapOf("now_playing_enabled" to "true","now_playing_overlay_x" to "17","now_playing_overlay_y" to "31"))
+        val settings=PreferencesAppearanceSettings(context)
+        val a=settings.read()
+        assertEquals(68,a.topBar.nowPlaying.x)
+        assertEquals(124,a.topBar.nowPlaying.y)
+        settings.write(a)
+        assertEquals("68",preferences.all["now_playing_x_quarters"])
+        assertEquals("124",preferences.all["now_playing_y_quarters"])
+    }
     @Test
     fun `writes in the stored format`() {
         PreferencesAppearanceSettings(context).write(changed)

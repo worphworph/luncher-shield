@@ -58,7 +58,7 @@ class HomeNowPlayingTest {
         assertEquals(headerHeight,bar.height);assertEquals(tilesTop,tiles.top)
         val card=overlay.card
         val original=card.width
-        overlay.config=overlay.config.copy(x=100,y=100,width=150,opacity=0)
+        overlay.config=overlay.config.copy(x=400,y=400,width=150,opacity=0,mainOpacity=50)
         layout()
         assertTrue(card.width>original)
         assertEquals(overlay.width,card.right)
@@ -67,7 +67,30 @@ class HomeNowPlayingTest {
         overlay.preview(false)
         assertEquals(View.GONE,overlay.visibility)
         overlay.track(PlayingTrack("Song","Artist",null,true,true,false,true,true))
-        assertFalse(card.previous.isFocusable);assertTrue(card.toggle.isFocusable);assertTrue(card.next.isFocusable)
+        assertTrue(card.isFocusable)
+        assertTrue(card.contentDescription.toString().contains("Song"))
+        card.requestFocus()
+        var toggles=0;var prev=0;var next=0
+        card.actions({prev++},{toggles++},{next++})
+        val k=android.view.KeyEvent.KEYCODE_DPAD_CENTER
+        val down=android.view.KeyEvent.ACTION_DOWN;val up=android.view.KeyEvent.ACTION_UP
+        val now=android.os.SystemClock.uptimeMillis()
+        card.onKeyDown(k,android.view.KeyEvent(now,now,down,k,0))
+        card.onKeyUp(k,android.view.KeyEvent(now,now+50,up,k,0))
+        assertEquals(1,toggles)
+        card.onKeyDown(k,android.view.KeyEvent(now+100,now+100,down,k,0))
+        card.onKeyDown(k,android.view.KeyEvent(now+100,now+900,down,k,1))
+        card.onKeyUp(k,android.view.KeyEvent(now+100,now+950,up,k,0))
+        assertEquals(1,toggles)
+        assertTrue(card.contentDescription.toString().contains("Music controls"))
+        // Previous is not offered by the active session; next is.
+        card.onKeyDown(android.view.KeyEvent.KEYCODE_DPAD_LEFT,android.view.KeyEvent(down,android.view.KeyEvent.KEYCODE_DPAD_LEFT))
+        card.onKeyDown(android.view.KeyEvent.KEYCODE_DPAD_RIGHT,android.view.KeyEvent(down,android.view.KeyEvent.KEYCODE_DPAD_RIGHT))
+        assertEquals(0,prev);assertEquals(1,next)
+        assertTrue(card.exitMode())
+        assertFalse(card.contentDescription.toString().contains("Music controls"))
+        overlay.track(PlayingTrack("No actions","Artist",null,false,false))
+        assertFalse(card.isFocusable)
         overlay.track(null)
         assertEquals(View.GONE,overlay.visibility)
         controller.pause().stop().destroy()

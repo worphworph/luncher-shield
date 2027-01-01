@@ -6,6 +6,10 @@
     <string name="home_now_playing_y">Position Y</string>
     <string name="home_now_playing_scale">Size</string>
     <string name="home_now_playing_width">Width</string>
-    <string name="home_now_playing_opacity">Background opacity</string>
+    <string name="home_now_playing_opacity">Outer opacity</string>
     <string name="home_now_playing_visualizer">Audio visualizer (audio permission)</string>
+    <string name="home_now_playing_main_opacity">Inner opacity</string>
+    <string name="home_now_playing_status">Now playing</string>
+    <string name="home_now_playing_music_mode">Music controls</string>
+    <string name="home_now_playing_fft_active">Audio visualizer active</string>
 </resources>

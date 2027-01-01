@@ -25,16 +25,21 @@ internal class NowPlayingVisualizer(private val context:Context,private val leve
             val effect=Visualizer(0)
             visualizer=effect
             val range=Visualizer.getCaptureSizeRange()
-            effect.captureSize=range[0]
-            val rate=minOf(Visualizer.getMaxCaptureRate(),5000)
+            effect.captureSize=512.coerceIn(range[0],range[1])
+            val rate=minOf(Visualizer.getMaxCaptureRate(),18000)
             val result=effect.setDataCaptureListener(object:Visualizer.OnDataCaptureListener {
                 override fun onWaveFormDataCapture(v:Visualizer?,bytes:ByteArray?,samplingRate:Int)=Unit
                 override fun onFftDataCapture(v:Visualizer?,fft:ByteArray?,samplingRate:Int) {
                     if(fft==null||fft.size<12)return
-                    val bins=FloatArray(5)
+                    // Android supplies sample rate in mHz; logarithmic frequency bands preserve the music's bass.
+                    val bins=FloatArray(20)
                     val count=fft.size/2
+                    val hz=samplingRate/1000f
+                    if(hz<=0)return
                     for(i in 1 until count) {
-                        val index=(i*5/count).coerceIn(0,4)
+                        val frequency=i*hz/fft.size
+                        if(frequency<40f||frequency>16000f)continue
+                        val index=(kotlin.math.ln((frequency/40f).toDouble())/kotlin.math.ln(400.0)*bins.size).toInt().coerceIn(0,bins.lastIndex)
                         val re=fft[2*i].toFloat()
                         val im=fft[2*i+1].toFloat()
                         bins[index]=maxOf(bins[index],sqrt(re*re+im*im)/128f)

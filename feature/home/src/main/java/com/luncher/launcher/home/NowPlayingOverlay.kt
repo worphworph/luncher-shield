@@ -12,14 +12,12 @@ internal class NowPlayingOverlay(context:Context, private val recoverFocus:()->U
     val card=NowPlayingCard(context)
     private var realTrack:PlayingTrack?=null
     private var sample=false
-    private var accent=0xffffab91.toInt()
     var config=NowPlayingAppearance()
         set(value) {
             val normalized=value.normalized()
             if(field==normalized)return
             field=normalized
-            card.scale(field.scale)
-            card.theme(accent,field.opacity)
+            card.appearance(field.opacity,field.mainOpacity)
             render()
             requestLayout()
         }
@@ -27,6 +25,7 @@ internal class NowPlayingOverlay(context:Context, private val recoverFocus:()->U
         visibility=View.GONE
         isClickable=false
         isFocusable=false
+        card.labels(context.getString(R.string.home_now_playing_status),context.getString(R.string.home_now_playing_music_mode),context.getString(R.string.home_now_playing_fft_active))
         addView(card,LayoutParams(0,0))
     }
     fun track(track:PlayingTrack?) {
@@ -37,19 +36,18 @@ internal class NowPlayingOverlay(context:Context, private val recoverFocus:()->U
         sample=enabled
         render()
     }
-    fun theme(color:Int) { accent=color; card.theme(color,config.opacity) }
     fun meter(levels:FloatArray?)=card.meter(levels)
     private fun render() {
-        val value=realTrack ?: if(sample)PlayingTrack("Sample track","Sample artist",null,false,false) else null
+        val value=realTrack ?: if(sample)PlayingTrack("Sample track","Sample artist",null,false,false,album="Sample album",app="Sample player",position=84000,duration=268000) else null
         if(!config.enabled || value==null) {
             if(card.hasFocus())recoverFocus()
             visibility=View.GONE
             card.clear()
             return
         }
-        if((card.previous.hasFocus()&&!value.previous)||(card.toggle.hasFocus()&&!value.toggle)||(card.next.hasFocus()&&!value.next))recoverFocus()
+        if(card.hasFocus()&&!value.previous&&!value.toggle&&!value.next)recoverFocus()
         visibility=View.VISIBLE
-        card.show(value.title,value.artist,value.artwork,value.playing,value.previous,value.toggle,value.next)
+        card.show(value.title,value.artist,value.artwork,value.playing,value.previous,value.toggle,value.next,value.album,value.app,value.position,value.duration,value.updatedAt,value.speed)
     }
     override fun onMeasure(w:Int,h:Int) {
         val width=MeasureSpec.getSize(w)

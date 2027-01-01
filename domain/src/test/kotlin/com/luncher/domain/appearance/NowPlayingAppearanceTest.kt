@@ -9,23 +9,28 @@ class NowPlayingAppearanceTest {
         assertNull(nowPlayingBounds(0,1080,2f,NowPlayingAppearance(true)))
     }
     @Test fun allControlsClampedWithoutReflow() {
-        for((w,h) in listOf(480 to 270,1920 to 1080,3840 to 2160))for(scale in listOf(75,100,150))for(width in listOf(75,100,175))for(x in listOf(0,50,100))for(y in listOf(0,50,100)){
+        for((w,h) in listOf(480 to 270,1920 to 1080,3840 to 2160))for(scale in listOf(75,100,150))for(width in listOf(75,100,175))for(x in listOf(0,200,400))for(y in listOf(0,200,400)){
             val b=nowPlayingBounds(w,h,2f,NowPlayingAppearance(true,x,y,scale,width))!!
             assertTrue(b.width>0&&b.height>0)
             assertTrue(b.left>=0&&b.top>=0&&b.left+b.width<=w&&b.top+b.height<=h)
-            if(x==100)assertEquals(w,b.left+b.width)
-            if(y==100)assertEquals(h,b.top+b.height)
+            if(x==400)assertEquals(w,b.left+b.width)
+            if(y==400)assertEquals(h,b.top+b.height)
         }
     }
-    @Test fun defaultCompactUnderLogoIndependentWidthAndOpacity(){
+    @Test fun approvedReferenceAndQuarterPercentTravel(){
         val c=NowPlayingAppearance(enabled=true)
-        val b=nowPlayingBounds(3840,2160,4f,c)!!
-        assertTrue(b.left/3 in 55..75)
-        assertTrue(b.top/3 in 140..165)
-        assertTrue(b.width/3 in 230..260)
-        val wide=nowPlayingBounds(3840,2160,4f,c.copy(width=150))!!
+        val b=nowPlayingBounds(1280,720,1f,c)!!
+        assertEquals(288,b.width);assertEquals(134,b.height)
+        assertEquals(64,b.left);assertEquals(149,b.top)
+        val wide=nowPlayingBounds(1280,720,1f,c.copy(width=150))!!
         assertTrue(wide.width>b.width);assertEquals(b.height,wide.height)
-        assertEquals(b,nowPlayingBounds(3840,2160,4f,c.copy(opacity=0)))
+        // Renderer derives art/control unit only from height: independent width extends only the middle.
+        assertEquals(b.height/134f,wide.height/134f)
+        assertEquals(b,nowPlayingBounds(1280,720,1f,c.copy(opacity=0,mainOpacity=50)))
+        val a=nowPlayingBounds(3840,2160,4f,c)!!
+        val step=nowPlayingBounds(3840,2160,4f,c.copy(x=c.x+1,y=c.y+1))!!
+        assertTrue(step.left-a.left in 7..8)
+        assertTrue(step.top-a.top in 4..5)
         assertFalse(c.visualizer)
     }
 }

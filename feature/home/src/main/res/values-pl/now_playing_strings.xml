@@ -6,6 +6,10 @@
     <string name="home_now_playing_y">Pozycja Y</string>
     <string name="home_now_playing_scale">Rozmiar</string>
     <string name="home_now_playing_width">Szerokość</string>
-    <string name="home_now_playing_opacity">Krycie tła</string>
+    <string name="home_now_playing_opacity">Krycie zewnętrzne</string>
     <string name="home_now_playing_visualizer">Wizualizator audio (wymaga zgody na dźwięk)</string>
+    <string name="home_now_playing_main_opacity">Krycie główne</string>
+    <string name="home_now_playing_status">Teraz odtwarzane</string>
+    <string name="home_now_playing_music_mode">Sterowanie muzyką</string>
+    <string name="home_now_playing_fft_active">Wizualizator audio aktywny</string>
 </resources>
