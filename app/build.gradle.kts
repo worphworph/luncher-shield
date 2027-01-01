@@ -14,8 +14,8 @@ android {
         // written out, as literals and before any other line naming them: F-Droid finds a
         // release's version by reading this file. The check after the android block keeps them
         // in step.
-        versionCode = 1_000_052
-        versionName = "1.0.52"
+        versionCode = 1_000_053
+        versionName = "1.0.53"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // The system tier (UI Automator, the system/ package) runs only from API 24; below that
@@ -34,12 +34,13 @@ android {
     }
 
     buildTypes {
-        // A debug build is an app of its own, "Luncher (debug)" (src/debug/), so it installs next
-        // to a release, which is signed with another key.
+        // Keep the installed Shield identity for an in-place signed upgrade. Debug is now for tests only.
         debug {
             applicationIdSuffix = ".shield"
         }
         release {
+            applicationIdSuffix = ".shield"
+            isDebuggable = false
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
