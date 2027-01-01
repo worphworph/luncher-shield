@@ -160,7 +160,7 @@ grep -F 'Position X' <<< "$(dump_ui)"
 grep -F 'Outer opacity' <<< "$(dump_ui)"
 grep -F 'Inner opacity' <<< "$(dump_ui)"
 grep -F 'Focus opacity' <<< "$(dump_ui)"
-grep -F 'Focus color' <<< "$(dump_ui)"
+grep -iF 'Focus color' <<< "$(dump_ui)"
 grep -F 'Corner radius' <<< "$(dump_ui)"
 grep -F 'Width' <<< "$(dump_ui)"
 adb exec-out screencap -p > "$RUNNER_TEMP/now-playing-v58-editor.png"
@@ -213,7 +213,7 @@ adb shell dumpsys package "$PKG" | grep -F 'android.permission.RECORD_AUDIO: gra
 adb shell pm grant "$PKG" android.permission.RECORD_AUDIO
 adb shell am start -W -n "$PKG/com.luncher.launcher.home.HomeActivity" --ez edit_now_playing true
 focused_text(){
-    python3 -c 'import xml.etree.ElementTree as E,sys; root=E.fromstring(sys.stdin.read()); sys.exit(not any(sys.argv[1] in n.get("text","") and n.get("focused")=="true" for n in root.iter("node")))' "$1"
+    python3 -c 'import xml.etree.ElementTree as E,sys; root=E.fromstring(sys.stdin.read()); sys.exit(not any(sys.argv[1].lower() in n.get("text","").lower() and n.get("focused")=="true" for n in root.iter("node")))' "$1"
 }
 # First prove focus 100% works while both backgrounds are still transparent.
 for label in "Corner radius" "Focus opacity"; do
@@ -228,6 +228,21 @@ for label in "Corner radius" "Focus opacity"; do
    adb shell 'for i in $(seq 1 100); do input keyevent KEYCODE_DPAD_RIGHT; done'
  fi
 done
+# Real HSV picker entry and change via the remote, with focus preview still active.
+adb shell input keyevent KEYCODE_DPAD_DOWN
+focused_text 'Focus color' <<< "$(dump_ui)"
+adb shell input keyevent KEYCODE_DPAD_CENTER
+grep -F 'Saturation' <<< "$(dump_ui)"
+for n in $(seq 1 8); do
+ if focused 'Saturation' <<< "$(dump_ui)"; then break;fi
+ adb shell input keyevent KEYCODE_DPAD_DOWN
+done
+focused 'Saturation' <<< "$(dump_ui)"
+adb shell 'for i in $(seq 1 20); do input keyevent KEYCODE_DPAD_RIGHT; done'
+adb exec-out screencap -p > "$RUNNER_TEMP/now-playing-v58-color-picker.png"
+adb shell input keyevent KEYCODE_BACK
+grep -iF 'Focus color #' <<< "$(dump_ui)"
+if grep -iF 'Focus color #B0B0B0' <<< "$(dump_ui)"; then echo 'focus color did not update';exit 1;fi
 adb exec-out screencap -p > "$RUNNER_TEMP/now-playing-v58-max-transparent-editor.png"
 adb shell input keyevent KEYCODE_BACK
 focus_media

@@ -85,6 +85,7 @@ class HomeActivity : Activity() {
     private var mediaBackHandled=false
     private var mediaTrack:PlayingTrack?=null
     private var mediaDialog:AlertDialog?=null
+    private var mediaColorDialog:AlertDialog?=null
     private var mediaPermissionPending=false
     private val logoLoader by lazy { graph.focusJobs?.let { com.luncher.domain.jobs.LatestRequest(it, com.luncher.domain.jobs.JobPriority.PICTURE_SCREENS) { action -> runOnUiThread { action() } } } }
     private var logoKey: Triple<com.luncher.domain.pictures.PictureId, Int, Int>? = null
@@ -308,6 +309,7 @@ class HomeActivity : Activity() {
         homeStarted = false
         if(mediaEnabled)nowPlaying.stop()
         mediaEnabled=false
+        mediaColorDialog?.dismiss()
         if(!mediaPermissionPending)mediaDialog?.dismiss()
         super.onStop()
         unregisterReceiver(calendarDateChanged)
@@ -1146,6 +1148,7 @@ class HomeActivity : Activity() {
             .create()
         panel.setOnDismissListener {
             mediaDialog=null
+            mediaColorDialog?.dismiss()
             mediaOverlay.previewFocus(false)
             mediaOverlay.preview(false)
         }
@@ -1200,7 +1203,8 @@ class HomeActivity : Activity() {
                 save(current().copy(focusColor=0xffb0b0b0.toInt()));updated()
             }
             .setPositiveButton(android.R.string.ok,null).create()
-        dialog.setOnDismissListener{mediaOverlay.previewFocus(true)}
+        mediaColorDialog=dialog
+        dialog.setOnDismissListener{mediaColorDialog=null;mediaOverlay.previewFocus(mediaDialog?.isShowing==true)}
         dialog.show()
         mediaOverlay.previewFocus(true)
         dialog.window?.apply{clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);setGravity(Gravity.BOTTOM or Gravity.RIGHT);setLayout(minOf(dp(440),resources.displayMetrics.widthPixels/2),-2)}

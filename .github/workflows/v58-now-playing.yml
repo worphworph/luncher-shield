@@ -31,10 +31,20 @@ jobs:
           restore-keys: luncher-deps-${{ runner.os }}-
       - name: Test source, tile menu, configuration and diagnostics
         run: |
-          ./gradlew --no-build-cache :domain:test --tests 'com.luncher.domain.apps.AppActionTest' --tests 'com.luncher.domain.appearance.NowPlayingAppearanceTest'
-          ./gradlew --no-build-cache :feature:home:testDebugUnitTest --tests 'com.luncher.launcher.home.HomeNowPlayingTest'
-          ./gradlew --no-build-cache :feature:home:testDebugUnitTest --tests 'com.luncher.launcher.home.HomeLayoutTest.*uninstall menu entry fits*'
-          ./gradlew --no-build-cache :feature:settings:testDebugUnitTest \
+          # Retry only the narrow source task if Maven Central reports HTTP 429; never retry assertion failures blindly.
+          function gradle_gate() {
+            local log; log=$(mktemp)
+            for attempt in 1 2 3; do
+              if ./gradlew --no-build-cache "$@" >"$log" 2>&1; then cat "$log"; return 0; fi
+              cat "$log"
+              if ! grep -q '429 from server: Too Many Requests' "$log" || [ "$attempt" = 3 ]; then return 1; fi
+              sleep $((attempt * 20))
+            done
+          }
+          gradle_gate :domain:test --tests 'com.luncher.domain.apps.AppActionTest' --tests 'com.luncher.domain.appearance.NowPlayingAppearanceTest'
+          gradle_gate :feature:home:testDebugUnitTest --tests 'com.luncher.launcher.home.HomeNowPlayingTest'
+          gradle_gate :feature:home:testDebugUnitTest --tests 'com.luncher.launcher.home.HomeLayoutTest.*uninstall menu entry fits*'
+          gradle_gate :feature:settings:testDebugUnitTest \
               --tests 'com.luncher.launcher.settings.ProcessManagementTest' \
               --tests 'com.luncher.launcher.settings.CachedStopBatchTest' \
               --tests 'com.luncher.launcher.settings.AdvancedDiagnosticsTest' \
@@ -42,7 +52,7 @@ jobs:
               --tests 'com.luncher.launcher.settings.TileUninstallPolicyTest' \
               --tests 'com.luncher.launcher.settings.UninstallProtectionTest' \
               --tests 'com.luncher.launcher.settings.smarthome.SmartHomeTest'
-          ./gradlew --no-build-cache :platform:testDebugUnitTest \
+          gradle_gate :platform:testDebugUnitTest \
               --tests 'com.luncher.launcher.apps.PreferencesAppCustomizationsTest' \
               --tests 'com.luncher.launcher.apps.PreferencesLayoutProfilesTest' \
               --tests 'com.luncher.launcher.apps.PreferencesVpnShortcutTest' \
