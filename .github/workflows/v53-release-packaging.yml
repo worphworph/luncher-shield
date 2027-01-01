@@ -1,0 +1,44 @@
+name: Verify and correct 1.0.53 release asset layout without rebuilding
+on:
+  push:
+    branches: [shield-1.0.53-release-packaging]
+permissions:
+  contents: write
+jobs:
+  correct-assets:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify original release, preserve R8 mapping separately, repair exact asset set
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          rev=e1a3957ad3868091f333b4daeae332ed41f4aaf4
+          tag=build-$rev
+          archive=mapping-$rev
+          apk=Luncher-Shield-1.0.53-signed.apk
+          mapping=luncher-mapping.txt.gz
+          mkdir original archived final
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir original
+          echo '8d640ccc9331b64be6c73b6de89f570572c715d7cbd2fa79f168f48bc1dcf0c3  original/Luncher-Shield-1.0.53-signed.apk' | sha256sum -c -
+          echo '31019066f1395866761247175bb3b97fede7a0562124141e4cfa25c4738ccab0  original/luncher-mapping.txt.gz' | sha256sum -c -
+          openssl pkeyutl -verify -rawin -pubin -inkey docs/luncher-shield-release-public.pem -in original/manifest.json -sigfile original/manifest.sig
+          jq -e --arg rev "$rev" --arg repo "$GITHUB_REPOSITORY" --arg apk "$apk" '.revision == $rev and .repository == $repo and (.files|keys) == [$apk] and .files[$apk].size == 969178 and .files[$apk].sha256 == "8d640ccc9331b64be6c73b6de89f570572c715d7cbd2fa79f168f48bc1dcf0c3" and .apk_certificate_sha256 == "f1fa459a31508af51918d2b5cddbaafdc1d2c9b8e656005c6cf451ec9ec07e76"' original/manifest.json
+          # Preserve the mapping in a private draft release, so it is excluded from the normal release catalog.
+          gh release create "$archive" "original/$mapping" --repo "$GITHUB_REPOSITORY" --target "$rev" --draft --title 'Luncher Shield 1.0.53 R8 diagnostic mapping (not an installable release)' --notes 'Exact original R8 mapping archive; SHA256 31019066f1395866761247175bb3b97fede7a0562124141e4cfa25c4738ccab0. Kept outside the signed APK transfer release.'
+          gh release download "$archive" --repo "$GITHUB_REPOSITORY" --pattern "$mapping" --dir archived
+          cmp "original/$mapping" "archived/$mapping"
+          echo '31019066f1395866761247175bb3b97fede7a0562124141e4cfa25c4738ccab0  archived/luncher-mapping.txt.gz' | sha256sum -c -
+          gh release delete-asset "$tag" "$mapping" --repo "$GITHUB_REPOSITORY" --yes
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir final
+          cmp "original/$apk" "final/$apk"
+          cmp original/manifest.json final/manifest.json
+          cmp original/manifest.sig final/manifest.sig
+          openssl pkeyutl -verify -rawin -pubin -inkey docs/luncher-shield-release-public.pem -in final/manifest.json -sigfile final/manifest.sig
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '[.assets[].name] | sort' | jq -e --arg apk "$apk" '. == ([$apk,"manifest.json","manifest.sig"]|sort)'
+          sha256sum final/*
+          echo RELEASE_ASSET_SET_REPAIRED_APK_UNCHANGED
