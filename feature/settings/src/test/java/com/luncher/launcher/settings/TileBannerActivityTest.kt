@@ -1399,4 +1399,25 @@ class TileBannerActivityTest {
                 picture.findViewById<View>(R.id.settings_pictures_thumbnail).layoutParams.height)
         } finally { com.luncher.launcher.ui.PopupAppearance.save(application, previous) }
     }
+    @Test
+    fun `individual banner quality is selected in real editor draft and saved`() {
+        graph(beach, onTiles = mapOf(movies.launchable to image(beach)))
+        val controller = start()
+        val activity = controller.get()
+        val button = activity.findViewById<TextView>(R.id.settings_image_quality)
+        assertTrue(button.isFocusable)
+        assertTrue(button.text.contains("Default"))
+        button.performClick()
+        idle()
+        val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as android.app.AlertDialog
+        val choices = dialog.listView
+        choices.performItemClick(choices.getChildAt(3) ?: choices.adapter.getView(3, null, choices), 3, choices.adapter.getItemId(3))
+        idle()
+        assertTrue(button.text.contains("50%"))
+        activity.save()
+        assertEquals(com.luncher.domain.appearance.BannerQuality.ECONOMY, stored?.qualityOverride)
+        drawInTheBackground()
+        controller.pause().stop().destroy()
+    }
+
 }

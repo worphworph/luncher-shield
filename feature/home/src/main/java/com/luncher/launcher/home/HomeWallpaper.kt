@@ -58,6 +58,7 @@ internal class HomeWallpaper(
     private var pending: Runnable? = null
     private var focused: PictureId? = null
     private var focusedDim = 0
+    private var focusedQuality: WallpaperQuality? = null
     private var visible = false
     private var quality = WallpaperQuality.FULL_HD
     private var baseImage: Bitmap? = null
@@ -85,6 +86,7 @@ internal class HomeWallpaper(
         cancelPending()
         focused = null
         focusedDim = 0
+        focusedQuality = null
         foreground = null
         recent.clear()
         display(baseImage, baseFrost, animate = false)
@@ -97,7 +99,7 @@ internal class HomeWallpaper(
         this.quality = quality
         if (changed) recent.clear()
         val screen = activity.screenSize()
-        val (w, h) = quality.size(screen.width, screen.height)
+        val (w, h) = (background.qualityOverride ?: quality).size(screen.width, screen.height)
         wallpaper.show(background, w, h)
         if (foreground == null && wallpaper.readyFor(background) != null && baseImage != null) {
             display(baseImage,baseFrost,animate=false)
@@ -105,15 +107,16 @@ internal class HomeWallpaper(
         if ((changed || backgroundChanged) && focused != null) {
             val picture = focused
             focused = null
-            focus(picture, focusedDim)
+            focus(picture, focusedDim, focusedQuality)
         }
     }
 
     /** Debounce rapid moves; share the bounded recent cache across tiles by picture identity. */
-    fun focus(picture: PictureId?, dim: Int = 0) {
-        if (!visible || (focused == picture && focusedDim == dim)) return
+    fun focus(picture: PictureId?, dim: Int = 0, qualityOverride: WallpaperQuality? = null) {
+        if (!visible || (focused == picture && focusedDim == dim && focusedQuality == qualityOverride)) return
         focused = picture
         focusedDim = dim
+        focusedQuality = qualityOverride
         cancelPending()
         if (picture == null || loader == null || focusImages == null) {
             foreground = null
@@ -121,13 +124,13 @@ internal class HomeWallpaper(
             return
         }
         val base = baseBackground
-        if (base != null && base.picture == picture && base.style == PictureStyle(dim = dim) && baseImage != null) {
+        if (base != null && base.picture == picture && base.style == PictureStyle(dim = dim) && (base.qualityOverride ?: quality) == (qualityOverride ?: quality) && baseImage != null) {
             foreground = null
             display(baseImage, baseFrost, animate = true)
             return
         }
         val screen = activity.screenSize()
-        val (width,height) = quality.size(screen.width, screen.height)
+        val (width,height) = (qualityOverride ?: quality).size(screen.width, screen.height)
         val key = FocusKey(picture, width, height, dim)
         recent[key]?.let {
             foreground = it
@@ -142,7 +145,7 @@ internal class HomeWallpaper(
                     if (stopped()) { discard(result); null } else result
                 }
             }, { result -> discard(result) }) { result ->
-                if (!visible || focused != picture || focusedDim != dim) { discard(result); return@load }
+                if (!visible || focused != picture || focusedDim != dim || focusedQuality != qualityOverride) { discard(result); return@load }
                 if (result != null) {
                     recent[key] = result
                 }

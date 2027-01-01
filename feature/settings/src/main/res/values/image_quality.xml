@@ -1,0 +1,10 @@
+<resources>
+    <string name="settings_image_quality_title">Image quality</string>
+    <string name="settings_image_quality_value">Quality: %1$s</string>
+    <string name="settings_image_quality_default">Default (global)</string>
+    <string name="settings_image_quality_native">Native</string>
+    <string name="settings_image_quality_qhd">QHD (1440p)</string>
+    <string name="settings_image_quality_fhd">Full HD (1080p)</string>
+    <string name="settings_image_quality_hd">HD (720p)</string>
+    <string name="settings_image_quality_sd">SD (540p)</string>
+</resources>

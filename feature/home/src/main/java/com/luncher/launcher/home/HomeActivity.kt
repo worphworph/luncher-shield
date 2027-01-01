@@ -107,7 +107,7 @@ class HomeActivity : Activity() {
         if (next != null) {
             val tile=next as? AppTileView
             val customization=tile?.app?.customization
-            wallpaper.focus(customization?.focusWallpaper,customization?.focusWallpaperDim ?: 0)
+            wallpaper.focus(customization?.focusWallpaper,customization?.focusWallpaperDim ?: 0, customization?.focusWallpaperQuality)
             tilePalette.focus(tile)
         }
     }
@@ -375,7 +375,7 @@ class HomeActivity : Activity() {
         showWhyEmpty(arranged)
         prepareTiles()
         val focused=tiles.focusedChild as? AppTileView
-        wallpaper.focus(focused?.app?.customization?.focusWallpaper,focused?.app?.customization?.focusWallpaperDim ?: 0)
+        wallpaper.focus(focused?.app?.customization?.focusWallpaper,focused?.app?.customization?.focusWallpaperDim ?: 0, focused?.app?.customization?.focusWallpaperQuality)
         tilePalette.focus(focused)
     }
 

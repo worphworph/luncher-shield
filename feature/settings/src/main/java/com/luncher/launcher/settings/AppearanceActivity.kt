@@ -285,15 +285,15 @@ class AppearanceActivity : Activity() {
         val appearance=graph.appearanceSettings.read()
         val sources = if (adaptive.source(this) == com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER) {
             val screen=screenSize()
-            val (width,height)=appearance.wallpaperQuality.size(screen.width,screen.height)
             val base=appearance.background
-            val artworks=listOfNotNull(base.picture?.let { it to base.style }) +
+            val artworks=listOfNotNull(base.picture?.let { Triple(it, base.style, base.qualityOverride ?: appearance.wallpaperQuality) }) +
                 graph.appCustomizations.read().values.mapNotNull { customization ->
-                    customization.focusWallpaper?.let { it to com.luncher.domain.pictures.PictureStyle(dim=customization.focusWallpaperDim) }
+                    customization.focusWallpaper?.let { Triple(it, com.luncher.domain.pictures.PictureStyle(dim=customization.focusWallpaperDim), customization.focusWallpaperQuality ?: appearance.wallpaperQuality) }
                 }
-            artworks.distinct().map { (id,style) ->
+            artworks.distinct().map { (id,style,quality) ->
+                val (width,height)=quality.size(screen.width,screen.height)
                 val key=adaptive.pictureKey(com.luncher.launcher.ui.AdaptiveTheme.Source.WALLPAPER,id,width,height,style)
-                val shown=if(id==base.picture && style==base.style) graph.wallpaper.readyFor(base) else null
+                val shown=if(id==base.picture && style==base.style && quality==(base.qualityOverride ?: appearance.wallpaperQuality)) graph.wallpaper.readyFor(base) else null
                 PaletteJob(key) { stopped ->
                     if(shown!=null && adaptive.prepareVisible(this,key,shown,stopped,force)) true
                     else adaptive.prepare(this,id,graph.paletteImages,stopped,width,height,key,style,force)

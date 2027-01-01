@@ -20,10 +20,10 @@ class TileShapes(context: Context) {
     private val shadow = context.resources.getDimension(R.dimen.tile_shape_shadow) / SCALE
 
     /** [image]'s shape, a tile's image: allocates, for a job. */
-    fun make(image: Bitmap): ShapeMasks<Bitmap> {
+    fun make(image: Bitmap, radiusScale: Float = 1f): ShapeMasks<Bitmap> {
         val half = Bitmap.createScaledBitmap(image, (image.width + 1) / SCALE, (image.height + 1) / SCALE, true)
         try {
-            return ShapeMasks(mask(half, band, BlurMaskFilter.Blur.OUTER), mask(half, shadow, BlurMaskFilter.Blur.NORMAL))
+            return ShapeMasks(mask(half, (band * radiusScale).coerceAtLeast(.01f), BlurMaskFilter.Blur.OUTER), mask(half, (shadow * radiusScale).coerceAtLeast(.01f), BlurMaskFilter.Blur.NORMAL))
         } finally {
             if (half !== image) half.recycle()
         }

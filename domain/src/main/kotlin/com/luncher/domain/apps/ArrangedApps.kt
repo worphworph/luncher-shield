@@ -166,8 +166,9 @@ class ArrangedApps internal constructor(
         }
     }
 
-    fun withFocusWallpaper(app: HomeApp, picture: PictureId?, dim: Int = 0): Map<LaunchableApp, AppCustomization> =
-        changed(app) { it.copy(focusWallpaper = picture, focusWallpaperDim = if (picture == null) 0 else dim.coerceIn(0, 100)) }
+    fun withFocusWallpaper(app: HomeApp, picture: PictureId?, dim: Int = 0,
+        quality: com.luncher.domain.appearance.WallpaperQuality? = null): Map<LaunchableApp, AppCustomization> =
+        changed(app) { it.copy(focusWallpaper = picture, focusWallpaperDim = if (picture == null) 0 else dim.coerceIn(0, 100), focusWallpaperQuality = if (picture == null) null else quality) }
 
     /** A group's tile always includes its own app, and any other installed members, in stored order. */
     fun groupApps(app: HomeApp): List<HomeApp> {
@@ -189,7 +190,7 @@ class ArrangedApps internal constructor(
     fun withoutPictures(deleted: Set<PictureId>): Map<LaunchableApp, AppCustomization>? {
         if (customizations.values.none { it.image?.picture in deleted || it.focusWallpaper in deleted }) return null
         return customizations.mapValues { (_, customization) ->
-            customization.copy(image = customization.image?.let { image -> if (image.picture !in deleted) image else TileImage(null, lighting = image.lighting).takeIf { it.lighting != TileLighting() } }, focusWallpaper = customization.focusWallpaper?.takeUnless { it in deleted }, focusWallpaperDim = if (customization.focusWallpaper in deleted) 0 else customization.focusWallpaperDim)
+            customization.copy(image = customization.image?.let { image -> if (image.picture !in deleted) image else TileImage(null, lighting = image.lighting).takeIf { it.lighting != TileLighting() } }, focusWallpaper = customization.focusWallpaper?.takeUnless { it in deleted }, focusWallpaperDim = if (customization.focusWallpaper in deleted) 0 else customization.focusWallpaperDim, focusWallpaperQuality = if (customization.focusWallpaper in deleted) null else customization.focusWallpaperQuality)
         }.filter { (id, value) -> id.isFolder || value != AppCustomization.NONE }
     }
 

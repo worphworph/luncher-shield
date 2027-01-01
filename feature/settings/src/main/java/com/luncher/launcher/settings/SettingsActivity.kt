@@ -376,12 +376,21 @@ class SettingsActivity : Activity() {
     private fun formatMiB(bytes: Long) = String.format(java.util.Locale.ROOT, "%.1f MiB", bytes / (1024.0 * 1024))
 
     /** Manage disk copies separately from original library images and tile banners. */
+    private fun assignedWallpaperQualities(picture: com.luncher.domain.pictures.PictureId, fallback: WallpaperQuality): Set<WallpaperQuality> {
+        val background = graph.appearanceSettings.read().background
+        val assigned = buildSet {
+            if (background.picture == picture) add(background.qualityOverride ?: fallback)
+            for (app in graph.appCustomizations.read().values) if (app.focusWallpaper == picture)
+                add(app.focusWallpaperQuality ?: fallback)
+        }
+        return assigned.ifEmpty { setOf(fallback) }
+    }
+
     private fun optimizeWallpapers() {
         val images = graph.wallpaperOptimizer ?: return
         val appearance = graph.appearanceSettings.read()
         val quality = appearance.wallpaperQuality
         val screen = screenSize()
-        val (width, height) = quality.size(screen.width, screen.height)
         val used = graph.appCustomizations.read().values.mapNotNull { it.focusWallpaper }.toSet() +
             listOfNotNull(appearance.background.picture)
         val pictures = graph.pictures.read().sortedWith(compareByDescending<com.luncher.domain.pictures.Picture> { it.id in used }.thenBy { it.name.lowercase() })
@@ -389,14 +398,17 @@ class SettingsActivity : Activity() {
         val waiting = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_optimize_wallpapers)
             .setMessage(R.string.settings_optimize_reading).setNegativeButton(android.R.string.cancel) { _, _ -> optimizing.stop(); optimizeDialog = null }.show()
         optimizeDialog = waiting
+        val targets = pictures.associate { picture -> picture.id to assignedWallpaperQualities(picture.id, quality)
+            .map { it.size(screen.width, screen.height) }.distinct() }
         optimizing.load({ stopped ->
-            pictures.map { picture -> if (stopped()) null else images.copyInfo(picture.id, width, height) }
+            pictures.map { picture -> if (stopped()) emptyList() else targets.getValue(picture.id)
+                .mapNotNull { (w,h) -> images.copyInfo(picture.id, w, h) } }
         }) { copies ->
             if (optimizeDialog !== waiting) return@load
             waiting.dismiss()
             val entries = pictures.zip(copies).map { (picture, copy) ->
                 val name = picture.name.take(44)
-                val prepared = if (copy == null) getString(R.string.settings_optimize_not_cached) else "${copy.width} × ${copy.height} px"
+                val prepared = if (copy.isEmpty()) getString(R.string.settings_optimize_not_cached) else copy.joinToString(" / ") { "${it.width} × ${it.height} px" }
                 "$name\n${picture.width} × ${picture.height} → $prepared"
             }
             optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_wallpaper_details)
@@ -405,8 +417,8 @@ class SettingsActivity : Activity() {
                     val copy = copies[index]
                     val message = listOf(
                         getString(R.string.settings_optimize_original, "${picture.width} × ${picture.height} px, ${formatMiB(picture.bytes)}"),
-                        getString(R.string.settings_optimize_copy, if (copy == null) getString(R.string.settings_optimize_not_cached) else "${copy.width} × ${copy.height} px, ${formatMiB(copy.bytes)}"),
-                        getString(R.string.settings_bitmap_ram, if (copy == null) "—" else formatMiB(copy.width.toLong() * copy.height * 4))
+                        getString(R.string.settings_optimize_copy, if (copy.isEmpty()) getString(R.string.settings_optimize_not_cached) else copy.joinToString("\n") { "${it.width} × ${it.height} px, ${formatMiB(it.bytes)}" }),
+                        getString(R.string.settings_bitmap_ram, if (copy.isEmpty()) "—" else copy.joinToString(" / ") { formatMiB(it.width.toLong() * it.height * 4) })
                     ).joinToString("\n\n")
                     optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(picture.name).setMessage(message)
                         .setNegativeButton(android.R.string.cancel) { _, _ -> optimizeWallpapers() }
@@ -456,9 +468,11 @@ class SettingsActivity : Activity() {
             return
         }
         val screen = screenSize()
-        val (width,height) = quality.size(screen.width,screen.height)
         val background = graph.appearanceSettings.read().background
-        if (clearAll || pictures.any { it.id == background.picture }) graph.wallpaper.rebuild(background, width, height)
+        val (baseWidth, baseHeight) = (background.qualityOverride ?: quality).size(screen.width, screen.height)
+        val targets = pictures.associate { picture -> picture.id to assignedWallpaperQualities(picture.id, quality)
+            .map { it.size(screen.width, screen.height) }.distinct() }
+        if (clearAll || pictures.any { it.id == background.picture }) graph.wallpaper.rebuild(background, baseWidth, baseHeight)
         var index = 0
         var succeeded = 0
         val dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_optimize_wallpapers)
@@ -477,7 +491,7 @@ class SettingsActivity : Activity() {
             }
             dialog.setMessage(getString(R.string.settings_optimize_progress, index + 1, pictures.size))
             val picture = pictures[index]
-            optimizing.load({ stopped -> if (!stopped()) { images.clearCopies(picture.id); images.prepare(picture.id, width, height, stopped) } else false }) { ok ->
+            optimizing.load({ stopped -> if (!stopped()) { images.clearCopies(picture.id); targets.getValue(picture.id).map { (w,h) -> !stopped() && images.prepare(picture.id, w, h, stopped) }.all { it } } else false }) { ok ->
                 if (ok) succeeded++
                 index++
                 next()
@@ -514,7 +528,7 @@ class SettingsActivity : Activity() {
     private fun currentLayout(): LayoutProfile {
         val geometry = graph.appearanceSettings.read().tileGeometry
         return LayoutProfile(graph.appArrangements.read(), graph.appCustomizations.read().mapValues { (_, c) ->
-            LayoutTile(c.name, c.placement, c.groupMembers, c.focusWallpaper, c.focusWallpaperDim)
+            LayoutTile(c.name, c.placement, c.groupMembers, c.focusWallpaper, c.focusWallpaperDim, c.focusWallpaperQuality)
         }, geometry.gapDp, geometry.horizontalAlignment, geometry.appName)
     }
 

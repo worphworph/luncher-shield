@@ -268,4 +268,17 @@ class PreferencesAppCustomizationsTest {
 
         assertEquals(1, told)
     }
+    @Test
+    fun `independent image quality survives restart and defaults are backward compatible`() {
+        val banner = com.luncher.domain.appearance.BannerQuality.ECONOMY
+        val wallpaper = com.luncher.domain.appearance.WallpaperQuality.SD
+        val changed = mapOf(movies to AppCustomization(image = beach.copy(qualityOverride = banner),
+            focusWallpaper = PictureId("wall"), focusWallpaperDim = 72, focusWallpaperQuality = wallpaper),
+            music to AppCustomization(image = beach))
+        PreferencesAppCustomizations(context).save(changed)
+        assertEquals(changed, PreferencesAppCustomizations(context).read())
+        preferences.edit().putString("com.example.music/.Music", """{"image":{"picture":"3f9a","quality":"UNKNOWN"}}""").commit()
+        assertEquals(null, PreferencesAppCustomizations(context).read()[music]?.image?.qualityOverride)
+    }
+
 }

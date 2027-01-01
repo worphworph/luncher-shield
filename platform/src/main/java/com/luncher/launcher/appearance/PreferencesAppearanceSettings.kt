@@ -35,7 +35,7 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         current?.let { return it }
         val stored = preferences.all
         val picture = (stored[PICTURE] as? String)?.let(::PictureId)
-        return appearanceOptions().all.fold(Appearance(background = Background(picture = picture), wallpaperQuality = WallpaperQuality.entries.firstOrNull { it.name == stored[QUALITY] } ?: WallpaperQuality.FULL_HD)) { appearance, option -> readInto(appearance, option, stored) }
+        return appearanceOptions().all.fold(Appearance(background = Background(picture = picture, qualityOverride = WallpaperQuality.entries.firstOrNull { it.name == stored["background_quality_override"] }), wallpaperQuality = WallpaperQuality.entries.firstOrNull { it.name == stored[QUALITY] } ?: WallpaperQuality.FULL_HD)) { appearance, option -> readInto(appearance, option, stored) }
             .let { appearance ->
                 val percent = (stored["background_dim"] as? String)?.toIntOrNull()?.takeIf { it in 0..100 }
                 if (percent == null) appearance else appearance.copy(background = appearance.background.copy(dim = percent))
@@ -72,6 +72,8 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         val custom = appearance.theme.customAccent
         if (custom == null) editor.remove(CUSTOM_ACCENT) else editor.putString(CUSTOM_ACCENT, custom.toString())
         val picture = appearance.background.picture
+        appearance.background.qualityOverride?.takeIf { picture != null }?.let { editor.putString("background_quality_override", it.name) }
+            ?: editor.remove("background_quality_override")
         if (picture == null) editor.remove(PICTURE) else editor.putString(PICTURE, picture.value)
         val bar = appearance.topBar
         bar.logoPicture?.let { editor.putString(LOGO, it.value) } ?: editor.remove(LOGO)

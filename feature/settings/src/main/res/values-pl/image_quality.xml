@@ -1,0 +1,10 @@
+<resources>
+    <string name="settings_image_quality_title">Jakość grafiki</string>
+    <string name="settings_image_quality_value">Jakość: %1$s</string>
+    <string name="settings_image_quality_default">Domyślna (globalna)</string>
+    <string name="settings_image_quality_native">Natywna</string>
+    <string name="settings_image_quality_qhd">QHD (1440p)</string>
+    <string name="settings_image_quality_fhd">Full HD (1080p)</string>
+    <string name="settings_image_quality_hd">HD (720p)</string>
+    <string name="settings_image_quality_sd">SD (540p)</string>
+</resources>

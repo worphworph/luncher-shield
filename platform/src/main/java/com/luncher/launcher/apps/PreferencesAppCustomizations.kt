@@ -74,7 +74,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
                     .put("height", it.heightDp).put("rowHeight", it.rowHeightDp)
                     .put("before", it.beforeDp).put("after", it.afterDp).put("rowTop", it.rowTopDp).put("rowBottom", it.rowBottomDp).put("rowLeft", it.rowLeftDp).put("rowAppName", it.rowAppName?.name).put("centerSection", it.centerSection).put("sectionAlignment", it.sectionAlignment.name))
             }
-            customization.focusWallpaper?.let { put("focusWallpaper", it.value); if (customization.focusWallpaperDim != 0) put("focusWallpaperDim", customization.focusWallpaperDim) }
+            customization.focusWallpaper?.let { put("focusWallpaper", it.value); if (customization.focusWallpaperDim != 0) put("focusWallpaperDim", customization.focusWallpaperDim); customization.focusWallpaperQuality?.let { quality -> put("focusWallpaperQuality", quality.name) } }
             val image = customization.image
             val picture = image?.picture
             if (picture == null && image != null && (image.useAppIcon || image.dim != 0 || image.lighting != TileLighting())) put(IMAGE, JSONObject().put("appIcon", image.useAppIcon).apply { if (image.dim != 0) put("dim", image.dim); if (image.lighting != TileLighting()) put("lighting", lightingJson(image.lighting)); if (image.useAppIcon) { image.iconPackage?.let { put("iconPackage", it) }; image.iconDrawable?.let { put("iconDrawable", it) }; put("iconCorner", image.iconCorner); image.iconBackgroundColor?.let { put("iconBackgroundColor", it) }; put("iconScale", image.iconScale); put("bareIconScale", image.bareIconScale); put("iconBackgroundCorner", image.iconBackgroundCorner) } })
@@ -87,7 +87,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
                         .put(POSITION, image.framing.position.name)
                         .put(BACKDROP, image.look.backdrop.name)
                         .put(FOCUS, image.look.focus.name)
-                        .apply { if (image.dim != 0) put("dim", image.dim); if (image.lighting != TileLighting()) put("lighting", lightingJson(image.lighting)) },
+                        .apply { image.qualityOverride?.let { put("quality", it.name) }; if (image.dim != 0) put("dim", image.dim); if (image.lighting != TileLighting()) put("lighting", lightingJson(image.lighting)) },
                 )
             }
         }.toString()
@@ -116,6 +116,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
                 image = (json.opt(IMAGE) as? JSONObject)?.let(::image),
                 focusWallpaper = (json.opt("focusWallpaper") as? String)?.let(::PictureId),
                 focusWallpaperDim = json.optInt("focusWallpaperDim").coerceIn(0, 100),
+                focusWallpaperQuality = com.luncher.domain.appearance.WallpaperQuality.entries.firstOrNull { it.name == json.optString("focusWallpaperQuality") },
                 placement = (json.opt(PLACEMENT) as? JSONObject)?.let { p ->
                     runCatching { TilePlacement(p.getInt("row"), p.getInt("width"), p.getInt("height"), p.getInt("rowHeight"), p.optInt("before"), p.optInt("after"), p.optInt("rowTop"), p.optInt("rowBottom"), p.optInt("rowLeft"), com.luncher.domain.appearance.AppName.entries.firstOrNull { it.name == p.optString("rowAppName") }, p.optBoolean("centerSection", false), com.luncher.domain.appearance.VerticalAlignment.entries.firstOrNull { it.name == p.optString("sectionAlignment") } ?: com.luncher.domain.appearance.VerticalAlignment.CENTER) }.getOrNull()
                 },
@@ -135,7 +136,7 @@ class PreferencesAppCustomizations(context: Context) : AppCustomizations {
         val position = PicturePosition.entries.firstOrNull { it.name == json.opt(POSITION) } ?: Framing().position
         val backdrop = TileBackdrop.entries.firstOrNull { it.name == json.opt(BACKDROP) } ?: TileLook().backdrop
         val focus = TileFocusShape.entries.firstOrNull { it.name == json.opt(FOCUS) } ?: TileLook().focus
-        return TileImage(PictureId(picture), Framing(fit, position), TileLook(backdrop, focus), dim = dim, lighting = lighting)
+        return TileImage(PictureId(picture), Framing(fit, position), TileLook(backdrop, focus), dim = dim, lighting = lighting, qualityOverride = com.luncher.domain.appearance.BannerQuality.entries.firstOrNull { it.name == json.optString("quality") })
     }
 
     private fun lightingJson(value: TileLighting): JSONObject =

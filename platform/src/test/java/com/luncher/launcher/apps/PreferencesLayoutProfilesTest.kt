@@ -52,4 +52,15 @@ class PreferencesLayoutProfilesTest {
             assertEquals(TilePlacement(1,178,100,100,3,1,20,1),profile.tiles.getValue(a).placement)
         } finally { file.delete() }
     }
+    @Test fun `portable profile keeps focus wallpaper quality and dim independent`() {
+        val profiles = PreferencesLayoutProfiles(context)
+        val quality = com.luncher.domain.appearance.WallpaperQuality.SD
+        val id = com.luncher.domain.pictures.PictureId("wall")
+        val profile = LayoutProfile(AppArrangement(listOf(a), listOf(b)), mapOf(a to LayoutTile("Films", null,
+            emptyList(), id, 80, quality)), 8, HorizontalAlignment.LEFT, AppName.OFF)
+        val decoded = profiles.decode(profiles.encode(profile))
+        assertEquals(profile, decoded)
+        assertEquals(quality, decoded.applyTo(emptyMap())[a]?.focusWallpaperQuality)
+    }
+
 }

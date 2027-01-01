@@ -31,6 +31,8 @@ data class TileImage(
     val bareIconScale: Int = 100,
     /** Static lighting belongs to this tile, not its selected picture or source icon. */
     val lighting: TileLighting = TileLighting(),
+    /** Null inherits the global banner quality; scoped to this picture assignment. */
+    val qualityOverride: com.luncher.domain.appearance.BannerQuality? = null,
 ) : PictureChoice<TileImage> {
 
     override fun framed(framing: Framing): TileImage = copy(framing = framing)

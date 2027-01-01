@@ -19,6 +19,8 @@ data class Background(
     /** How much darker the picture is drawn, in percent, so the tiles stand out. */
     val dim: Int = 0,
     val blur: Blur = Blur.OFF,
+    /** Null inherits the selected global wallpaper quality. */
+    val qualityOverride: WallpaperQuality? = null,
 ) : PictureChoice<Background> {
 
     /** How the picture is drawn into the screen. */

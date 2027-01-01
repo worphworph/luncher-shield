@@ -155,7 +155,7 @@ class TileWallpaperActivity : Activity() {
     private fun arranged() = homeApps(graph.installedApps.tvApps(), packageName,
         graph.appArrangements.read(), graph.appCustomizations.read(), Locale.getDefault())
 
-    private fun save(id: PictureId?, dim: Int = 0) {
+    private fun save(id: PictureId?, dim: Int = 0, quality: com.luncher.domain.appearance.WallpaperQuality? = null) {
         if (logoMode) {
             val settings = graph.appearanceSettings
             val appearance = settings.read()
@@ -164,7 +164,7 @@ class TileWallpaperActivity : Activity() {
         }
         val latest = arranged()
         val app = (latest.shown + latest.hidden).firstOrNull { it.launchable == launchable } ?: return finish()
-        graph.appCustomizations.save(latest.withFocusWallpaper(app, id, dim))
+        graph.appCustomizations.save(latest.withFocusWallpaper(app, id, dim, quality))
         finish()
     }
 
@@ -172,6 +172,8 @@ class TileWallpaperActivity : Activity() {
         val picture = graph.pictures.read().firstOrNull { it.id == id } ?: return
         val current = if (logoMode) graph.appearanceSettings.read().topBar.let { if (it.logoPicture == id) it.logoDim else 0 }
             else graph.appCustomizations.read()[launchable]?.let { if (it.focusWallpaper == id) it.focusWallpaperDim else 0 } ?: 0
+        var quality = if (logoMode) null else graph.appCustomizations.read()[launchable]
+            ?.takeIf { it.focusWallpaper == id }?.focusWallpaperQuality
         val density = resources.displayMetrics.density
         val preview = ImageView(this).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
         val slider = GraphicDimSlider(this).apply {
@@ -185,10 +187,19 @@ class TileWallpaperActivity : Activity() {
             setPadding(pad, pad, pad, pad)
             addView(preview, LinearLayout.LayoutParams(-1, (160 * density).toInt()))
             addView(slider, LinearLayout.LayoutParams(-1, -2))
+            if (!logoMode) addView(com.luncher.launcher.ui.PillButton(this@TileWallpaperActivity).apply {
+                showWallpaperQuality(quality)
+                minimumHeight = resources.getDimensionPixelSize(com.luncher.launcher.ui.R.dimen.button_height)
+                isFocusable = true
+                isFocusableInTouchMode = true
+                kind = com.luncher.launcher.ui.PillButton.TONAL
+                style(theme.roles)
+                setOnClickListener { pickWallpaperQuality(quality) { value -> quality = value; showWallpaperQuality(value) } }
+            }, LinearLayout.LayoutParams(-1, -2))
         }
         val dialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(picture.name).setView(content)
             .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(android.R.string.ok) { _, _ -> save(id, slider.value) }.create()
+            .setPositiveButton(android.R.string.ok) { _, _ -> save(id, slider.value, quality) }.create()
         dimDialog = dialog
         val request = LatestRequest(graph.jobs, JobPriority.PICTURE_SCREENS) { main.post(it) }
         dimRequest = request

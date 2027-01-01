@@ -335,4 +335,15 @@ class PreferencesAppearanceSettingsTest {
     }
 
     private fun <T> toDefault(option: AppearanceOption<T>, appearance: Appearance) = option.set(appearance, option.get(Appearance()))
+    @Test
+    fun `background quality override independently persists and reset inherits global`() {
+        val value = changed.copy(wallpaperQuality = WallpaperQuality.FULL_HD,
+            background = changed.background.copy(qualityOverride = WallpaperQuality.SD))
+        PreferencesAppearanceSettings(context).write(value)
+        assertEquals(value, PreferencesAppearanceSettings(context).read())
+        PreferencesAppearanceSettings(context).write(value.copy(background = value.background.copy(qualityOverride = null)))
+        assertEquals(null, PreferencesAppearanceSettings(context).read().background.qualityOverride)
+        assertEquals(WallpaperQuality.FULL_HD, PreferencesAppearanceSettings(context).read().wallpaperQuality)
+    }
+
 }

@@ -172,7 +172,7 @@ class FilePreparedTiles(
             else externalSources.readOriginal(drawing.picture, legacy, stopped, ::drawOriginal)
         if (original != null) {
             val image = original.image
-            val shape = if (drawing.withShape(original.alpha)) shapes.make(image) else null
+            val shape = if (drawing.withShape(original.alpha)) makeShape(image, drawing) else null
             return Drawn.Tile(PreparedTile(image, original.alpha, shape))
         }
         if (stopped()) return Drawn.CopyMissing
@@ -180,7 +180,7 @@ class FilePreparedTiles(
         // it was prepared for the previous screen size; never overwrite or delete an original.
         return when (val tile = workingCopies.drawTile(picture, size.width, size.height, drawing.framing, allowPreviousSize = true)) {
             is WorkingCopies.Tile.Drawn -> {
-                val shape = if (drawing.withShape(tile.seeThrough)) shapes.make(tile.image) else null
+                val shape = if (drawing.withShape(tile.seeThrough)) makeShape(tile.image, drawing) else null
                 Drawn.Tile(PreparedTile(tile.image, tile.seeThrough, shape))
             }
             WorkingCopies.Tile.NotMade -> Drawn.CopyMissing
@@ -190,6 +190,10 @@ class FilePreparedTiles(
             }
         }
     }
+
+    private fun makeShape(image: Bitmap, drawing: TileDrawing) =
+        shapes.make(image, if (drawing.quality == com.luncher.domain.appearance.BannerQuality.FULL)
+            image.width.toFloat() / drawing.size.width.coerceAtLeast(1) else 1f)
 
     /**
      * Why a tile [made] as its file's header says isn't prepared for [drawing], or null if it is:

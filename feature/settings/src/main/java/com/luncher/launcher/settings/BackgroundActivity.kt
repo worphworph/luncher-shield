@@ -7,6 +7,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.view.View
+import android.widget.TextView
 import android.window.OnBackInvokedDispatcher
 import com.luncher.domain.appearance.Appearance
 import com.luncher.domain.appearance.AppearanceContext
@@ -153,6 +154,9 @@ class BackgroundActivity : Activity() {
             { theme.roles },
         ) { changed -> setDraft(changed.background) }
         findViewById<GraphicDimSlider>(R.id.settings_graphic_dim).changed = { setDraft(draft.value.copy(dim = it)) }
+        findViewById<TextView>(R.id.settings_image_quality).setOnClickListener {
+            pickWallpaperQuality(draft.value.qualityOverride) { setDraft(draft.value.copy(qualityOverride = it)) }
+        }
         save = findViewById(R.id.settings_picture_editor_save)
         save.setOnClickListener { save() }
         deleteAll = findViewById(R.id.settings_picture_editor_delete_all)
@@ -263,6 +267,10 @@ class BackgroundActivity : Activity() {
             visibility = if (draft.value.picture != null) View.VISIBLE else View.GONE
             show(draft.value.dim)
         }
+        findViewById<TextView>(R.id.settings_image_quality).apply {
+            visibility = if (draft.value.picture == null) View.GONE else View.VISIBLE
+            showWallpaperQuality(draft.value.qualityOverride)
+        }
         preview.appearance = appearance()
         list.markChosen(draft.value.picture)
         val any = library.pictures.isNotEmpty()
@@ -279,7 +287,8 @@ class BackgroundActivity : Activity() {
     private fun showLibrary() {
         val library = actions.read()
         val waiting = preparing.start(library.pictures)
-        draft.hold(draft.value.copy(picture = draft.value.picture?.takeIf { library.indexOf(it) >= 0 }))
+        val available = draft.value.picture?.takeIf { library.indexOf(it) >= 0 }
+        draft.hold(draft.value.copy(picture = available, qualityOverride = draft.value.qualityOverride.takeIf { available != null }))
         list.show(library, drawThumbnails = !waiting)
         show()
         list.placeFocus(draft.value.picture)
@@ -295,7 +304,7 @@ class BackgroundActivity : Activity() {
         if (!draft.changed()) return finish()
         val screen = screenSize()
         val background = draft.value
-        val (w,h) = settings.read().wallpaperQuality.size(screen.width, screen.height)
+        val (w,h) = (background.qualityOverride ?: settings.read().wallpaperQuality).size(screen.width, screen.height)
         if (background.picture == null) {
             wallpaper.save(background, w, h) {}
             return finish()
@@ -313,7 +322,7 @@ class BackgroundActivity : Activity() {
      */
     private fun deleted(ids: Set<PictureId>) {
         stored = settings.read()
-        if (draft.value.picture in ids) draft.hold(draft.value.copy(picture = null))
+        if (draft.value.picture in ids) draft.hold(draft.value.copy(picture = null, qualityOverride = null))
         show()
     }
 
@@ -326,12 +335,13 @@ class BackgroundActivity : Activity() {
             state.putChoice(draft)
             state.putInt(DIM, draft.dim)
             state.putString(BLUR, draft.blur.name)
+            state.putString("draft_quality", draft.qualityOverride?.name)
         }
 
         override fun read(state: Bundle): Background? {
             val framing = state.choiceFraming() ?: return null
             val blur = enumIn<Blur>(state.getString(BLUR)) ?: return null
-            return Background(state.choicePicture(), framing, state.getInt(DIM), blur)
+            return Background(state.choicePicture(), framing, state.getInt(DIM), blur, enumIn<com.luncher.domain.appearance.WallpaperQuality>(state.getString("draft_quality")))
         }
     }
 

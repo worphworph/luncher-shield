@@ -91,7 +91,7 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
             // The radius depends on the tiles' height too, at most half of it.
             if (value.tileStyle != old.tileStyle || value.tileGeometry != old.tileGeometry) styleTiles()
             if (value.topBar != old.topBar) { placeBar(); placeTiles(); styleTiles() }
-            if (value.background != old.background) loadWallpaper()
+            if (value.background != old.background || value.wallpaperQuality != old.wallpaperQuality) loadWallpaper()
             // The accent's, as the home screen frames its focused tile; the mode isn't the home screen's.
             if (value.tileStyle.frameFade != old.tileStyle.frameFade) pulseStarted = SystemClock.uptimeMillis()
             if (value.theme != old.theme || value.tileStyle != old.tileStyle) {
@@ -144,8 +144,12 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
         val images = images ?: return
         val loading = loading ?: return
         val background: Background = appearance.background
-        val width = screen.width().roundToInt()
-        val height = screen.height().roundToInt()
+        val previewWidth = screen.width().roundToInt()
+        val previewHeight = screen.height().roundToInt()
+        val area = context.screenSize()
+        val (targetWidth,targetHeight) = (background.qualityOverride ?: appearance.wallpaperQuality).size(area.width, area.height)
+        val width = minOf(previewWidth, targetWidth)
+        val height = minOf(previewHeight, targetHeight)
         val wanted = wallpaperDrawing(background, width, height)
         if (wanted == null || width <= 0 || height <= 0) {
             loading.stop()
@@ -157,7 +161,7 @@ internal class AppearancePreviewView(context: Context, attrs: AttributeSet?) : V
             loading.stop()
             return
         }
-        val home = home?.readyFor(background)
+        val home = home?.takeIf { it.readyDrawing()?.let { d -> d.width == targetWidth && d.height == targetHeight } == true }?.readyFor(background)
         val kept = if (home != null) shrunk(home, width, height) else images.cached(wanted.picture, width, height, wanted.style)
         if (kept != null) {
             loading.stop()

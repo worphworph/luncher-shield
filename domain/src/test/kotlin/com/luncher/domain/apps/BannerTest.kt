@@ -86,4 +86,16 @@ class BannerTest {
         assertEquals(Banner.AppBanner, bannerFor(app))
         assertEquals(Banner.AppBanner, ownBanner(HomeApp(app.installed, AppCustomization(name = "Films", image = TileImage(beach)))))
     }
+    @Test
+    fun `individual image quality overrides the global setting and default inherits it`() {
+        val q = com.luncher.domain.appearance.BannerQuality.ECONOMY
+        val size = TileSize(640, 360)
+        val image = TileImage(beach, qualityOverride = q)
+        val custom = HomeApp(app("movies", hasBanner = true), AppCustomization(image = image))
+        val banner = bannerFor(custom) as Banner.Picture
+        assertEquals(q, banner.drawing(size, com.luncher.domain.appearance.BannerQuality.FULL).quality)
+        val default = bannerFor(custom.copy(customization = AppCustomization(image = image.copy(qualityOverride = null)))) as Banner.Picture
+        assertEquals(com.luncher.domain.appearance.BannerQuality.BALANCED, default.drawing(size, com.luncher.domain.appearance.BannerQuality.BALANCED).quality)
+    }
+
 }

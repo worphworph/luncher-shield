@@ -180,6 +180,9 @@ class TileBannerActivity : Activity() {
             { theme.roles },
         ) { changed -> setDraft(changed) }
         findViewById<GraphicDimSlider>(R.id.settings_graphic_dim).changed = { setDraft(draft.value.copy(dim = it)) }
+        findViewById<TextView>(R.id.settings_image_quality).setOnClickListener {
+            pickBannerQuality(draft.value.qualityOverride) { setDraft(draft.value.copy(qualityOverride = it)) }
+        }
         val dimControl = findViewById<GraphicDimSlider>(R.id.settings_graphic_dim)
         val controls = dimControl.parent as android.widget.LinearLayout
         iconCornerPanel = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL }
@@ -538,9 +541,13 @@ class TileBannerActivity : Activity() {
         val resolution = findViewById<TextView>(R.id.settings_tile_banner_resolution)
         val picture = library.pictures.firstOrNull { it.id == draft.value.picture }
         resolution.visibility = if (picture == null) View.GONE else View.VISIBLE
+        findViewById<TextView>(R.id.settings_image_quality).apply {
+            visibility = resolution.visibility
+            showBannerQuality(draft.value.qualityOverride)
+        }
         if (picture != null) {
             val size = homeTileSize(settings.read().tileGeometry, app.customization.placement)
-            val drawing = com.luncher.domain.apps.TileDrawing(picture.id, draft.value.framing, draft.value.look.focus, size, settings.read().bannerQuality)
+            val drawing = com.luncher.domain.apps.TileDrawing(picture.id, draft.value.framing, draft.value.look.focus, size, draft.value.qualityOverride ?: settings.read().bannerQuality)
             val ready = graph.preparedTiles.whyPrepare(app.launchable, drawing) == null
             val pixels = graph.preparedTiles.actualSize(app.launchable, drawing) ?: drawing.renderSize
             resolution.text = getString(if (ready) R.string.settings_banner_pixels_ready else R.string.settings_banner_pixels_pending, picture.width, picture.height, pixels.width, pixels.height)
@@ -624,6 +631,7 @@ class TileBannerActivity : Activity() {
 
         override fun write(draft: TileImage, state: Bundle) {
             state.putChoice(draft)
+            state.putString("draft_quality", draft.qualityOverride?.name)
             state.putBoolean("draft_app_icon", draft.useAppIcon)
             state.putInt("draft_dim", draft.dim)
             state.putInt("draft_icon_corner", draft.iconCorner)
@@ -647,7 +655,7 @@ class TileBannerActivity : Activity() {
             val framing = state.choiceFraming() ?: return null
             val backdrop = enumIn<TileBackdrop>(state.getString(BACKDROP)) ?: return null
             val focus = enumIn<TileFocusShape>(state.getString(FOCUS)) ?: return null
-            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100), state.getString("draft_icon_package"), state.getInt("draft_icon_corner", 16).coerceIn(0, 50), if (state.containsKey("draft_icon_background")) state.getInt("draft_icon_background") else null, state.getInt("draft_icon_scale", 80).coerceIn(25, 200), state.getInt("draft_background_corner", 16).coerceIn(0, 50), state.getString("draft_icon_drawable"), state.getInt("draft_bare_icon_scale", 100).coerceIn(25, 200), TileLighting.restored(state.getBoolean("draft_light_enabled"), state.getInt("draft_light_direction", TileLighting().direction), state.getInt("draft_light_highlight", TileLighting().highlight), state.getInt("draft_light_shadow", TileLighting().shadow), state.getInt("draft_light_softness", TileLighting().softness), state.getInt("draft_light_depth", TileLighting().depth)))
+            return TileImage(state.choicePicture(), framing, TileLook(backdrop, focus), state.getBoolean("draft_app_icon"), state.getInt("draft_dim").coerceIn(0, 100), state.getString("draft_icon_package"), state.getInt("draft_icon_corner", 16).coerceIn(0, 50), if (state.containsKey("draft_icon_background")) state.getInt("draft_icon_background") else null, state.getInt("draft_icon_scale", 80).coerceIn(25, 200), state.getInt("draft_background_corner", 16).coerceIn(0, 50), state.getString("draft_icon_drawable"), state.getInt("draft_bare_icon_scale", 100).coerceIn(25, 200), TileLighting.restored(state.getBoolean("draft_light_enabled"), state.getInt("draft_light_direction", TileLighting().direction), state.getInt("draft_light_highlight", TileLighting().highlight), state.getInt("draft_light_shadow", TileLighting().shadow), state.getInt("draft_light_softness", TileLighting().softness), state.getInt("draft_light_depth", TileLighting().depth)), qualityOverride = enumIn<com.luncher.domain.appearance.BannerQuality>(state.getString("draft_quality")))
         }
     }
 

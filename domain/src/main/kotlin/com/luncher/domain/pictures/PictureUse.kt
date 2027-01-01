@@ -37,5 +37,5 @@ fun pictureUses(appearance: Appearance, apps: List<HomeApp>): Map<PictureId, Lis
  */
 fun withoutPictures(appearance: Appearance, deleted: Set<PictureId>): Appearance {
     if (appearance.background.picture !in deleted) return appearance
-    return appearance.copy(background = appearance.background.copy(picture = null))
+    return appearance.copy(background = appearance.background.copy(picture = null, qualityOverride = null))
 }

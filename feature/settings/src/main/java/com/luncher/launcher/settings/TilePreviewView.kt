@@ -311,7 +311,7 @@ internal class TilePreviewView(context: Context, attrs: AttributeSet?) : ViewGro
             making = null
             return showOwn(app, banners)
         }
-        val drawing = TileDrawing(picture, choice.framing, choice.look.focus, tileSize, appearance?.bannerQuality ?: com.luncher.domain.appearance.BannerQuality.FULL)
+        val drawing = TileDrawing(picture, choice.framing, choice.look.focus, tileSize, choice.qualityOverride ?: appearance?.bannerQuality ?: com.luncher.domain.appearance.BannerQuality.FULL)
         if (serves(drawing)) {
             loading.stop()
             making = null

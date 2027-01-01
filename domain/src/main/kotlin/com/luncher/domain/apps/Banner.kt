@@ -25,10 +25,10 @@ sealed interface Banner {
      * tile showing it with its [look]; where it isn't prepared now ([PreparedTileImages]: not for
      * this screen, damaged), the app's [own] image.
      */
-    data class Picture(val picture: PictureId, val framing: Framing, val look: TileLook, val own: Own) : Banner {
+    data class Picture(val picture: PictureId, val framing: Framing, val look: TileLook, val own: Own, val qualityOverride: com.luncher.domain.appearance.BannerQuality? = null) : Banner {
 
         /** What this tile's picture is prepared from, for a tile of [size]. */
-        fun drawing(size: TileSize, quality: com.luncher.domain.appearance.BannerQuality = com.luncher.domain.appearance.BannerQuality.FULL): TileDrawing = TileDrawing(picture, framing, look.focus, size, quality)
+        fun drawing(size: TileSize, quality: com.luncher.domain.appearance.BannerQuality = com.luncher.domain.appearance.BannerQuality.FULL): TileDrawing = TileDrawing(picture, framing, look.focus, size, qualityOverride ?: quality)
     }
 }
 
@@ -37,7 +37,7 @@ fun bannerFor(app: HomeApp): Banner {
     val own = ownBanner(app)
     val image = app.customization.image ?: return own
     val picture = image.picture ?: return if (image.useAppIcon) image.iconBanner() else own
-    return Banner.Picture(picture, image.framing, image.look, own)
+    return Banner.Picture(picture, image.framing, image.look, own, image.qualityOverride)
 }
 
 /** [app]'s own image: its banner when it has one, otherwise its icon and name. */
