@@ -89,6 +89,13 @@ click_exact(){
  coords="$(dump_ui | python3 -c 'import xml.etree.ElementTree as E,sys,re; root=E.fromstring(sys.stdin.read()); t=sys.argv[1]; n=next(n for n in root.iter("node") if n.get("text")==t or n.get("content-desc")==t); x,y,r,b=map(int,re.findall(r"[0-9]+",n.get("bounds"))); print((x+r)//2,(y+b)//2)' "$target")"
  adb shell input tap $coords
  sleep 1
+ # Focusable TV controls may consume the first pointer press just to focus. Complete the
+ # actual remote action with OK only when the exact same target remains focused/selected.
+ if dump_ui | python3 -c 'import xml.etree.ElementTree as E,sys; root=E.fromstring(sys.stdin.read()); t=sys.argv[1]; sys.exit(not any((n.get("text")==t or n.get("content-desc")==t) and (n.get("focused")=="true" or n.get("selected")=="true") for n in root.iter("node")))' "$target"; then
+   adb shell input keyevent KEYCODE_DPAD_CENTER
+   sleep 1
+ fi
+ echo "V59_ACTIVATED $target"
 }
 click_exact 'Quality: Default (global)'
 click_exact '50%'
