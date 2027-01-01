@@ -81,8 +81,26 @@ grep -F 'V59 sharp test.png' <<< "$ui"
 grep -F 'Optimized:' <<< "$ui"
 python3 -c 'import xml.etree.ElementTree as E,sys,re; r=E.fromstring(sys.stdin.read()); texts=[n.get("text","") for n in r.iter("node")]; res=next(t for t in texts if "Optimized:" in t); print("V59_REAL_TILE_BANNER",res); m=re.search(r"Optimized: (\d+) × (\d+)",res); assert m and int(m[1])>0 and int(m[2])>0' <<< "$ui"
 adb exec-out screencap -p > "$RUNNER_TEMP/v59-banner-editor.png"
-adb shell input keyevent KEYCODE_BACK
 echo V59_TILE_BANNER_ENTRY_OK
+# On the disposable emulator, choose the exact visible row. A focused Android ListView
+# contains every row in accessibility XML, so checking its descendants is not selection.
+click_exact(){
+ local target="$1" coords
+ coords="$(dump_ui | python3 -c 'import xml.etree.ElementTree as E,sys,re; root=E.fromstring(sys.stdin.read()); t=sys.argv[1]; n=next(n for n in root.iter("node") if n.get("text")==t or n.get("content-desc")==t); x,y,r,b=map(int,re.findall(r"[0-9]+",n.get("bounds"))); print((x+r)//2,(y+b)//2)' "$target")"
+ adb shell input tap $coords
+ sleep 1
+}
+click_exact 'Quality: Default (global)'
+click_exact '50%'
+grep -F 'text="Quality: 50%"' <<< "$(dump_ui)"
+click_exact 'Save'
+for n in $(seq 1 15); do
+ ui="$(dump_ui)"
+ if grep -F '/home_apps' <<< "$ui"; then break;fi
+ sleep 1
+done
+grep -F '/home_apps' <<< "$ui"
+echo V59_REAL_PER_BANNER_QUALITY_SAVED
 advance_to(){
  local label="$1" count="${2:-12}"
  for n in $(seq 1 "$count"); do
@@ -99,14 +117,19 @@ advance_to 'Launcher setup' 8
 adb shell input keyevent KEYCODE_DPAD_CENTER
 advance_to 'Graphics optimization' 10
 adb shell input keyevent KEYCODE_DPAD_CENTER
-advance_to 'Tile banners' 6
-adb shell input keyevent KEYCODE_DPAD_CENTER
-advance_to 'Rebuild all tile banners' 6
-adb shell input keyevent KEYCODE_DPAD_CENTER
+click_exact 'Tile banners'
+grep -F 'text="Tile banners"' <<< "$(dump_ui)"
+click_exact 'Rebuild all tile banners'
 for n in $(seq 1 18); do
  ui="$(dump_ui)"
  if grep -F 'text="Graphics optimization"' <<< "$ui" && grep -F 'text="Tile banners"' <<< "$ui"; then break;fi
  sleep 1
 done
 grep -F 'text="Tile banners"' <<< "$ui"
-echo V59_REAL_REBUILD_ALL_OK
+click_exact 'Tile banners'
+click_exact 'Tile banner details'
+ui="$(dump_ui)"
+grep -F 'Play Store · 154 × 86 px' <<< "$ui"
+grep -F '361 × 202 px' <<< "$ui"
+echo V59_REAL_REBUILD_ALL_OK: individual 50-percent quality and other default-quality tiles retained
+adb exec-out screencap -p > "$RUNNER_TEMP/v59-banner-rebuild.png"
