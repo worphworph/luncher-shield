@@ -307,12 +307,12 @@ class SettingsActivity : Activity() {
         val progress = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(R.string.settings_banner_details)
             .setMessage(R.string.settings_rebuild_banners).setCancelable(false).show()
         optimizeDialog = progress
-        graph.preparedTileImages.clearPrepared {
+        graph.preparedTileImages.clearPrepared(deleteExisting = false) {
             val appearance = graph.appearanceSettings.read()
             graph.appearanceSettings.write(appearance.copy(bannerQuality = quality))
             val drawings = bannerDrawings(quality)
             val coordinator = graph.preparedTileImages
-            coordinator.prepare(drawings)
+            coordinator.prepare(drawings, force = true)
             if (optimizeDialog !== progress) return@clearPrepared
             fun finishWhenReady() {
                 if (optimizeDialog !== progress) return
@@ -354,7 +354,8 @@ class SettingsActivity : Activity() {
         val names = graph.installedApps.tvApps().associate { it.launchable to it.label }
         fun status(entry: Map.Entry<com.luncher.domain.apps.LaunchableApp, com.luncher.domain.apps.TileDrawing>): String {
             val d = entry.value
-            return if (graph.preparedTiles.whyPrepare(entry.key, d) == null) "${d.renderSize.width} × ${d.renderSize.height} px"
+            val actual = graph.preparedTiles.actualSize(entry.key, d)
+            return if (graph.preparedTiles.whyPrepare(entry.key, d) == null) (actual ?: d.renderSize).let { "${it.width} × ${it.height} px" }
             else getString(R.string.settings_optimize_not_cached)
         }
         val labels = drawings.map { entry -> "${names[entry.key] ?: entry.key.packageName} · ${status(entry)}" }
@@ -365,7 +366,7 @@ class SettingsActivity : Activity() {
             val message = listOfNotNull(picture?.name, picture?.let { getString(R.string.settings_optimize_original, "${it.width} × ${it.height} px") },
                 getString(R.string.settings_banner_display_size, "${d.size.width} × ${d.size.height} px"),
                 getString(R.string.settings_optimize_copy, status(entry)),
-                getString(R.string.settings_bitmap_ram, formatMiB(d.renderSize.width.toLong() * d.renderSize.height * 4))
+                getString(R.string.settings_bitmap_ram, formatMiB((graph.preparedTiles.actualSize(entry.key, d) ?: d.renderSize).let { it.width.toLong() * it.height * 4 }))
             ).joinToString("\n\n")
             optimizeDialog = com.luncher.launcher.ui.LuncherAlertDialogBuilder(this).setTitle(names[entry.key] ?: entry.key.packageName).setMessage(message)
                 .setPositiveButton(android.R.string.ok) { _, _ -> bannerDetails() }.show()

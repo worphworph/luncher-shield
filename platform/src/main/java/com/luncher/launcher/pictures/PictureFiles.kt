@@ -130,11 +130,42 @@ internal object PictureFiles {
     fun drawKeepingAlpha(file: File, width: Int, height: Int, framing: Framing, background: Int, stopped: () -> Boolean): Drawn? =
         drawn(file, width, height, framing, background, keepAlpha = true, stopped)
 
-    private fun drawn(file: File, width: Int, height: Int, framing: Framing, background: Int, keepAlpha: Boolean, stopped: () -> Boolean): Drawn? {
+    /** Tile-only path: bound temporary decoded pixels, but draw directly to the requested bitmap.
+     * Other assets keep their existing decoder behavior. */
+    fun drawBanner(file: File, width: Int, height: Int, framing: Framing, background: Int,
+                   knownSeeThrough: Boolean?, stopped: () -> Boolean): Drawn? {
+        val source = shape(file) ?: return null
+        val area = frame(source.width, source.height, width, height, framing)
+        val scale = minOf(1.0, (area.right - area.left).toDouble() / width, (area.bottom - area.top).toDouble() / height)
+        val actualWidth = (width * scale).roundToInt().coerceAtLeast(1)
+        val actualHeight = (height * scale).roundToInt().coerceAtLeast(1)
+        val drawn = drawn(file, actualWidth, actualHeight, framing,
+            if (knownSeeThrough == true) Color.TRANSPARENT else background,
+            keepAlpha = knownSeeThrough != false, stopped = stopped, maxDecodedPixels = 8_000_000L) ?: return null
+        if (knownSeeThrough != null) return Drawn(drawn.image, knownSeeThrough)
+        // Only when the library's opacity metadata is missing. Scan bounded tile, not its source.
+        val image = drawn.image
+        if (drawn.alpha) {
+            val row = IntArray(image.width)
+            for (y in 0 until image.height) {
+                image.getPixels(row, 0, image.width, 0, y, image.width, 1)
+                if (row.any { it ushr 24 != 255 }) return Drawn(image, true)
+            }
+        }
+        return Drawn(image, false)
+    }
+
+    private fun drawn(file: File, width: Int, height: Int, framing: Framing, background: Int, keepAlpha: Boolean, stopped: () -> Boolean, maxDecodedPixels: Long? = null): Drawn? {
         val shape = shape(file) ?: return null
         val area = frame(shape.width, shape.height, width, height, framing)
         val options = BitmapFactory.Options().apply {
             inSampleSize = sampleSize(minOf((area.right - area.left) / width, (area.bottom - area.top) / height))
+            if (maxDecodedPixels != null) {
+                while (((shape.width.toLong() + inSampleSize - 1) / inSampleSize) *
+                    ((shape.height.toLong() + inSampleSize - 1) / inSampleSize) > maxDecodedPixels) {
+                    inSampleSize *= 2
+                }
+            }
             inPreferredConfig = Bitmap.Config.ARGB_8888
             if (Build.VERSION.SDK_INT >= 26) inPreferredColorSpace = ColorSpace.get(ColorSpace.Named.SRGB)
         }

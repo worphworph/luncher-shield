@@ -221,9 +221,11 @@ class PreparedTileImagesTest {
         assertEquals(listOf(movies), kept.prepared.map { it.first })
         assertEquals(State.None, tiles.state)
 
-        // Another tile of it, later: given up as well, its copy not tried again.
+        // Another tile may still have its original or an older fallback; don't retry its failed copy.
         tiles.prepare(mapOf(news to drawing(sunset), movies to drawing(forest), music to drawing(sunset)))
-        assertEquals(0, jobs.pending)
+        assertEquals(1, jobs.pending)
+        runAll()
+        assertEquals(listOf(movies), kept.prepared.map { it.first })
         assertEquals(State.None, tiles.state)
     }
 

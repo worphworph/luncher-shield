@@ -162,13 +162,13 @@ internal class WorkingCopies(
      * screen, [Tile.NotMade]; where its header is, but it doesn't decode, [Tile.Damaged]. A JPEG cut
      * short decodes without an error from API 24 on, so only some damage shows here.
      */
-    fun drawTile(picture: String, width: Int, height: Int, framing: Framing): Tile {
+    fun drawTile(picture: String, width: Int, height: Int, framing: Framing, allowPreviousSize: Boolean = false): Tile {
         val file = fileOf(picture)
         if (!file.isFile) return Tile.NotMade
         try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             val header = DataInputStream(BufferedInputStream(FileInputStream(file), BUFFER)).use { input ->
-                val header = readHeader(input)?.takeIf { it.covers == target() } ?: return Tile.NotMade
+                val header = readHeader(input)?.takeIf { allowPreviousSize || it.covers == target() } ?: return Tile.NotMade
                 BitmapFactory.decodeStream(input, null, bounds)
                 header
             }

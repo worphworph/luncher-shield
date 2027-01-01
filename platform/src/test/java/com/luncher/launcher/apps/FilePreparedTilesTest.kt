@@ -88,7 +88,7 @@ class FilePreparedTilesTest {
     }
 
     @Test
-    fun `prepares a tile at its size from its picture's copy, framed as set, and reads it back as drawn`() {
+    fun `prepares a tile at its reserved size from its original, framed as set, and reads it back as drawn`() {
         val wide = wide()
         val framings = listOf(
             Framing(Fit.FILL, PicturePosition.LEFT),
@@ -102,10 +102,10 @@ class FilePreparedTilesTest {
             ready(movies, drawing(wide, framing))
         }
 
-        read.forEach { assertEquals(307 to 172, it.image.width to it.image.height) }
+        read.forEach { assertEquals(361 to 202, it.image.width to it.image.height) }
         assertEquals(listOf("rrrrrrrrrr", "rrrrrbbbbb", "bbbbbbbbbb", "rrrrrbbbbb"), read.map { across(it.image) })
         // Filled, the tile shows a 16:9 part of the 4:1 picture; stretched, the whole: the middle's cut is half as far in.
-        assertTrue(isRed(read[1].image.getPixel(150, 86)) && isBlue(read[1].image.getPixel(157, 86)))
+        assertTrue(isRed(read[1].image.getPixel(177, 101)) && isBlue(read[1].image.getPixel(184, 101)))
         assertTrue(isRed(read[3].image.getPixel(150, 86)) && isBlue(read[3].image.getPixel(157, 86)))
         read.forEach { assertFalse(it.seeThrough) }
         assertTrue(read.last().image.sameAs(tiles.make(drawing(wide, Framing(Fit.STRETCH))) { false }!!.image))
@@ -137,19 +137,72 @@ class FilePreparedTilesTest {
     }
 
     @Test
-    fun `prepares from the copy, never from the original, and from none for another screen, keeping nothing`() {
+    fun `prepares direct original even without a working copy and uses older copy if source unavailable`() {
         val other = PictureId("other")
         File(originals, other.value).writeBytes(TestPictureFiles.png(TestPictureFiles.halves(400, 100, Color.RED, Color.BLUE)))
-
-        assertEquals(TilePreparing.COPY_MISSING, tiles.prepare(movies, drawing(other)))
+        assertEquals(TilePreparing.DONE, tiles.prepare(movies, drawing(other)))
         assertFalse(copyOf(other).exists())
-        assertFalse(fileOf(movies).exists())
-
+        val small = ready(movies, drawing(other))
+        assertTrue(small.image.height <= 100)
+        assertNull(tiles.whyPrepare(movies, drawing(other)))
+        assertEquals(TileSize(small.image.width, small.image.height), tiles.actualSize(movies, drawing(other)))
         val wide = wide()
+        File(originals, wide.value).delete()
         screen = ScreenSize(1280, 720)
-        assertEquals("a copy for another screen", TilePreparing.COPY_MISSING, tiles.prepare(movies, drawing(wide)))
+        assertEquals(TilePreparing.DONE, tiles.prepare(movies, drawing(wide)))
         assertTrue(copyOf(wide).exists())
-        assertNull(tiles.make(drawing(wide)) { false })
+        assertNull(tiles.whyPrepare(movies, drawing(wide)))
+        assertNotNull(tiles.make(drawing(wide)) { false })
+    }
+
+    @Test
+    fun `opaque PNG avoids JPEG generation loss and full focus reserve is bounded`() {
+        val width = 1000
+        val height = 562
+        val image = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val row = IntArray(width)
+        for (y in 0 until height) {
+            for (x in row.indices) row[x] = if ((x / 3 + y / 3) % 2 == 0) Color.rgb(255, 45, 35) else Color.rgb(15, 170, 240)
+            image.setPixels(row, 0, width, 0, y, width, 1)
+        }
+        val id = picture("pattern", image)
+        val d = drawing(id, Framing(Fit.STRETCH), size = TileSize(640, 360))
+        assertEquals(TileSize(751, 423), d.renderSize)
+        assertEquals(TileSize(480, 270), d.copy(quality = com.luncher.domain.appearance.BannerQuality.BALANCED).renderSize)
+        val huge = d.copy(size = TileSize(3840, 2160)).renderSize
+        assertTrue(huge.width <= 2048 && huge.height <= 2048 && huge.width.toLong() * huge.height <= 2_000_000)
+        val original = File(originals, id.value)
+        val originalBytes = original.readBytes()
+        assertEquals(TilePreparing.DONE, tiles.prepare(movies, d))
+        val direct = ready(movies, d).image
+        val reference = checkNotNull(com.luncher.launcher.pictures.PictureFiles.draw(original, direct.width, direct.height,
+            d.framing, Color.BLACK))
+        val old = com.luncher.launcher.pictures.WorkingCopies(copies, Color.BLACK) { screen }
+        val oldTile = (old.drawTile(id.value, direct.width, direct.height, d.framing) as com.luncher.launcher.pictures.WorkingCopies.Tile.Drawn).image
+        // Identical target dimensions: isolate intermediate JPEG degradation from focus headroom.
+        fun error(a: Bitmap, b: Bitmap): Long {
+            var sum = 0L
+            for (y in 0 until a.height step 3) for (x in 0 until a.width step 3) {
+                val p = a.getPixel(x, y); val q = b.getPixel(x, y)
+                sum += kotlin.math.abs(Color.red(p) - Color.red(q)) + kotlin.math.abs(Color.green(p) - Color.green(q)) + kotlin.math.abs(Color.blue(p) - Color.blue(q))
+            }
+            return sum
+        }
+        assertEquals(0L, error(direct, reference))
+        val jpegError = error(oldTile, reference)
+        assertTrue(jpegError > 0)
+        println("BANNER_DIRECT_V59 actual=${direct.width}x${direct.height} bytes=${direct.byteCount} cache=${fileOf(movies).length()} source=${original.length()} jpegCopy=${copyOf(id).length()} directError=0 jpegError=$jpegError baseBytes=${640*360*4}")
+        assertTrue(originalBytes.contentEquals(original.readBytes()))
+        assertNull(tiles.whyPrepare(movies, d))
+        // Previous format migrates once; no original mutation or perpetual preparation.
+        val stale = fileOf(movies).readBytes()
+        ByteBuffer.wrap(stale).putInt(4, 3)
+        fileOf(movies).writeBytes(stale)
+        assertEquals(PreparingCause.OUTDATED, tiles.whyPrepare(movies, d))
+        assertEquals(TilePreparing.DONE, tiles.prepare(movies, d))
+        assertNull(tiles.whyPrepare(movies, d))
+        assertTrue(originalBytes.contentEquals(original.readBytes()))
+        image.recycle(); direct.recycle(); reference.recycle(); oldTile.recycle()
     }
 
     @Test
@@ -162,7 +215,7 @@ class FilePreparedTilesTest {
         val clear = ready(movies, drawing(logo))
         assertTrue(clear.seeThrough)
         assertEquals(Color.TRANSPARENT, clear.image.getPixel(5, 5))
-        assertTrue(isRed(clear.image.getPixel(153, 86)))
+        assertTrue(isRed(clear.image.getPixel(clear.image.width / 2, clear.image.height / 2)))
 
         val opaque = ready(music, drawing(wide))
         assertFalse(opaque.seeThrough)
@@ -175,19 +228,20 @@ class FilePreparedTilesTest {
         val wide = wide()
 
         tiles.prepare(movies, drawing(logo, focus = TileFocusShape.SHAPE))
-        val shape = checkNotNull(ready(movies, drawing(logo, focus = TileFocusShape.SHAPE)).shape)
+        val prepared = ready(movies, drawing(logo, focus = TileFocusShape.SHAPE))
+        val shape = checkNotNull(prepared.shape)
         for (mask in listOf(shape.band, shape.shadow)) {
             assertEquals(Bitmap.Config.ALPHA_8, mask.image.config)
             // Half the tile, and the blur around it, which starts before the image's corner.
-            assertTrue(mask.image.width > size.width / TileShapes.SCALE && mask.image.width < size.width / TileShapes.SCALE + 40)
+            assertTrue(mask.image.width > prepared.image.width / TileShapes.SCALE && mask.image.width < size.width / TileShapes.SCALE + 40)
             assertTrue(mask.left < 0 && mask.top < 0)
         }
         // The band is around the red square, not on it: clear in its middle, drawn just past its edge.
         val band = shape.band
-        val middleX = size.width / 4 - band.left
-        val middleY = size.height / 4 - band.top
+        val middleX = prepared.image.width / 4 - band.left
+        val middleY = prepared.image.height / 4 - band.top
         assertEquals(0, Color.alpha(band.image.getPixel(middleX, middleY)))
-        val edge = size.width / 8 - band.left - 1   // the square starts a quarter in, at half scale an eighth
+        val edge = prepared.image.width / 8 - band.left - 1   // the square starts a quarter in, at half scale an eighth
         assertTrue(Color.alpha(band.image.getPixel(edge, middleY)) > 0)
 
         tiles.prepare(movies, drawing(logo, focus = TileFocusShape.TILE))
@@ -258,6 +312,7 @@ class FilePreparedTilesTest {
     @Test
     fun `a copy that doesn't decode is deleted as its tile is prepared, to be made again`() {
         val wide = wide()
+        File(originals, wide.value).delete()
         copyOf(wide).writeBytes(copyOf(wide).readBytes().copyOf(24) + ByteArray(500) { 7 })   // its header, then no picture
 
         assertEquals(TilePreparing.COPY_DAMAGED, tiles.prepare(movies, drawing(wide)))
@@ -269,6 +324,7 @@ class FilePreparedTilesTest {
     @Test
     fun `a copy cut short in its header is damaged too`() {
         val wide = wide()
+        File(originals, wide.value).delete()
         copyOf(wide).writeBytes(copyOf(wide).readBytes().copyOf(10))
 
         assertEquals(TilePreparing.COPY_DAMAGED, tiles.prepare(movies, drawing(wide)))

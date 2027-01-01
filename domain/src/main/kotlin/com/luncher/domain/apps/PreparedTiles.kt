@@ -5,6 +5,11 @@ import com.luncher.domain.pictures.Framing
 import com.luncher.domain.pictures.PictureId
 import com.luncher.domain.pictures.PreparedPictures
 import com.luncher.domain.pictures.PreparingCause
+import kotlin.math.ceil
+import kotlin.math.sqrt
+
+/** Shared with Home's existing focus/lift animations and preview; both reach 1.15. */
+const val FOCUSED_TILE_ZOOM = 1.15f
 
 /**
  * What a tile's picture is prepared from: the [picture] of the library, as [framing] puts it in a
@@ -14,7 +19,17 @@ import com.luncher.domain.pictures.PreparingCause
  */
 data class TileDrawing(val picture: PictureId, val framing: Framing, val focus: TileFocusShape, val size: TileSize,
     val quality: com.luncher.domain.appearance.BannerQuality = com.luncher.domain.appearance.BannerQuality.FULL) {
-    val renderSize: TileSize get() = quality.size(size)
+    /** Pixels for Home's current maximum focus zoom plus 2% sampling margin, sampled directly by the view's BitmapShader.
+     * A 2-megapixel/2048px bound limits large custom tiles to ~8 MiB of ARGB pixels. */
+    val renderSize: TileSize get() {
+        val base = quality.size(size)
+        // Explicit economy modes retain their existing pixel budgets; FULL gets real focus reserve and a small filter margin.
+        val zoom = if (quality == com.luncher.domain.appearance.BannerQuality.FULL) FOCUSED_TILE_ZOOM.toDouble() * 1.02 else 1.0
+        val width = ceil(base.width * zoom).coerceAtLeast(1.0)
+        val height = ceil(base.height * zoom).coerceAtLeast(1.0)
+        val scale = minOf(1.0, 2048.0 / width, 2048.0 / height, sqrt(2_000_000.0 / (width * height)))
+        return TileSize((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
+    }
 
     /**
      * Whether a tile of this drawing is prepared with its picture's shape ([PreparedTile.shape]):
@@ -28,8 +43,7 @@ data class TileDrawing(val picture: PictureId, val framing: Framing, val focus: 
  * Port: each tile's picture of the library prepared ahead, one per app, and kept for good, so the
  * home screen's main thread only reads it, and never decodes a picture
  * (docs/ARCHITECTURE.md#background-work-and-changes-while-shown, point 7). A tile is prepared from
- * its picture's prepared copy ([PreparedPictures]), never the original: the copy first, then the
- * tile. [PreparedTileImages] says when, and is the only one that calls [prepare]. [Image] is the
+ * its original when accessible; the existing prepared copy is a fallback and supplies opacity metadata. [PreparedTileImages] says when, and is the only one that calls [prepare]. [Image] is the
  * UI's image type, as in [AppImages].
  */
 interface PreparedTiles<Image> {
@@ -49,6 +63,9 @@ interface PreparedTiles<Image> {
      * Slow, a job; null if the copy isn't prepared, or once [stopped] says so.
      */
     fun make(drawing: TileDrawing, stopped: () -> Boolean): PreparedTile<Image>?
+
+    /** Actual prepared dimensions (can be below the requested size for a small original). Header only. */
+    fun actualSize(app: LaunchableApp, drawing: TileDrawing): TileSize? = null
 
     /** [app]'s tile as prepared for [drawing]: quick, for the main thread. */
     fun read(app: LaunchableApp, drawing: TileDrawing): TileRead<Image>

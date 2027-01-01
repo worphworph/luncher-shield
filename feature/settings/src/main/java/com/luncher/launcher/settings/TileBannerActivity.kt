@@ -542,7 +542,8 @@ class TileBannerActivity : Activity() {
             val size = homeTileSize(settings.read().tileGeometry, app.customization.placement)
             val drawing = com.luncher.domain.apps.TileDrawing(picture.id, draft.value.framing, draft.value.look.focus, size, settings.read().bannerQuality)
             val ready = graph.preparedTiles.whyPrepare(app.launchable, drawing) == null
-            resolution.text = getString(if (ready) R.string.settings_banner_pixels_ready else R.string.settings_banner_pixels_pending, picture.width, picture.height, drawing.renderSize.width, drawing.renderSize.height)
+            val pixels = graph.preparedTiles.actualSize(app.launchable, drawing) ?: drawing.renderSize
+            resolution.text = getString(if (ready) R.string.settings_banner_pixels_ready else R.string.settings_banner_pixels_pending, picture.width, picture.height, pixels.width, pixels.height)
         }
         list.markChosen(draft.value.picture, draft.value.useAppIcon)
         val any = library.pictures.isNotEmpty()

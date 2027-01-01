@@ -27,4 +27,4 @@ fun Context.homeTileSize(geometry: TileGeometry, placement: TilePlacement? = nul
  * home_tile_focus.xml and home_tile_lift.xml, which say it too): what shows a focused home tile
  * elsewhere zooms it as much.
  */
-const val FOCUSED_TILE_ZOOM = 1.15f
+const val FOCUSED_TILE_ZOOM = com.luncher.domain.apps.FOCUSED_TILE_ZOOM

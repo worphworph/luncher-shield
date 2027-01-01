@@ -85,9 +85,9 @@ class PreparedTileImages<Image>(
      * that aren't prepared for it, and deletes what's kept of the tiles no longer among them;
      * nothing is asked when they're what it last asked for.
      */
-    fun prepare(drawings: Map<LaunchableApp, TileDrawing>) {
+    fun prepare(drawings: Map<LaunchableApp, TileDrawing>, force: Boolean = false) {
         val last = checked
-        if (drawings == last) return
+        if (!force && drawings == last) return
         val wanted = LinkedHashMap(drawings)
         checked = wanted
         if (last == null) {
@@ -98,8 +98,8 @@ class PreparedTileImages<Image>(
         }
         var added = false
         for ((app, drawing) in wanted) {
-            if (preparing[app]?.drawing == drawing || app in givenUp || drawing.picture in givenUpCopies) continue
-            val cause = tiles.whyPrepare(app, drawing) ?: continue
+            if (preparing[app]?.drawing == drawing || app in givenUp) continue
+            val cause = if (force) PreparingCause.OUTDATED else tiles.whyPrepare(app, drawing) ?: continue
             start(app, drawing, cause, done = null)
             added = true
         }
@@ -122,9 +122,9 @@ class PreparedTileImages<Image>(
     }
 
     /** Remove derived banner files only. The next prepare checks every drawing again. */
-    fun clearPrepared(done: () -> Unit) {
+    fun clearPrepared(deleteExisting: Boolean = true, done: () -> Unit) {
         jobs.run(JobPriority.PICTURE_SCREENS) {
-            tiles.deleteAllBut(emptySet())
+            if (deleteExisting) tiles.deleteAllBut(emptySet())
             onMain {
                 checked = null
                 givenUp.clear()
