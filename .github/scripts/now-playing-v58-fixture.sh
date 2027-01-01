@@ -176,8 +176,20 @@ for n in $(seq 1 8); do
     adb shell input keyevent KEYCODE_DPAD_DOWN
 done
 focused 'Width' <<< "$(dump_ui)"
-for n in $(seq 1 3); do adb shell input keyevent KEYCODE_DPAD_RIGHT; done
+adb shell 'for i in $(seq 1 20); do input keyevent KEYCODE_DPAD_RIGHT; done'
+grep -F "200%" <<< "$(dump_ui)"
 adb exec-out screencap -p > "$RUNNER_TEMP/now-playing-v58-editor-wide.png"
+adb shell input keyevent KEYCODE_BACK
+focus_media
+wide_bounds="$(dump_ui | media_bounds)"
+adb exec-out screencap -p > "$RUNNER_TEMP/now-playing-v58-width200-normal.png"
+adb shell input keyevent --longpress KEYCODE_DPAD_CENTER
+sleep 0.5
+grep -F "Music controls" <<< "$(dump_ui)"
+test "$(dump_ui | media_bounds)" = "$wide_bounds"
+adb exec-out screencap -p > "$RUNNER_TEMP/now-playing-v58-width200-mode.png"
+adb shell input keyevent KEYCODE_BACK
+adb shell am start -W -n "$PKG/com.luncher.launcher.home.HomeActivity" --ez edit_now_playing true
 for label in "Outer opacity" "Inner opacity"; do
  for n in $(seq 1 8); do
   if focused "$label" <<< "$(dump_ui)"; then break; fi
