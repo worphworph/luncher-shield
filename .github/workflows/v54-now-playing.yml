@@ -126,7 +126,7 @@ jobs:
           test "$("$ANALYZER" manifest debuggable "$BASELINE")" = false
           "$ANALYZER" manifest print "$BASELINE" > "$RUNNER_TEMP/luncher-old-manifest.xml"
           "$ANALYZER" manifest print "$NEW" > "$RUNNER_TEMP/luncher-new-manifest.xml"
-          python3 .github/scripts/verify-production-manifests.py "$RUNNER_TEMP/luncher-old-manifest.xml" "$RUNNER_TEMP/luncher-new-manifest.xml"
+          python3 .github/scripts/verify-v54-manifests.py "$RUNNER_TEMP/luncher-old-manifest.xml" "$RUNNER_TEMP/luncher-new-manifest.xml"
       - uses: actions/checkout@v7
         with:
           repository: CVasilakis/android-tv-wsl-dev-tools
