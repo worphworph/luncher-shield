@@ -1,0 +1,76 @@
+name: Verify existing signed v59 on Android TV without rebuilding
+on:
+  push:
+    branches: [shield-1.0.59-emulator-retry]
+permissions:
+  contents: write
+jobs:
+  emulator-only:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Download exact preserved signed candidate and baselines
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p release "$RUNNER_TEMP/luncher-v52"
+          gh release download build-e54017d2c9ba9469c65c5a7d9af7e4189a556346 --repo "$GITHUB_REPOSITORY" --dir release
+          echo '1397e589b48a441867432116b0058f04bd06676e798618510a37bf566e81ae78  release/Luncher-Shield-1.0.59-signed.apk' | sha256sum -c -
+          test "$(stat -c%s release/Luncher-Shield-1.0.59-signed.apk)" = 993754
+          openssl pkeyutl -verify -rawin -pubin -inkey docs/luncher-shield-release-public.pem -in release/manifest.json -sigfile release/manifest.sig
+          gh release download build-ca93448a329b36d0353fd06b114a3a227110990b --repo "$GITHUB_REPOSITORY" --pattern 'Luncher-Shield-1.0.52-signed.apk' --dir "$RUNNER_TEMP/luncher-v52"
+          gh release download build-0353cf40d7e5b3768e834f04b2b67a653d268bb4 --repo "$GITHUB_REPOSITORY" --pattern 'Luncher-Shield-1.0.58-signed.apk' --dir "$RUNNER_TEMP/luncher-v52"
+          echo "35c8cf2b56222fc73d5a61908b569f7c04b09a4c3f12efdaefb6bd711b696090  $RUNNER_TEMP/luncher-v52/Luncher-Shield-1.0.52-signed.apk" | sha256sum -c -
+          echo "ae103a74316019534fb711f887dfba9030f70f0370239e73d93354529b3fe580  $RUNNER_TEMP/luncher-v52/Luncher-Shield-1.0.58-signed.apk" | sha256sum -c -
+      - uses: actions/checkout@v7
+        with:
+          repository: CVasilakis/android-tv-wsl-dev-tools
+          ref: v2.0.0
+          path: .android-tv-wsl-dev-tools
+          persist-credentials: false
+      - name: Set up Android 11 TV emulator
+        run: |
+          echo "$GITHUB_WORKSPACE/.android-tv-wsl-dev-tools/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install Android TV API 30 system image
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update && sudo apt-get install -y libpulse0
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes 2>/dev/null | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" "emulator" "platform-tools" "system-images;android-30;android-tv;x86" > "$RUNNER_TEMP/sdkmanager.log" || { cat "$RUNNER_TEMP/sdkmanager.log"; exit 1; }
+      - name: Boot Android 11 TV
+        run: |
+          tv-create-avd.sh --api 30 --if-missing android_tv_api30
+          serial="$(tv-start-emulator.sh --wait-for-home android_tv_api30 -no-snapshot-save)"
+          echo "ANDROID_SERIAL=$serial" >> "$GITHUB_ENV"
+      - name: Smoke-test exact signed optimized APK as in-place update on Android 11 TV
+        run: bash .github/scripts/v59-upgrade-smoke.sh "$RUNNER_TEMP/luncher-v52/Luncher-Shield-1.0.52-signed.apk" release/Luncher-Shield-1.0.59-signed.apk "$RUNNER_TEMP/luncher-v52/Luncher-Shield-1.0.58-signed.apk"
+      - name: Test real Tile Banner entry on signed production app
+        run: bash .github/scripts/v59-banner-fixture.sh
+      - name: Capture smoke failure diagnostics
+        if: failure()
+        run: |
+          adb shell dumpsys activity activities || true
+          adb shell uiautomator dump /sdcard/luncher-failure.xml || true
+          adb shell cat /sdcard/luncher-failure.xml || true
+          adb logcat -d -b crash || true
+      - name: Archive mapping and captured emulator screenshots separately
+        if: always() && hashFiles('release/Luncher-Shield-1.0.59-signed.apk') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          shots=("$RUNNER_TEMP"/v59-banner*.png)
+          if [ "${#shots[@]}" = 0 ]; then exit 0; fi
+          sha256sum "${shots[@]}"
+          gh release create "evidence-$GITHUB_SHA" "${shots[@]}" \
+            --target "$GITHUB_SHA" --draft --title "Luncher Shield 1.0.59 emulator evidence" --notes "Internal verification; not an installable release."

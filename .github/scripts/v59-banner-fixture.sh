@@ -12,10 +12,59 @@ focused_text(){
 # Focus a seeded installed app and open its genuine long-OK context menu.
 for n in $(seq 1 4); do
  ui="$(dump_ui)"
- if focused_text "Google Play Store" <<< "$ui"; then break; fi
+ if focused_text "Play Store" <<< "$ui"; then break; fi
  adb shell input keyevent KEYCODE_DPAD_DOWN
 done
-adb shell input keyevent --longpress KEYCODE_DPAD_CENTER
+focused_text 'Play Store' <<< "$(dump_ui)"
+# The shell's --longpress synthesizes a repeat with no real wall-clock hold. AppTileView's
+# OkHold uses a real delayed runnable. Inject a 650ms down/up through emulator-only UiAutomation.
+HOLD="$RUNNER_TEMP/v59-hold"
+mkdir -p "$HOLD/classes" "$HOLD/dex"
+cat > "$HOLD/AndroidManifest.xml" <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.luncher.testhold">
+  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="30"/>
+  <application android:label="V59 fixture"/>
+  <instrumentation android:name=".Hold" android:targetPackage="com.luncher.testhold"/>
+</manifest>
+XML
+cat > "$HOLD/Hold.java" <<'JAVA'
+package com.luncher.testhold;
+import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.os.Bundle;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.InputDevice;
+public class Hold extends Instrumentation {
+  @Override public void onCreate(Bundle args) { super.onCreate(args); start(); }
+  @Override public void onStart() {
+    UiAutomation ui = getUiAutomation();
+    long down = SystemClock.uptimeMillis();
+    int key = KeyEvent.KEYCODE_DPAD_CENTER;
+    KeyEvent press = new KeyEvent(down, down, KeyEvent.ACTION_DOWN, key, 0, 0, -1, 0, 0, InputDevice.SOURCE_DPAD);
+    boolean a = ui.injectInputEvent(press, true);
+    SystemClock.sleep(700);
+    KeyEvent release = new KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, key, 0, 0, -1, 0, 0, InputDevice.SOURCE_DPAD);
+    boolean b = ui.injectInputEvent(release, true);
+    Bundle result = new Bundle(); result.putString("stream", "V59_REAL_LONG_OK " + a + " " + b + "\\n");
+    finish(a && b ? -1 : 0, result);
+  }
+}
+JAVA
+TOOLS="$(dirname "$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)")"
+JAR="$(find "$ANDROID_HOME/platforms" -name android.jar | sort -V | tail -1)"
+javac -source 8 -target 8 -cp "$JAR" -d "$HOLD/classes" "$HOLD/Hold.java"
+"$TOOLS/d8" --lib "$JAR" --min-api 30 --output "$HOLD/dex" "$HOLD/classes/com/luncher/testhold/Hold.class"
+"$TOOLS/aapt" package -f -M "$HOLD/AndroidManifest.xml" -I "$JAR" -F "$HOLD/unsigned.apk"
+(cd "$HOLD/dex" && zip -q "$HOLD/unsigned.apk" classes.dex)
+keytool -genkeypair -keystore "$HOLD/debug.p12" -storepass android -keypass android -alias fixture -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Emulator fixture" >/dev/null 2>&1
+"$TOOLS/apksigner" sign --ks "$HOLD/debug.p12" --ks-pass pass:android --out "$HOLD/hold.apk" "$HOLD/unsigned.apk"
+adb install "$HOLD/hold.apk" | grep -F Success
+adb shell am instrument -w com.luncher.testhold/.Hold | tee "$RUNNER_TEMP/v59-hold.log"
+grep -F 'V59_REAL_LONG_OK true true' "$RUNNER_TEMP/v59-hold.log"
+sleep 1
+ui="$(dump_ui)"
+grep -F 'Tile banner' <<< "$ui"
 for n in $(seq 1 14); do
  ui="$(dump_ui)"
  if focused_text "Tile banner" <<< "$ui"; then break; fi
