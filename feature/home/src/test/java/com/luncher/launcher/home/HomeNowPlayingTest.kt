@@ -36,6 +36,41 @@ class HomeNowPlayingTest {
         }
         meter.stop()
     }
+    @Test fun topIconsAndUpperWidgetConnectOnlyInSameHorizontalRow() {
+        val controller=Robolectric.buildActivity(HomeActivity::class.java).setup()
+        val activity=controller.get()
+        val content=activity.findViewById<ViewGroup>(android.R.id.content)
+        val overlay=(0 until content.childCount).map{content.getChildAt(it)}.filterIsInstance<NowPlayingOverlay>().single()
+        val bar=activity.findViewById<TopBarView>(R.id.home_top_bar)
+        val settings=activity.findViewById<View>(R.id.home_settings)
+        val notifications=activity.findViewById<View>(R.id.home_notifications)
+        val vpn=activity.findViewById<View>(R.id.home_vpn)
+        fun layout(){
+            content.measure(View.MeasureSpec.makeMeasureSpec(1920,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(1080,View.MeasureSpec.EXACTLY))
+            content.layout(0,0,1920,1080)
+        }
+        overlay.config=NowPlayingAppearance(enabled=true,y=30)
+        overlay.track(PlayingTrack("Song","Artist",null,true,true,true,true,true))
+        notifications.visibility=View.GONE
+        layout()
+        val card=overlay.card
+        assertSame(card,bar.focusSearch(settings,View.FOCUS_LEFT))
+        assertSame(settings,overlay.focusSearch(card,View.FOCUS_RIGHT))
+        assertSame(vpn,bar.focusSearch(settings,View.FOCUS_RIGHT))
+        notifications.visibility=View.VISIBLE
+        layout()
+        assertSame(notifications,bar.focusSearch(settings,View.FOCUS_LEFT))
+        assertSame(card,bar.focusSearch(notifications,View.FOCUS_LEFT))
+        assertSame(notifications,overlay.focusSearch(card,View.FOCUS_RIGHT))
+        overlay.config=overlay.config.copy(y=250)
+        layout()
+        assertNotSame(card,bar.focusSearch(notifications,View.FOCUS_LEFT))
+        overlay.config=overlay.config.copy(y=30)
+        overlay.track(null)
+        layout()
+        assertNotSame(card,bar.focusSearch(notifications,View.FOCUS_LEFT))
+        controller.pause().stop().destroy()
+    }
     @Test fun overlayDoesNotMoveHomeAndPreviewUsesSameCard() {
         val controller=Robolectric.buildActivity(HomeActivity::class.java).setup()
         val activity=controller.get()

@@ -12,4 +12,12 @@
     <string name="home_now_playing_status">Teraz odtwarzane</string>
     <string name="home_now_playing_music_mode">Sterowanie muzyką</string>
     <string name="home_now_playing_fft_active">Wizualizator audio aktywny</string>
+    <string name="home_now_playing_focus_opacity">Krycie fokusu</string>
+    <string name="home_now_playing_focus_color">Kolor fokusu %1$s</string>
+    <string name="home_now_playing_focus_color_title">Kolor fokusu</string>
+    <string name="home_now_playing_focus_hue">Barwa</string>
+    <string name="home_now_playing_focus_saturation">Nasycenie</string>
+    <string name="home_now_playing_focus_value">Jasność</string>
+    <string name="home_now_playing_focus_reset">Resetuj</string>
+    <string name="home_now_playing_radius">Zaokrąglenie rogów</string>
 </resources>

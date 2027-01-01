@@ -160,9 +160,12 @@ internal class TopBarView(context: Context, attrs: AttributeSet?) : LinearLayout
 
     // Android's own search would go on to the nearest tile that way, below the bar: from the
     // settings entry at the right, the one a pixel left of its right edge on a 1080p TV.
+    var externalHorizontalFocus: ((View,Int,View?) -> View?)? = null
+
     override fun focusSearch(focused: View, direction: Int): View? {
         if (direction != FOCUS_LEFT && direction != FOCUS_RIGHT) return super.focusSearch(focused, direction)
-        return FocusFinder.getInstance().findNextFocus(this, focused, direction) ?: focused
+        val local=FocusFinder.getInstance().findNextFocus(this,focused,direction)
+        return externalHorizontalFocus?.invoke(focused,direction,local) ?: local ?: focused
     }
 
     /** Moves [view] to [index] among the bar's children. Detached, not removed: removing would take the focus away from it. */

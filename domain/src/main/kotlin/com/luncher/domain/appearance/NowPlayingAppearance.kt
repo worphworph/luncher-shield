@@ -10,9 +10,12 @@ data class NowPlayingAppearance(
     val opacity:Int=100,
     val visualizer:Boolean=false,
     val mainOpacity:Int=100,
+    val focusColor:Int=0xffb0b0b0.toInt(),
+    val focusOpacity:Int=14,
+    val cornerRadius:Int=19,
 ) {
     fun normalized()=copy(x=x.coerceIn(0,400),y=y.coerceIn(0,400),scale=scale.coerceIn(75,150),
-        width=width.coerceIn(85,125),opacity=opacity.coerceIn(0,100),mainOpacity=mainOpacity.coerceIn(0,100))
+        width=width.coerceIn(85,125),opacity=opacity.coerceIn(0,100),mainOpacity=mainOpacity.coerceIn(0,100),focusColor=focusColor or 0xff000000.toInt(),focusOpacity=focusOpacity.coerceIn(0,100),cornerRadius=cornerRadius.coerceIn(0,30))
 }
 
 data class NowPlayingBounds(val left:Int,val top:Int,val width:Int,val height:Int)

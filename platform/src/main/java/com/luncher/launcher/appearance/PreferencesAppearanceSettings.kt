@@ -55,6 +55,9 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
                     width = (stored["now_playing_width"] as? String)?.toIntOrNull() ?: 100,
                     opacity = (stored["now_playing_outer_opacity"] as? String)?.toIntOrNull() ?: 100,
                     mainOpacity = (stored["now_playing_main_opacity"] as? String)?.toIntOrNull() ?: 100,
+                    focusColor = (stored["now_playing_focus_color"] as? String)?.toIntOrNull() ?: 0xffb0b0b0.toInt(),
+                    focusOpacity = (stored["now_playing_focus_opacity"] as? String)?.toIntOrNull() ?: 14,
+                    cornerRadius = (stored["now_playing_corner_radius"] as? String)?.toIntOrNull() ?: 19,
                     visualizer = stored["now_playing_visualizer"] == "true",
                 ).normalized(),
             )) }
@@ -84,6 +87,9 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         if (media.opacity != 100) editor.putString("now_playing_outer_opacity", media.opacity.toString()) else editor.remove("now_playing_outer_opacity")
         if (media.mainOpacity != 100) editor.putString("now_playing_main_opacity", media.mainOpacity.toString()) else editor.remove("now_playing_main_opacity")
         if (media.visualizer) editor.putString("now_playing_visualizer", "true") else editor.remove("now_playing_visualizer")
+        if (media.focusColor != 0xffb0b0b0.toInt()) editor.putString("now_playing_focus_color", media.focusColor.toString()) else editor.remove("now_playing_focus_color")
+        if (media.focusOpacity != 14) editor.putString("now_playing_focus_opacity", media.focusOpacity.toString()) else editor.remove("now_playing_focus_opacity")
+        if (media.cornerRadius != 19) editor.putString("now_playing_corner_radius", media.cornerRadius.toString()) else editor.remove("now_playing_corner_radius")
         editor.apply()
         listeners.toList().forEach { it() }
     }

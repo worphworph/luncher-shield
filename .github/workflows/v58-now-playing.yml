@@ -1,0 +1,184 @@
+name: Luncher Shield 1.0.58 production tests and signed release
+on:
+  push:
+    branches: [shield-1.0.58-production]
+permissions:
+  contents: read
+concurrency:
+  group: luncher-shield-v58-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test-build-release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/cache/restore@v4
+        id: deps
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: luncher-deps-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts','gradle/libs.versions.toml','gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: luncher-deps-${{ runner.os }}-
+      - name: Test source, tile menu, configuration and diagnostics
+        run: |
+          ./gradlew --no-build-cache :domain:test --tests 'com.luncher.domain.apps.AppActionTest' --tests 'com.luncher.domain.appearance.NowPlayingAppearanceTest'
+          ./gradlew --no-build-cache :feature:home:testDebugUnitTest --tests 'com.luncher.launcher.home.HomeNowPlayingTest'
+          ./gradlew --no-build-cache :feature:home:testDebugUnitTest --tests 'com.luncher.launcher.home.HomeLayoutTest.*uninstall menu entry fits*'
+          ./gradlew --no-build-cache :feature:settings:testDebugUnitTest \
+              --tests 'com.luncher.launcher.settings.ProcessManagementTest' \
+              --tests 'com.luncher.launcher.settings.CachedStopBatchTest' \
+              --tests 'com.luncher.launcher.settings.AdvancedDiagnosticsTest' \
+              --tests 'com.luncher.launcher.settings.DeviceShizukuClientTest' \
+              --tests 'com.luncher.launcher.settings.TileUninstallPolicyTest' \
+              --tests 'com.luncher.launcher.settings.UninstallProtectionTest' \
+              --tests 'com.luncher.launcher.settings.smarthome.SmartHomeTest'
+          ./gradlew --no-build-cache :platform:testDebugUnitTest \
+              --tests 'com.luncher.launcher.apps.PreferencesAppCustomizationsTest' \
+              --tests 'com.luncher.launcher.apps.PreferencesLayoutProfilesTest' \
+              --tests 'com.luncher.launcher.apps.PreferencesVpnShortcutTest' \
+              --tests 'com.luncher.launcher.appearance.PreferencesAppearanceSettingsTest'
+      - uses: actions/cache/save@v4
+        if: steps.deps.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - name: Build optimized non-debug Shield variant (same application ID)
+        run: |
+          ./gradlew --no-build-cache :app:assembleRelease
+          test -s app/build/outputs/mapping/release/mapping.txt
+          grep -F 'com.luncher.launcher.settings.ShieldDiagnosticsUserService -> com.luncher.launcher.settings.ShieldDiagnosticsUserService:' app/build/outputs/mapping/release/mapping.txt
+          gzip -c app/build/outputs/mapping/release/mapping.txt > "$RUNNER_TEMP/luncher-mapping.txt.gz"
+          sha256sum "$RUNNER_TEMP/luncher-mapping.txt.gz"
+      - name: Sign and verify without exposing the key to Gradle
+        env:
+          LUNCHER_SHIELD_RELEASE: ${{ secrets.LUNCHER_SHIELD_RELEASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYS="$(mktemp -d "$RUNNER_TEMP/luncher-signing.XXXXXX")"
+          trap 'rm -rf -- "$KEYS"' EXIT
+          export KEYS
+          python - <<'PY'
+          import base64,os,pathlib,json
+          d=pathlib.Path(os.environ['KEYS'])
+          c=json.loads(os.environ['LUNCHER_SHIELD_RELEASE'])
+          (d/'apk.p12').write_bytes(base64.b64decode(c['keystore_b64'],validate=True))
+          (d/'password').write_text(c['password']+'\n')
+          (d/'manifest.pem').write_bytes(base64.b64decode(c['manifest_private_b64'],validate=True))
+          PY
+          mkdir -p release
+          SIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          AAPT="$(dirname "$SIGNER")/aapt"
+          APK=release/Luncher-Shield-1.0.58-signed.apk
+          "$SIGNER" sign --ks "$KEYS/apk.p12" --ks-pass "file:$KEYS/password" --ks-key-alias luncher-shield --v4-signing-enabled false --out "$APK" app/build/outputs/apk/release/app-release-unsigned.apk
+          "$SIGNER" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/luncher-cert.txt"
+          cat "$RUNNER_TEMP/luncher-cert.txt"
+          "$AAPT" dump badging "$APK" > "$RUNNER_TEMP/luncher-badging.txt"
+          grep -F "package: name='com.luncher.launcher.shield' versionCode='1000058' versionName='1.0.58'" "$RUNNER_TEMP/luncher-badging.txt"
+          unzip -tq "$APK"
+          python - <<'PY'
+          import re,os,pathlib,hashlib,json
+          cert='f1fa459a31508af51918d2b5cddbaafdc1d2c9b8e656005c6cf451ec9ec07e76'
+          raw=(pathlib.Path(os.environ['RUNNER_TEMP'])/'luncher-cert.txt').read_text()
+          seen=set(re.findall(r'certificate SHA-256 digest:\s*([a-fA-F0-9]{64})',raw))
+          assert {v.lower() for v in seen}=={cert}
+          assert 'Verified using v2 scheme (APK Signature Scheme v2): true' in raw
+          p=pathlib.Path('release/Luncher-Shield-1.0.58-signed.apk')
+          digest=hashlib.sha256(p.read_bytes()).hexdigest()
+          m={'schema':1,'repository':os.environ['GITHUB_REPOSITORY'],'revision':os.environ['GITHUB_SHA'],
+             'files':{p.name:{'size':p.stat().st_size,'sha256':digest}},'apk_certificate_sha256':cert}
+          pathlib.Path('release/manifest.json').write_text(json.dumps(m,sort_keys=True,separators=(',',':'))+'\n')
+          print(m['files'])
+          PY
+          openssl pkeyutl -sign -rawin -inkey "$KEYS/manifest.pem" -in release/manifest.json -out release/manifest.sig
+          openssl pkeyutl -verify -rawin -pubin -inkey docs/luncher-shield-release-public.pem -in release/manifest.json -sigfile release/manifest.sig
+      - name: Download and verify the previously signed installed version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/luncher-v52"
+          gh release download build-ca93448a329b36d0353fd06b114a3a227110990b --repo "$GITHUB_REPOSITORY" --pattern 'Luncher-Shield-1.0.52-signed.apk' --dir "$RUNNER_TEMP/luncher-v52"
+          OLD="$RUNNER_TEMP/luncher-v52/Luncher-Shield-1.0.52-signed.apk"
+          echo "35c8cf2b56222fc73d5a61908b569f7c04b09a4c3f12efdaefb6bd711b696090  $OLD" | sha256sum -c -
+          test "$(stat -c%s "$OLD")" = 2803231
+          SIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)"
+          gh release download build-66ad49886db86704a359e9086be2da6b17e5b72a --repo "$GITHUB_REPOSITORY" --pattern 'Luncher-Shield-1.0.57-signed.apk' --dir "$RUNNER_TEMP/luncher-v52"
+          BASELINE="$RUNNER_TEMP/luncher-v52/Luncher-Shield-1.0.57-signed.apk"
+          echo "3996d153d953efe2ce803d86118f2931cc16f19f6f9d73a65802c1e8ca0bb4f9  $BASELINE" | sha256sum -c -
+          "$SIGNER" verify --print-certs "$BASELINE" | grep -F 'certificate SHA-256 digest: f1fa459a31508af51918d2b5cddbaafdc1d2c9b8e656005c6cf451ec9ec07e76'
+          "$SIGNER" verify --print-certs "$OLD" | grep -F 'certificate SHA-256 digest: f1fa459a31508af51918d2b5cddbaafdc1d2c9b8e656005c6cf451ec9ec07e76'
+          ANALYZER="$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer"
+          NEW=release/Luncher-Shield-1.0.58-signed.apk
+          test "$("$ANALYZER" manifest debuggable "$OLD")" = true
+          test "$("$ANALYZER" manifest debuggable "$NEW")" = false
+          test "$("$ANALYZER" manifest debuggable "$BASELINE")" = false
+          "$ANALYZER" manifest print "$BASELINE" > "$RUNNER_TEMP/luncher-old-manifest.xml"
+          "$ANALYZER" manifest print "$NEW" > "$RUNNER_TEMP/luncher-new-manifest.xml"
+          python3 .github/scripts/verify-v58-manifests.py "$RUNNER_TEMP/luncher-old-manifest.xml" "$RUNNER_TEMP/luncher-new-manifest.xml"
+      - name: Stage signed candidate as private draft (not delivered or published before tests)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_SHA" release/Luncher-Shield-1.0.58-signed.apk release/manifest.json release/manifest.sig \
+            --target "$GITHUB_SHA" --draft --prerelease --title "Luncher Shield 1.0.58" --notes "Adjacent top-icon navigation, independent focus color/opacity and coordinated corner radius. R8 production build, Android 11 TV upgrade and synthetic MediaSession D-pad tests."
+          gh release view "build-$GITHUB_SHA" --json assets --jq '[.assets[].name] | sort' | jq -e '. == ["Luncher-Shield-1.0.58-signed.apk","manifest.json","manifest.sig"]'
+
+      - uses: actions/checkout@v7
+        with:
+          repository: CVasilakis/android-tv-wsl-dev-tools
+          ref: v2.0.0
+          path: .android-tv-wsl-dev-tools
+          persist-credentials: false
+      - name: Set up Android 11 TV emulator
+        run: |
+          echo "$GITHUB_WORKSPACE/.android-tv-wsl-dev-tools/bin" >> "$GITHUB_PATH"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /usr/local/share/boost /opt/hostedtoolcache/CodeQL "$ANDROID_HOME/ndk"
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install Android TV API 30 system image
+        timeout-minutes: 10
+        run: |
+          sudo apt-get update && sudo apt-get install -y libpulse0
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes 2>/dev/null | "$sdkmanager" --licenses >/dev/null
+          "$sdkmanager" "emulator" "platform-tools" "system-images;android-30;android-tv;x86" > "$RUNNER_TEMP/sdkmanager.log" || { cat "$RUNNER_TEMP/sdkmanager.log"; exit 1; }
+      - name: Boot Android 11 TV
+        run: |
+          tv-create-avd.sh --api 30 --if-missing android_tv_api30
+          serial="$(tv-start-emulator.sh --wait-for-home android_tv_api30 -no-snapshot-save)"
+          echo "ANDROID_SERIAL=$serial" >> "$GITHUB_ENV"
+      - name: Smoke-test exact signed optimized APK as in-place update on Android 11 TV
+        run: bash .github/scripts/v58-upgrade-smoke.sh "$RUNNER_TEMP/luncher-v52/Luncher-Shield-1.0.52-signed.apk" release/Luncher-Shield-1.0.58-signed.apk "$RUNNER_TEMP/luncher-v52/Luncher-Shield-1.0.57-signed.apk"
+      - name: Test actual synthetic MediaSession and D-pad on signed production app
+        run: bash .github/scripts/now-playing-v58-fixture.sh
+      - name: Capture smoke failure diagnostics
+        if: failure()
+        run: |
+          adb shell dumpsys activity activities || true
+          adb shell uiautomator dump /sdcard/luncher-failure.xml || true
+          adb shell cat /sdcard/luncher-failure.xml || true
+          adb logcat -d -b crash || true
+      - name: Archive mapping and captured emulator screenshots separately
+        if: always() && hashFiles('release/Luncher-Shield-1.0.58-signed.apk') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          shots=("$RUNNER_TEMP"/now-playing-v58*.png)
+          sha256sum "$RUNNER_TEMP/luncher-mapping.txt.gz" "${shots[@]}"
+          gh release create "mapping-$GITHUB_SHA" "$RUNNER_TEMP/luncher-mapping.txt.gz" "${shots[@]}" \
+            --target "$GITHUB_SHA" --draft --title "Luncher Shield 1.0.58 mapping and emulator evidence" --notes "Internal verification; not an installable release."

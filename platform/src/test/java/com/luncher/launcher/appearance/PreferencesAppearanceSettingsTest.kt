@@ -163,11 +163,11 @@ class PreferencesAppearanceSettingsTest {
     fun `now playing starts off preserves customization and removes only its own default keys`() {
         store(stored)
         assertEquals(com.luncher.domain.appearance.NowPlayingAppearance(), PreferencesAppearanceSettings(context).read().topBar.nowPlaying)
-        val media = com.luncher.domain.appearance.NowPlayingAppearance(true, 301, 99, 125, 125, 20, true, 65)
+        val media = com.luncher.domain.appearance.NowPlayingAppearance(true, 301, 99, 125, 125, 20, true, 65, 0xff00d9b5.toInt(), 100, 30)
         val custom = changed.copy(topBar = changed.topBar.copy(nowPlaying = media))
         PreferencesAppearanceSettings(context).write(custom)
         assertEquals(custom, PreferencesAppearanceSettings(context).read())
-        assertEquals(stored + mapOf("now_playing_enabled" to "true", "now_playing_x_quarters" to "301", "now_playing_y_quarters" to "99", "now_playing_scale" to "125", "now_playing_width" to "125", "now_playing_outer_opacity" to "20", "now_playing_visualizer" to "true", "now_playing_main_opacity" to "65"), preferences.all)
+        assertEquals(stored + mapOf("now_playing_enabled" to "true", "now_playing_x_quarters" to "301", "now_playing_y_quarters" to "99", "now_playing_scale" to "125", "now_playing_width" to "125", "now_playing_outer_opacity" to "20", "now_playing_visualizer" to "true", "now_playing_main_opacity" to "65", "now_playing_focus_color" to 0xff00d9b5.toInt().toString(), "now_playing_focus_opacity" to "100", "now_playing_corner_radius" to "30"), preferences.all)
         PreferencesAppearanceSettings(context).write(changed)
         assertEquals(stored, preferences.all)
     }

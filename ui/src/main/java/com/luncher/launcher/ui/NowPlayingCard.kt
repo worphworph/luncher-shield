@@ -33,6 +33,11 @@ class NowPlayingCard(context:Context):View(context) {
     private var darkInner:LinearGradient?=null
     private var brightOuter:RadialGradient?=null
     private var brightInner:LinearGradient?=null
+    private var cornerRadius=19f
+    private var focusColor=0xffb0b0b0.toInt()
+    private var focusAlpha=36
+    private var focusHalo=0xffeeeeee.toInt()
+    private var previewFocus=false
     private var outerAlpha=255
     private var mainAlpha=255
     private var title=""
@@ -110,10 +115,25 @@ class NowPlayingCard(context:Context):View(context) {
         previousAction=previous;toggleAction=toggle;nextAction=next
     }
     fun labels(status:String,mode:String,visualizer:String) { statusLabel=status;modeLabel=mode;visualizerLabel=visualizer;updateDescription() }
-    fun appearance(outer:Int,main:Int) {
+    fun appearance(outer:Int,main:Int,focusColor:Int=0xffb0b0b0.toInt(),focusOpacity:Int=14,radius:Int=19) {
         outerAlpha=outer.coerceIn(0,100)*255/100
         mainAlpha=main.coerceIn(0,100)*255/100
+        cornerRadius=radius.coerceIn(0,30).toFloat()
+        this.focusColor=focusColor or 0xff000000.toInt()
+        focusAlpha=(focusOpacity.coerceIn(0,100)*255+50)/100
+        fun halo(c:Int)=(c+(255-c)*62/79).coerceIn(0,255)
+        focusHalo=Color.rgb(halo(Color.red(this.focusColor)),halo(Color.green(this.focusColor)),halo(Color.blue(this.focusColor)))
         invalidate()
+    }
+    fun previewFocus(enabled:Boolean) { if(previewFocus!=enabled){previewFocus=enabled;invalidate()} }
+    /** The visible main panel, excluding the hidden control-column slot, for directional focus geometry. */
+    fun mainPanelScreenRect():Rect? {
+        if(!isShown||!isFocusable||width<=0||height<=0)return null
+        val r=Rect()
+        if(!getGlobalVisibleRect(r))return null
+        val visibleWidth=(width-52f*height/134f).toInt().coerceAtLeast(1)
+        r.right=minOf(r.right,r.left+visibleWidth)
+        return if(r.isEmpty)null else r
     }
     fun show(title:String,artist:String,bitmap:Bitmap?,playing:Boolean,canPrevious:Boolean,canToggle:Boolean,canNext:Boolean,
              album:String="",app:String="",position:Long=-1,duration:Long=-1,updatedAt:Long=0,speed:Float=0f) {
@@ -366,13 +386,13 @@ class NowPlayingCard(context:Context):View(context) {
             button(c,x,95f,47f,34f,-1,canPrevious,alpha)
             c.restore()
         }
-        rr(c,0f,0f,mainRight+5f,134f,19f,Color.BLACK,outerAlpha)
-        rr(c,5f,5f,mainRight,129f,15f,Color.WHITE,mainAlpha,mainShader)
+        rr(c,0f,0f,mainRight+5f,134f,cornerRadius,Color.BLACK,outerAlpha)
+        rr(c,5f,5f,mainRight,129f,(cornerRadius-4).coerceAtLeast(0f),Color.WHITE,mainAlpha,mainShader)
         // Independent focus layer: works with either background at 0 or 100 percent, no stroke/size change.
-        if(hasFocus()) {
-            rr(c,1f,1f,mainRight+4f,133f,18f,0xffeeeeee.toInt(),9)
-            rr(c,3f,3f,mainRight+2f,131f,16f,0xffeeeeee.toInt(),10)
-            rr(c,5f,5f,mainRight,129f,15f,0xffb0b0b0.toInt(),36)
+        if((hasFocus()||previewFocus)&&focusAlpha>0) {
+            rr(c,1f,1f,mainRight+4f,133f,(cornerRadius-1).coerceAtLeast(0f),focusHalo,(focusAlpha*9+18)/36)
+            rr(c,3f,3f,mainRight+2f,131f,(cornerRadius-3).coerceAtLeast(0f),focusHalo,(focusAlpha*10+18)/36)
+            rr(c,5f,5f,mainRight,129f,(cornerRadius-4).coerceAtLeast(0f),focusColor,focusAlpha)
         }
         albumCover(c)
         val right=mainRight-10f

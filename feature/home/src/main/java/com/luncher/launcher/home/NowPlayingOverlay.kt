@@ -17,7 +17,7 @@ internal class NowPlayingOverlay(context:Context, private val recoverFocus:()->U
             val normalized=value.normalized()
             if(field==normalized)return
             field=normalized
-            card.appearance(field.opacity,field.mainOpacity)
+            card.appearance(field.opacity,field.mainOpacity,field.focusColor,field.focusOpacity,field.cornerRadius)
             render()
             requestLayout()
         }
@@ -37,6 +37,12 @@ internal class NowPlayingOverlay(context:Context, private val recoverFocus:()->U
         render()
     }
     fun meter(levels:FloatArray?)=card.meter(levels)
+    fun previewFocus(enabled:Boolean)=card.previewFocus(enabled)
+    var horizontalExit:((Int)->View?)?=null
+    override fun focusSearch(focused:View,direction:Int):View? {
+        if(focused===card&&(direction==View.FOCUS_LEFT||direction==View.FOCUS_RIGHT))horizontalExit?.invoke(direction)?.let{return it}
+        return super.focusSearch(focused,direction)
+    }
     private fun render() {
         val value=realTrack ?: if(sample)PlayingTrack("Sample track","Sample artist",null,false,false,album="Sample album",app="Sample player",position=84000,duration=268000) else null
         if(!config.enabled || value==null) {

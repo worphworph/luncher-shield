@@ -189,6 +189,8 @@ class HomeActivity : Activity() {
         mediaOverlay=NowPlayingOverlay(this) { settingsEntry.requestFocus() }
         findViewById<android.widget.FrameLayout>(android.R.id.content).addView(mediaOverlay,android.widget.FrameLayout.LayoutParams(-1,-1))
         mediaOverlay.card.actions({nowPlaying.previous()},{nowPlaying.toggle()},{nowPlaying.next()})
+        topBar.externalHorizontalFocus=::headerToMedia
+        mediaOverlay.horizontalExit=::mediaToHeader
         tiles = findViewById(R.id.home_apps)
         empty = findViewById(R.id.home_empty)
         clockView = findViewById(R.id.home_clock)
@@ -1039,6 +1041,22 @@ class HomeActivity : Activity() {
         })
     }
 
+    private fun headerToMedia(focused:View,direction:Int,local:View?):View? {
+        val target=mediaOverlay.card.mainPanelScreenRect() ?: return null
+        val source=screenRect(focused) ?: return null
+        val gap=horizontalGap(source,target,direction) ?: return null
+        val localGap=local?.let(::screenRect)?.let{horizontalGap(source,it,direction)}
+        return if(local==null||local===focused||(localGap!=null&&gap<localGap))mediaOverlay.card else null
+    }
+    private fun mediaToHeader(direction:Int):View? {
+        val source=mediaOverlay.card.mainPanelScreenRect() ?: return null
+        return listOf(notificationsEntry,settingsEntry,vpnEntry).mapNotNull { v->
+            val bounds=screenRect(v) ?: return@mapNotNull null
+            val gap=horizontalGap(source,bounds,direction) ?: return@mapNotNull null
+            v to gap
+        }.minByOrNull{it.second}?.first
+    }
+
     private fun mediaChanged(track:PlayingTrack?) {
         mediaTrack=track
         mediaOverlay.track(track)
@@ -1069,17 +1087,18 @@ class HomeActivity : Activity() {
         }
         content.addView(enabled)
         val controls=mutableListOf<View>()
-        fun slider(label:Int,value:()->Int,max:Int,offset:Int,precise:Boolean=false,change:(Int)->Unit) {
+        fun slider(label:Int,value:()->Int,max:Int,offset:Int,precise:Boolean=false,focusPreview:Boolean=false,plain:Boolean=false,change:(Int)->Unit) {
             val row=LinearLayout(this).apply { orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL }
             row.addView(TextView(this).apply { text=getString(label);textSize=13f },LinearLayout.LayoutParams(dp(110),-2))
-            fun valueLabel():String=if(precise)java.text.DecimalFormat("0.##").format(value()/4.0)+"%" else "${value()}%"
+            fun valueLabel():String=if(precise)java.text.DecimalFormat("0.##").format(value()/4.0)+"%" else if(plain)value().toString() else "${value()}%"
             val valueText=TextView(this).apply { text=valueLabel();textSize=13f }
             val seek=android.widget.SeekBar(this).apply {
-                this.max=max;progress=value()-offset;keyProgressIncrement=if(precise)1 else 5
+                this.max=max;progress=value()-offset;keyProgressIncrement=if(precise||focusPreview||plain)1 else 5
                 isFocusable=true;isFocusableInTouchMode=true;contentDescription=getString(label)
                 progressTintList=android.content.res.ColorStateList.valueOf(0xffff7043.toInt())
                 thumbTintList=android.content.res.ColorStateList.valueOf(0xffff7043.toInt())
             }
+            if(focusPreview)seek.setOnFocusChangeListener{_,focused->mediaOverlay.previewFocus(focused)}
             row.addView(seek,LinearLayout.LayoutParams(0,dp(34),1f))
             row.addView(valueText,LinearLayout.LayoutParams(dp(64),-2))
             seek.setOnSeekBarChangeListener(object:android.widget.SeekBar.OnSeekBarChangeListener {
@@ -1098,6 +1117,14 @@ class HomeActivity : Activity() {
         slider(R.string.home_now_playing_width,{current().width},40,85){save(current().copy(width=it))}
         slider(R.string.home_now_playing_opacity,{current().opacity},100,0){save(current().copy(opacity=it))}
         slider(R.string.home_now_playing_main_opacity,{current().mainOpacity},100,0){save(current().copy(mainOpacity=it))}
+        slider(R.string.home_now_playing_radius,{current().cornerRadius},30,0,plain=true){save(current().copy(cornerRadius=it))}
+        slider(R.string.home_now_playing_focus_opacity,{current().focusOpacity},100,0,focusPreview=true){save(current().copy(focusOpacity=it))}
+        val colorButton=android.widget.Button(this).apply { isFocusable=true;isFocusableInTouchMode=true;textSize=13f }
+        fun updateColorLabel(){colorButton.text=getString(R.string.home_now_playing_focus_color,String.format(java.util.Locale.ROOT,"#%06X",current().focusColor and 0xffffff))}
+        updateColorLabel()
+        colorButton.setOnFocusChangeListener{_,focused->mediaOverlay.previewFocus(focused)}
+        colorButton.setOnClickListener{editNowPlayingFocusColor(current,::save,::updateColorLabel)}
+        content.addView(colorButton,LinearLayout.LayoutParams(-1,dp(38)));controls+=colorButton
         val visual=android.widget.CheckBox(this).apply {
             text=getString(R.string.home_now_playing_visualizer)
             isChecked=current().visualizer&&visualizer.permitted()
@@ -1119,6 +1146,7 @@ class HomeActivity : Activity() {
             .create()
         panel.setOnDismissListener {
             mediaDialog=null
+            mediaOverlay.previewFocus(false)
             mediaOverlay.preview(false)
         }
         mediaDialog=panel
@@ -1130,6 +1158,54 @@ class HomeActivity : Activity() {
         }
         enabled.requestFocus()
     }
+    private fun editNowPlayingFocusColor(current:()->com.luncher.domain.appearance.NowPlayingAppearance,
+        save:(com.luncher.domain.appearance.NowPlayingAppearance)->Unit,updated:()->Unit) {
+        val hsv=FloatArray(3)
+        Color.colorToHSV(current().focusColor,hsv)
+        fun dp(n:Int)=(n*resources.displayMetrics.density).toInt()
+        val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(dp(16),dp(6),dp(16),dp(8))}
+        val sample=View(this)
+        panel.addView(sample,LinearLayout.LayoutParams(-1,dp(28)))
+        val hex=TextView(this)
+        panel.addView(hex)
+        fun redraw(){
+            val color=Color.HSVToColor(hsv)
+            sample.setBackgroundColor(color)
+            hex.text=String.format(java.util.Locale.ROOT,"#%06X",color and 0xffffff)
+        }
+        for((index,label) in listOf(R.string.home_now_playing_focus_hue,R.string.home_now_playing_focus_saturation,R.string.home_now_playing_focus_value).withIndex()){
+            panel.addView(TextView(this).apply{text=getString(label)})
+            val seek=android.widget.SeekBar(this).apply{
+                max=if(index==0)359 else 100
+                progress=if(index==0)hsv[index].toInt() else (hsv[index]*100).toInt()
+                keyProgressIncrement=1;isFocusable=true;isFocusableInTouchMode=true;contentDescription=getString(label)
+                progressTintList=android.content.res.ColorStateList.valueOf(0xffff7043.toInt())
+                thumbTintList=android.content.res.ColorStateList.valueOf(0xffff7043.toInt())
+            }
+            panel.addView(seek,LinearLayout.LayoutParams(-1,dp(34)))
+            seek.setOnSeekBarChangeListener(object:android.widget.SeekBar.OnSeekBarChangeListener{
+                override fun onProgressChanged(bar:android.widget.SeekBar,progress:Int,fromUser:Boolean){
+                    if(!fromUser)return
+                    hsv[index]=if(index==0)progress.toFloat() else progress/100f
+                    save(current().copy(focusColor=Color.HSVToColor(hsv)));redraw();updated()
+                }
+                override fun onStartTrackingTouch(bar:android.widget.SeekBar)=Unit
+                override fun onStopTrackingTouch(bar:android.widget.SeekBar)=Unit
+            })
+        }
+        redraw()
+        val dialog=com.luncher.launcher.ui.LuncherAlertDialogBuilder(this)
+            .setTitle(R.string.home_now_playing_focus_color_title).setView(panel)
+            .setNeutralButton(R.string.home_now_playing_focus_reset){_,_->
+                save(current().copy(focusColor=0xffb0b0b0.toInt()));updated()
+            }
+            .setPositiveButton(android.R.string.ok,null).create()
+        dialog.setOnDismissListener{mediaOverlay.previewFocus(true)}
+        dialog.show()
+        mediaOverlay.previewFocus(true)
+        dialog.window?.apply{clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND);setGravity(Gravity.BOTTOM or Gravity.RIGHT);setLayout(minOf(dp(440),resources.displayMetrics.widthPixels/2),-2)}
+    }
+
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray) {
         super.onRequestPermissionsResult(requestCode,permissions,grantResults)
         if(requestCode!=NOW_PLAYING_AUDIO_PERMISSION)return

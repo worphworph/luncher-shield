@@ -12,4 +12,12 @@
     <string name="home_now_playing_status">Now playing</string>
     <string name="home_now_playing_music_mode">Music controls</string>
     <string name="home_now_playing_fft_active">Audio visualizer active</string>
+    <string name="home_now_playing_focus_opacity">Focus opacity</string>
+    <string name="home_now_playing_focus_color">Focus color %1$s</string>
+    <string name="home_now_playing_focus_color_title">Focus color</string>
+    <string name="home_now_playing_focus_hue">Hue</string>
+    <string name="home_now_playing_focus_saturation">Saturation</string>
+    <string name="home_now_playing_focus_value">Brightness</string>
+    <string name="home_now_playing_focus_reset">Reset</string>
+    <string name="home_now_playing_radius">Corner radius</string>
 </resources>
