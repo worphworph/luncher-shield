@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Synthetic isolated Android 11 TV emulator only. No APIs, real media, or user accounts.
-set -euo pipefail
+set -euxo pipefail
 ROOT="$(mktemp -d)"
 SRC="$ROOT/src/com/luncher/testmedia"
 mkdir -p "$SRC" "$ROOT/classes" "$ROOT/dex"
@@ -52,7 +52,7 @@ JAVA
 cat > "$ROOT/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.luncher.testmedia">
 <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="30" />
-<application android:label="Synthetic test media"><activity android:name=".Fixture" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LEANBACK_LAUNCHER"/></intent-filter></activity></application>
+<application android:label="Synthetic test media"><activity android:name=".Fixture" android:exported="true" /></application>
 </manifest>
 XML
 javac -source 8 -target 8 -bootclasspath "$JAR" -d "$ROOT/classes" "$SRC/Fixture.java"
@@ -78,6 +78,8 @@ focused(){
     python3 -c 'import xml.etree.ElementTree as E,sys; root=E.fromstring(sys.stdin.read()); sys.exit(not any(sys.argv[1] in n.get("content-desc","") and n.get("focused")=="true" for n in root.iter("node")))' "$1"
 }
 focus_media() {
+    if focused 'Synthetic track v56' <<< "$(dump_ui)"; then return 0;fi
+    adb shell am start -W -n "$PKG/com.luncher.launcher.home.HomeActivity" >/dev/null
     adb shell input keyevent KEYCODE_DPAD_UP
     for dir in KEYCODE_DPAD_LEFT KEYCODE_DPAD_RIGHT KEYCODE_DPAD_UP; do
         for n in $(seq 1 6); do

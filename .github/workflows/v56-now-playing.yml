@@ -127,6 +127,14 @@ jobs:
           "$ANALYZER" manifest print "$BASELINE" > "$RUNNER_TEMP/luncher-old-manifest.xml"
           "$ANALYZER" manifest print "$NEW" > "$RUNNER_TEMP/luncher-new-manifest.xml"
           python3 .github/scripts/verify-v56-manifests.py "$RUNNER_TEMP/luncher-old-manifest.xml" "$RUNNER_TEMP/luncher-new-manifest.xml"
+      - name: Stage signed candidate as private draft (not delivered or published before tests)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "build-$GITHUB_SHA" release/Luncher-Shield-1.0.56-signed.apk release/manifest.json release/manifest.sig \
+            --target "$GITHUB_SHA" --draft --prerelease --title "Luncher Shield 1.0.56" --notes "Reference-proportioned Home media card, single-focus music mode, exact quarter-percent positions, dual opacity, real optional smoothed FFT. R8 production build, Android 11 TV upgrade and synthetic MediaSession D-pad tests."
+          gh release view "build-$GITHUB_SHA" --json assets --jq '[.assets[].name] | sort' | jq -e '. == ["Luncher-Shield-1.0.56-signed.apk","manifest.json","manifest.sig"]'
+
       - uses: actions/checkout@v7
         with:
           repository: CVasilakis/android-tv-wsl-dev-tools
@@ -164,17 +172,13 @@ jobs:
           adb shell uiautomator dump /sdcard/luncher-failure.xml || true
           adb shell cat /sdcard/luncher-failure.xml || true
           adb logcat -d -b crash || true
-      - name: Archive verified mapping and emulator screenshots separately
+      - name: Archive mapping and captured emulator screenshots separately
+        if: always() && hashFiles('release/Luncher-Shield-1.0.56-signed.apk') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          sha256sum "$RUNNER_TEMP/luncher-mapping.txt.gz" "$RUNNER_TEMP"/now-playing-v56*.png
-          gh release create "mapping-$GITHUB_SHA" "$RUNNER_TEMP/luncher-mapping.txt.gz" "$RUNNER_TEMP"/now-playing-v56*.png \
+          shopt -s nullglob
+          shots=("$RUNNER_TEMP"/now-playing-v56*.png)
+          sha256sum "$RUNNER_TEMP/luncher-mapping.txt.gz" "${shots[@]}"
+          gh release create "mapping-$GITHUB_SHA" "$RUNNER_TEMP/luncher-mapping.txt.gz" "${shots[@]}" \
             --target "$GITHUB_SHA" --draft --title "Luncher Shield 1.0.56 mapping and emulator evidence" --notes "Internal verification; not an installable release."
-      - name: Stage verified release as private draft pending visual review
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release create "build-$GITHUB_SHA" release/Luncher-Shield-1.0.56-signed.apk release/manifest.json release/manifest.sig \
-            --target "$GITHUB_SHA" --draft --prerelease --title "Luncher Shield 1.0.56" --notes "Reference-proportioned Home media card, single-focus music mode, exact quarter-percent positions, dual opacity, real optional smoothed FFT. R8 production build, Android 11 TV upgrade and synthetic MediaSession D-pad tests."
-          gh release view "build-$GITHUB_SHA" --json assets --jq '[.assets[].name] | sort' | jq -e '. == ["Luncher-Shield-1.0.56-signed.apk","manifest.json","manifest.sig"]'
