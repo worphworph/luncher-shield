@@ -72,10 +72,10 @@ class PreferencesAppearanceSettings(context: Context) : AppearanceSettings {
         if (bar.logoWidthDp == 160) editor.remove(LOGO_WIDTH) else editor.putString(LOGO_WIDTH, bar.logoWidthDp.toString())
         if (bar.logoSide == com.luncher.domain.appearance.Side.LEFT) editor.remove(LOGO_SIDE) else editor.putString(LOGO_SIDE, bar.logoSide.name)
         val media = bar.nowPlaying.normalized()
-        editor.putString("now_playing_enabled", media.enabled.toString())
-        editor.putString("now_playing_x", media.x.toString())
-        editor.putString("now_playing_y", media.y.toString())
-        editor.putString("now_playing_scale", media.scale.toString())
+        if (media.enabled) editor.putString("now_playing_enabled", "true") else editor.remove("now_playing_enabled")
+        if (media.x != 0) editor.putString("now_playing_x", media.x.toString()) else editor.remove("now_playing_x")
+        if (media.y != 50) editor.putString("now_playing_y", media.y.toString()) else editor.remove("now_playing_y")
+        if (media.scale != 100) editor.putString("now_playing_scale", media.scale.toString()) else editor.remove("now_playing_scale")
         editor.apply()
         listeners.toList().forEach { it() }
     }
