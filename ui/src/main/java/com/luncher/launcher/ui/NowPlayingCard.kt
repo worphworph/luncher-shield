@@ -3,6 +3,11 @@ package com.luncher.launcher.ui
 import android.content.Context
 import android.graphics.*
 import android.os.SystemClock
+import android.animation.ValueAnimator
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.view.animation.DecelerateInterpolator
+import android.view.animation.AccelerateDecelerateInterpolator
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -47,6 +52,8 @@ class NowPlayingCard(context:Context):View(context) {
     private var updatedAt=0L
     private var speed=0f
     private var musicMode=false
+    private var reveal=0f
+    private var revealAnimator:ValueAnimator?=null
     private var pressedAt=-1L
     private var longTriggered=false
     private var feedback=0
@@ -61,6 +68,7 @@ class NowPlayingCard(context:Context):View(context) {
         if(pressedAt>=0 && hasFocus() && !longTriggered && (canPrevious||canNext)) {
             longTriggered=true
             musicMode=true
+            animateButtons(true)
             updateDescription()
             invalidate()
         }
@@ -121,7 +129,7 @@ class NowPlayingCard(context:Context):View(context) {
         scheduleProgress()
     }
     private fun updateDescription() {
-        contentDescription=listOf(title,artist,album,app,if(musicMode)modeLabel else statusLabel,if(target!=null)visualizerLabel else "").filter{it.isNotBlank()}.joinToString(", ")
+        contentDescription=listOf(title,artist,app,if(musicMode)modeLabel else statusLabel,if(target!=null)visualizerLabel else "").filter{it.isNotBlank()}.joinToString(", ")
     }
     fun meter(levels:FloatArray?) {
         if(levels==null||!playing||!isShown) { stopMeter();return }
@@ -156,12 +164,14 @@ class NowPlayingCard(context:Context):View(context) {
         title="";artist="";album="";app="";artwork=null;cachedCover=null;playing=false;position=-1;duration=-1
         isFocusable=false
         exitMode()
+        resetButtons()
         stopMeter()
         updateDescription()
     }
     fun exitMode():Boolean {
         val was=musicMode
         musicMode=false
+        if(was)animateButtons(false)
         pressedAt=-1
         longTriggered=false
         feedback=0
@@ -169,6 +179,23 @@ class NowPlayingCard(context:Context):View(context) {
         updateDescription()
         invalidate()
         return was
+    }
+    private fun resetButtons() {
+        revealAnimator?.cancel();revealAnimator=null;reveal=0f
+    }
+    private fun animateButtons(open:Boolean) {
+        val end=if(open)1f else 0f
+        if(reveal==end){revealAnimator?.cancel();revealAnimator=null;return}
+        val from=reveal
+        revealAnimator?.cancel()
+        if(!isAttachedToWindow||!isShown){reveal=end;invalidate();return}
+        revealAnimator=ValueAnimator.ofFloat(from,end).apply {
+            duration=(175*abs(end-from)).toLong().coerceAtLeast(55)
+            interpolator=if(open)DecelerateInterpolator(1.7f) else AccelerateDecelerateInterpolator()
+            addUpdateListener { reveal=it.animatedValue as Float;invalidate() }
+            addListener(object:AnimatorListenerAdapter(){override fun onAnimationEnd(animation:Animator){if(revealAnimator===animation)revealAnimator=null}})
+            start()
+        }
     }
     private fun ok(key:Int)=key==KeyEvent.KEYCODE_DPAD_CENTER||key==KeyEvent.KEYCODE_ENTER||key==KeyEvent.KEYCODE_NUMPAD_ENTER
     override fun onKeyDown(keyCode:Int,event:KeyEvent):Boolean {
@@ -208,7 +235,7 @@ class NowPlayingCard(context:Context):View(context) {
         return super.onKeyUp(keyCode,event)
     }
     private fun flash(which:Int) {feedback=which;removeCallbacks(clearFeedback);postDelayed(clearFeedback,170);invalidate()}
-    override fun onDetachedFromWindow(){exitMode();target=null;removeCallbacks(frameTick);removeCallbacks(clockTick);tickPending=false;super.onDetachedFromWindow()}
+    override fun onDetachedFromWindow(){exitMode();resetButtons();target=null;removeCallbacks(frameTick);removeCallbacks(clockTick);tickPending=false;super.onDetachedFromWindow()}
     override fun onSizeChanged(w:Int,h:Int,oldw:Int,oldh:Int) {
         if(h<=0||w<=0)return
         unit=h/134f
@@ -251,67 +278,74 @@ class NowPlayingCard(context:Context):View(context) {
         }
         c.restore()
     }
-    private fun button(c:Canvas,x:Float,y:Float,w:Float,h:Float,which:Int,enabled:Boolean) {
+    private fun button(c:Canvas,x:Float,y:Float,w:Float,h:Float,which:Int,enabled:Boolean,alpha:Int) {
         val light=which==2
         c.save();c.translate(x,y)
-        rr(c,0f,0f,w,h,13f,Color.WHITE,255,if(light)brightOuter else darkOuter)
+        rr(c,0f,0f,w,h,13f,Color.WHITE,alpha,if(light)brightOuter else darkOuter)
         val diameter=if(light)29f else 24f
         val cx=w/2;val cy=h/2
-        rr(c,cx-diameter/2,cy-diameter/2,cx+diameter/2,cy+diameter/2,diameter/2,Color.WHITE,255,if(light)brightInner else darkInner)
-        if(feedback==which||(musicMode&&light)||(hasFocus()&&light))rr(c,0f,0f,w,h,13f,if(light)Color.WHITE else 0xffe0e0e0.toInt(),if(feedback==which)45 else 14)
+        rr(c,cx-diameter/2,cy-diameter/2,cx+diameter/2,cy+diameter/2,diameter/2,Color.WHITE,alpha,if(light)brightInner else darkInner)
+        if(feedback==which||(musicMode&&light)||(hasFocus()&&light))rr(c,0f,0f,w,h,13f,if(light)Color.WHITE else 0xffe0e0e0.toInt(),(if(feedback==which)45 else 14)*alpha/255)
         val glyphColor=if(light)0xff1b1b1c.toInt() else Color.WHITE
-        paint.color=glyphColor;paint.alpha=if(enabled)255 else 85;paint.style=Paint.Style.FILL;paint.shader=null
+        paint.color=glyphColor;paint.alpha=(if(enabled)255 else 85)*alpha/255;paint.style=Paint.Style.FILL;paint.shader=null
         if(light&&playing){
-            rr(c,cx-5f,cy-6f,cx-1.5f,cy+6f,1f,glyphColor,if(enabled)255 else 85)
-            rr(c,cx+1.5f,cy-6f,cx+5f,cy+6f,1f,glyphColor,if(enabled)255 else 85)
+            rr(c,cx-5f,cy-6f,cx-1.5f,cy+6f,1f,glyphColor,(if(enabled)255 else 85)*alpha/255)
+            rr(c,cx+1.5f,cy-6f,cx+5f,cy+6f,1f,glyphColor,(if(enabled)255 else 85)*alpha/255)
         } else {
             val dir=if(which==-1)-1 else 1
             shape.reset()
             shape.moveTo(cx-4f*dir,cy-4.5f);shape.lineTo(cx+3f*dir,cy);shape.lineTo(cx-4f*dir,cy+4.5f);shape.close()
             paint.pathEffect=CornerPathEffect(.7f);c.drawPath(shape,paint);paint.pathEffect=null
-            if(which!=2)rr(c,cx+5f*dir-0.9f,cy-4.8f,cx+5f*dir+0.9f,cy+4.8f,.9f,glyphColor,if(enabled)255 else 85)
+            if(which!=2)rr(c,cx+5f*dir-0.9f,cy-4.8f,cx+5f*dir+0.9f,cy+4.8f,.9f,glyphColor,(if(enabled)255 else 85)*alpha/255)
         }
         paint.alpha=255;c.restore()
-    }
-    private fun note(c:Canvas,x:Float,y:Float) {
-        paint.color=0xffb7b7b7.toInt();paint.shader=null;paint.strokeWidth=.8f;paint.strokeCap=Paint.Cap.ROUND;paint.style=Paint.Style.STROKE
-        shape.reset();shape.moveTo(x,y-8);shape.lineTo(x+8,y-8);shape.lineTo(x+8,y-2);shape.lineTo(x+2,y-2);shape.lineTo(x,y);shape.close()
-        c.drawPath(shape,paint)
-        c.drawLine(x+2,y-5,x+6,y-5,paint)
-        c.drawLine(x+10,y-11,x+10,y-4,paint);c.drawLine(x+10,y-11,x+13,y-12,paint)
-        paint.style=Paint.Style.FILL;c.drawCircle(x+8.7f,y-3.5f,1.6f,paint)
     }
     private fun elapsed():Long {
         if(position<0)return -1
         val t=if(playing&&updatedAt>0)position+((SystemClock.elapsedRealtime()-updatedAt).coerceAtLeast(0)*speed).roundToLong() else position
         return if(duration>0)t.coerceIn(0,duration) else t.coerceAtLeast(0)
     }
-    private fun time(ms:Long)=if(ms<0)"" else {val sec=ms/1000; "${sec/60}:${(sec%60).toString().padStart(2,'0')}"}
+    private fun time(ms:Long):String {
+        if(ms<0)return ""
+        val sec=ms/1000
+        val minutes=sec/60
+        val seconds=(sec%60).toString().padStart(2,'0')
+        return if(minutes>=60)"${minutes/60}:${(minutes%60).toString().padStart(2,'0')}:$seconds" else "$minutes:$seconds"
+    }
     private fun progress(c:Canvas,mainRight:Float) {
         val now=elapsed();val pos=if(now>=0&&duration>0)(now.toDouble()/duration).toFloat().coerceIn(0f,1f) else -1f
-        val left=if(now>=0)36f else 12f
-        val right=if(duration>0)mainRight-33f else mainRight-12f
-        if(right<=left+5)return
-        text(c,time(now),12f,112.5f,8f,Color.WHITE,24f)
-        text(c,time(duration),mainRight-26f,112.5f,8f,0xffb5b5b6.toInt(),24f)
-        paint.strokeWidth=.9f;paint.strokeCap=Paint.Cap.ROUND;paint.style=Paint.Style.STROKE;paint.shader=null
+        val leftText=time(now);val rightText=time(duration)
+        textPaint.typeface=boldTypeface;textPaint.textSize=15f
+        val naturalLeft=textPaint.measureText(leftText)
+        val naturalRight=textPaint.measureText(rightText)
+        val gap=6f
+        val available=mainRight-24f
+        val factor=if(naturalLeft+naturalRight>0f)minOf(1f,((available-2*gap-22f).coerceAtLeast(1f))/(naturalLeft+naturalRight)) else 1f
+        val size=(15f*factor).coerceAtLeast(9f)
+        textPaint.textSize=size
+        val leftWidth=textPaint.measureText(leftText)
+        val rightWidth=textPaint.measureText(rightText)
+        val left=12f+if(leftText.isEmpty())0f else leftWidth+gap
+        val right=mainRight-12f-if(rightText.isEmpty())0f else rightWidth+gap
+        text(c,leftText,12f,116f,size,Color.WHITE,leftWidth+1f,true)
+        text(c,rightText,mainRight-12f-rightWidth,116f,size,0xfff0f0f0.toInt(),rightWidth+1f,true)
+        if(right<=left+5f)return
+        paint.strokeWidth=1.9f;paint.strokeCap=Paint.Cap.ROUND;paint.style=Paint.Style.STROKE;paint.shader=null
         val marker=if(pos>=0)left+(right-left)*pos else -1f
-        // Fixed cadence: extending the middle adds strokes, never stretches them.
-        val spacing=3.7f
+        val spacing=4.2f
         val n=((right-left)/spacing).toInt().coerceAtLeast(1)
         for(i in 0..n) {
             val x=left+spacing*i
             val live=target!=null&&(marker<0||x<=marker)
             val amp=if(live)displayed[(i*displayed.size/(n+1)).coerceIn(0,displayed.lastIndex)] else 0f
-            val a=if(live)(amp*10f).coerceAtLeast(.7f) else .55f
+            val a=if(live)(amp*10f).coerceAtLeast(.55f) else .3f
             paint.color=if(marker>=0&&x<=marker)0xffeeeeee.toInt() else 0xff858587.toInt()
             c.drawLine(x,110f-a,x,110f+a,paint)
         }
         if(marker>=0) {
-            paint.color=0xffff913a.toInt();paint.strokeWidth=.9f
+            paint.color=0xffff913a.toInt();paint.strokeWidth=1.35f
             c.drawLine(marker,98f,marker,121f,paint)
             paint.style=Paint.Style.FILL
-            shape.reset();shape.moveTo(marker-2.1f,96f);shape.lineTo(marker+2.1f,96f);shape.lineTo(marker,99.5f);shape.close();c.drawPath(shape,paint)
         }
         paint.style=Paint.Style.FILL;paint.alpha=255
     }
@@ -320,21 +354,32 @@ class NowPlayingCard(context:Context):View(context) {
         if(unit<=0)return
         c.save();c.scale(unit,unit)
         val mainRight=logicalWidth-57f
-        rr(c,0f,0f,logicalWidth,134f,19f,Color.BLACK,outerAlpha)
+        val alpha=(reveal*255).toInt().coerceIn(0,255)
+        // Controls start under the main card and are revealed to its right, with unchanged final geometry.
+        // Clip to the reveal slot; no visible black strip exists when the mode is closed.
+        if(alpha>0) {
+            c.save()
+            c.clipRect(mainRight+5f,0f,logicalWidth,134f)
+            val x=logicalWidth-52f-52f*(1f-reveal)
+            button(c,x,5f,47f,34f,1,canNext,alpha)
+            button(c,x,44f,47f,46f,2,canToggle,alpha)
+            button(c,x,95f,47f,34f,-1,canPrevious,alpha)
+            c.restore()
+        }
+        rr(c,0f,0f,mainRight+5f,134f,19f,Color.BLACK,outerAlpha)
         rr(c,5f,5f,mainRight,129f,15f,Color.WHITE,mainAlpha,mainShader)
+        // Independent focus layer: works with either background at 0 or 100 percent, no stroke/size change.
+        if(hasFocus()) {
+            rr(c,1f,1f,mainRight+4f,133f,18f,0xffeeeeee.toInt(),9)
+            rr(c,3f,3f,mainRight+2f,131f,16f,0xffeeeeee.toInt(),10)
+            rr(c,5f,5f,mainRight,129f,15f,0xffb0b0b0.toInt(),36)
+        }
         albumCover(c)
-        val right=mainRight-9f
-        text(c,title,102f,28.2f,12.1f,Color.WHITE,right-102f,true)
-        text(c,artist,102f,41.7f,10.2f,0xffb3b3b4.toInt(),right-102f)
-        note(c,103f,61f)
-        text(c,if(musicMode)modeLabel else statusLabel,121f,59.2f,8.9f,0xffb3b3b4.toInt(),right-121f)
-        if(album.isNotBlank())text(c,album,121f,72.8f,10.8f,Color.WHITE,right-121f)
-        if(app.isNotBlank())text(c,app,121f,if(album.isNotBlank())84.7f else 72.8f,8.8f,0xffb3b3b4.toInt(),right-121f)
+        val right=mainRight-10f
+        text(c,title,102f,41.5f,20.8f,Color.WHITE,right-102f,true)
+        text(c,artist,102f,61.8f,17.9f,0xffeeeeee.toInt(),right-102f)
+        text(c,app,102f,84f,14.2f,0xffc9c9cb.toInt(),right-102f)
         progress(c,mainRight)
-        val x=logicalWidth-52f
-        button(c,x,5f,47f,34f,1,canNext)
-        button(c,x,44f,47f,46f,2,canToggle)
-        button(c,x,95f,47f,34f,-1,canPrevious)
         c.restore()
         scheduleProgress()
     }
